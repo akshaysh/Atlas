@@ -497,6 +497,8 @@ _GOOD_HEIGHT = 1000  # use more columns rather than exceed this
 _MAX_STEPS = 20
 # Where lines meet a box, relative to its center: (leaving, arriving).
 _DOWN, _UP = (6, -6), (18, -18)
+# Holds the outermost of these with its arrowhead, however short the labels are.
+_MIN_BOX_WIDTH = 2 * (max(map(abs, _DOWN + _UP)) + 6)
 
 _Edge = tuple[str, str]
 
@@ -573,7 +575,8 @@ def _plan(modules: list[Module], edges: Iterable[_Edge], columns: int) -> _Plan:
         if leave != enter:
             _extend(vertical[via], source, leave, enter)
 
-    box_width = max(_box_width(_shorten(module.name)) for module in modules)
+    box_width = max(_MIN_BOX_WIDTH,
+                    *(_box_width(_shorten(module.name)) for module in modules))
     column_lanes = [_lanes(spans) for spans in vertical]
     lane_x, column_x = [], []
     x = _MARGIN + _LAYER_WIDTH

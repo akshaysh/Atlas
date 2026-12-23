@@ -168,6 +168,15 @@ def large_graph(modules=300, flows=60, steps=9):
     )
 
 
+def short_graph(layers=("other",)):
+    """One-letter modules that all depend on each other, within and across rows."""
+    names = "abcdef"
+    return RepoGraph(
+        "", modules=tuple(Module(name, f"{name}.py", "", layers[i % len(layers)])
+                          for i, name in enumerate(names)),
+        dependencies=tuple(Dependency(a, b) for a in names for b in names if a != b))
+
+
 class TestGif(unittest.TestCase):
     def test_animates_forever_in_the_colors_of_the_profile(self):
         for preset in (None, *BUILTIN_PRESETS):
@@ -260,12 +269,14 @@ class TestArchitecture(unittest.TestCase):
                          ["entrypoint", "controller", "service", "model", "storage", "other"])
 
     def test_arrows_join_their_boxes_and_cross_none(self):
-        for graph in (sample_graph(), large_graph(60)):
+        for graph in (sample_graph(), large_graph(60), short_graph(),
+                      short_graph(("entrypoint", "service", "model"))):
             plan = self.plan(graph)
 
             def touches(point, name):
                 x, y = plan.boxes[name]
-                return (x <= point[0] < x + plan.box_width
+                # The whole width of a highlighted arrowhead, 4 pixels to each side.
+                return (x <= point[0] - 4 and point[0] + 4 < x + plan.box_width
                         and point[1] in (y - 1, y + gif._BOX_HEIGHT))
 
             for (source, target), path in plan.paths.items():
