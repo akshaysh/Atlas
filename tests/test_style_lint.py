@@ -144,6 +144,31 @@ class TestPalette(LintCase):
                    profile=CUSTOM)
         self.check('<svg><g fill="#aabbcc"/></svg>', "palette-compliance")
 
+    def test_rgb_palette_colors_match_equivalent_hex(self):
+        self.check("<style>a { color: #010203 }</style>"
+                   '<svg><rect fill="#010203" stroke="#010203FF"/></svg>', profile=CUSTOM)
+        self.check('<svg><rect fill="#010203"/></svg>', "palette-compliance")
+        for color, equivalent, different in (
+                ("rgb(1, 2, 3)", "#010203", "#010204"),
+                ("rgb(1 2 3)", "#010203", "#01020380"),
+                ("rgba(170,187,204,1)", "#abc", "#abd"),
+                ("rgba(1,2,3,.5)", "#01020380", "#010203"),
+                ("rgba(1, 2, 3, 50%)", "#01020380", "#0102037f"),
+                ("rgba(201, 100, 66, 0.10)", "#c964421a", "#c96442ff"),
+                ("rgb(100%, 0%, 0%)", "#f00", "#0f0"),
+                ("rgb(10% 20% 30% / 40%)", "#1a334d66", "#1a334d"),
+                ("rgb(1.4, 2.5, 254.6)", "#0103ff", "#0102fe"),
+                ("#010203ff", "#010203", "#010203fe")):
+            for theme in ("light", "dark"):
+                # Every other color is white, so that only this one can match.
+                blank = replace(CLAUDE.light, **dict.fromkeys(vars(CLAUDE.light), "#fff"))
+                profile = replace(CLAUDE, light=blank, dark=blank)
+                profile = replace(profile, **{theme: replace(blank, accent=color)})
+                with self.subTest(color=color, theme=theme):
+                    self.check(f"a {{ color: {equivalent} }}", profile=profile)
+                    self.check(f'<svg><g fill="{different}"/></svg>', "palette-compliance",
+                               profile=profile)
+
     def test_not_colors(self):
         for content in (
                 "<pre>style a fill:#fde2e2,color:#611</pre>",

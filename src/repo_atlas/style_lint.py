@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -43,24 +44,36 @@ class StyleViolation:
 _HEX = re.compile(r"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])", re.IGNORECASE)
 # A URL without a scheme but with two slashes is fetched over the network too.
 _EXTERNAL = re.compile(r"(?:https?:)?//", re.IGNORECASE)
+_CHANNEL = re.compile(r"([\d.]+)(%?)")
 _COLOR_ATTRIBUTES = {"fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"}
 _ASSET_ATTRIBUTES = {"script": ("src", "href", "xlink:href"), "link": ("href",)}
 _MAX_SNIPPET = 120
 
 
 def _normalize(color: str) -> str:
-    """A hex color in lower case, with the short forms expanded."""
-    digits = color[1:].lower()
-    if len(digits) in (3, 4):
-        digits = "".join(digit * 2 for digit in digits)
-    return f"#{digits}"
+    """A hex, rgb() or rgba() color as #rrggbb, or #rrggbbaa unless it is opaque."""
+    if color.startswith("#"):
+        digits = color[1:].lower()
+        if len(digits) in (3, 4):
+            digits = "".join(digit * 2 for digit in digits)
+    else:
+        # Profiles validate their colors, so there are three or four numbers in range.
+        digits = "".join(
+            _hex_byte(Decimal(number) * 255 / (100 if percent else 255 if index < 3 else 1))
+            for index, (number, percent) in enumerate(_CHANNEL.findall(color)))
+    return f"#{digits[:6] if digits[6:] == 'ff' else digits}"
+
+
+def _hex_byte(value: Decimal) -> str:
+    """Two hex digits for 0 to 255, with halves rounded up as browsers do."""
+    return f"{int(value.quantize(Decimal(1), ROUND_HALF_UP)):02x}"
 
 
 def _palette(profile: DesignProfile) -> frozenset[str]:
     return frozenset(
         _normalize(color)
         for theme in (profile.light, profile.dark)
-        for color in asdict(theme).values() if color.startswith("#"))
+        for color in asdict(theme).values())
 
 
 def _is_external(url: str) -> bool:
