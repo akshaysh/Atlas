@@ -23,6 +23,7 @@ from repo_atlas.design import (
     render_style_guide_md,
     render_tokens_css,
 )
+from repo_atlas.gif import render_architecture_gif, render_flow_gif
 from repo_atlas.render import render_html, render_markdown
 from repo_atlas.style_lint import lint_file
 
@@ -56,6 +57,9 @@ def _parser() -> argparse.ArgumentParser:
                         help="directory for graph.json, report.md and report.html")
     parser.add_argument("--max-depth", type=_depth, default=4, metavar="N",
                         help="how many calls deep to trace each flow (default: %(default)s)")
+    parser.add_argument("--gif", action="store_true",
+                        help="also write architecture.gif and flow.gif, animated images "
+                             "for a README, chat or slides")
     _add_design(parser, f"the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}")
     return parser
 
@@ -114,9 +118,12 @@ def _json(data: dict | list) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
-def _write(out: Path, files: dict[str, str]) -> int:
+def _write(out: Path, files: dict[str, str | bytes]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
+        if isinstance(content, bytes):
+            (out / name).write_bytes(content)
+            continue
         # Source files can name lone surrogates, which UTF-8 cannot encode.
         (out / name).write_text(content, encoding="utf-8", errors="backslashreplace")
     return _report(", ".join(files), out)
@@ -143,11 +150,15 @@ def _analyze(args: argparse.Namespace) -> int:
     except ValueError as error:
         return _fail(error)
     graph = analyze_repo(repo, max_depth=args.max_depth)
-    return _write(Path(args.out), {
+    files: dict[str, str | bytes] = {
         "graph.json": _json(graph.to_dict()),
         "report.md": render_markdown(graph),
         "report.html": render_html(graph, profile=profile),
-    })
+    }
+    if args.gif:
+        files["architecture.gif"] = render_architecture_gif(graph, profile=profile)
+        files["flow.gif"] = render_flow_gif(graph, profile=profile)
+    return _write(Path(args.out), files)
 
 
 def _init_profile(args: argparse.Namespace) -> int:
