@@ -72,6 +72,27 @@ class TestImports(AnalyzerTestCase):
         self.assertEqual(self.edges(graph), [("backend.app.y", "backend.app.x")])
         self.assertEqual({m["package"] for m in graph["modules"]}, {"app"})
 
+    def test_imports_from_a_namespace_directory_in_a_nested_project(self):
+        graph = self.analyze({
+            "backend/app/__init__.py": "",
+            "backend/app/x.py": "def run():\n    pass",
+            "backend/app/namespace/helper.py": "",
+            "backend/app/namespace/y.py": """
+                import helper
+                from app import x
+
+                def main():
+                    x.run()
+            """,
+        })
+        source = "backend.app.namespace.y"
+        self.assertEqual(self.edges(graph), [
+            (source, "backend.app.namespace.helper"), (source, "backend.app.x"),
+        ])
+        self.assertEqual(self.modules(graph)[source]["external_imports"], [])
+        self.assertEqual(graph["flows"][0]["steps"],
+                         [f"{source}:main", "backend.app.x:run"])
+
     def test_package_grouping(self):
         graph = self.analyze({
             "top.py": "",
@@ -147,6 +168,37 @@ class TestPackageExports(AnalyzerTestCase):
                 self.assertEqual(steps, ["cli:main", "pkg.run:go"])
                 self.assertIn(("cli", "pkg.run"), self.edges(graph))
                 self.assertEqual(graph["cycles"][0][0], "cli")
+
+    def test_wildcard_import_in_the_caller(self):
+        graph = self.analyze({
+            "pkg/__init__.py": "",
+            "pkg/service.py": """
+                def run():
+                    pass
+
+                def _private():
+                    pass
+
+                class Worker:
+                    def work(self):
+                        pass
+            """,
+            "pkg/limited.py": "__all__ = []\ndef hidden():\n    pass",
+            "cli.py": """
+                from pkg.service import *
+                from pkg.limited import *
+
+                def main():
+                    run()
+                    Worker().work()
+                    _private()
+                    hidden()
+            """,
+        })
+        self.assertEqual(self.flows(graph)["main() (cli)"]["steps"], [
+            "cli:main", "pkg.service:run", "pkg.service:Worker",
+            "pkg.service:Worker.work",
+        ])
 
     def test_circular_star_imports_terminate(self):
         graph, steps = self.check(
@@ -292,6 +344,34 @@ class TestFlows(AnalyzerTestCase):
             "app.__main__:__main__", "app.cli:main", "app.cli:helper",
         ])
         self.assertEqual(flows["__main__ (app.cli)"]["kind"], "cli_entrypoint")
+
+    def test_unreachable_main_branches_are_not_traced(self):
+        work = """
+            def main():
+                pass
+
+            def imported_only():
+                pass
+        """
+        for code in (
+            'if __name__ == "__main__":\n    main()\nelse:\n    imported_only()',
+            'if __name__ != "__main__":\n    imported_only()\nelse:\n    main()',
+            'if not __name__ == "__main__":\n    imported_only()\nmain()',
+            'main() if "__main__" == __name__ else imported_only()',
+        ):
+            for filename in ("__main__.py", "run.py"):
+                # Only an ``==`` guard or the filename marks a module as runnable.
+                if filename == "run.py" and not code.startswith("if __name__ =="):
+                    continue
+                with self.subTest(code=code, filename=filename):
+                    graph = self.analyze({
+                        "work.py": work,
+                        filename: f"from work import main, imported_only\n{code}\n",
+                    })
+                    name = filename.removesuffix(".py")
+                    self.assertEqual(
+                        self.flows(graph)[f"__main__ ({name})"]["steps"],
+                        [f"{name}:__main__", "work:main"])
 
     def test_max_depth(self):
         flows = self.flows(self.analyze(self.FILES, max_depth=1))

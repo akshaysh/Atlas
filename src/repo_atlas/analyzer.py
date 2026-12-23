@@ -45,7 +45,7 @@ class _Source:
     name: str
     path: str
     is_package: bool
-    base: str  # dotted prefix of the directory a script here would import from
+    bases: tuple[str, ...]  # dotted prefixes of local import roots, nearest first
     package: str  # top-level package, for grouping
     tree: ast.Module | None = None
     scope: _Scope | None = None
@@ -61,6 +61,7 @@ class _Scope:
     bindings: dict[str, tuple | None] = field(default_factory=dict)
     parent: _Scope | None = None
     stars: list[str] = field(default_factory=list)  # bases of ``import *``
+    module: str | None = None  # set on module scopes only
 
     def lookup(self, name: str) -> tuple[tuple | None, _Scope]:
         scope: _Scope = self
@@ -178,21 +179,30 @@ class _Analyzer:
         if name in self.sources:
             name = relative.as_posix()  # shadowed file: keep it, under a unique name
 
+        # Index in ``name_dirs`` of the outermost regular package, if any.
+        outermost = next(
+            (index - start for index in range(start, len(directories))
+             if (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()),
+            None,
+        )
+        # For namespace packages, group by the top directory.
+        package = name_dirs[outermost or 0] if name_dirs else ""
+
+        # A script imports from the first directory above its chain of regular
+        # packages; a project's packages import from the parent of the outermost
+        # one, even across namespace directories inside it.
         package_depth = 0
         parent = path.parent
         while package_depth < len(name_dirs) and (parent / "__init__.py").is_file():
             package_depth += 1
             parent = parent.parent
-        base = ".".join(name_dirs[: len(name_dirs) - package_depth])
+        depths = [len(name_dirs) - package_depth]
+        if outermost is not None:
+            depths.append(outermost)
+        bases = tuple(dict.fromkeys(
+            ".".join(name_dirs[:depth]) for depth in depths if depth))
 
-        # The outermost regular package; for namespace packages, the top directory.
-        package = next(
-            (part for index, part in enumerate(name_dirs, start)
-             if (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()),
-            name_dirs[0] if name_dirs else "",
-        )
-
-        source = _Source(name, relative.as_posix(), is_package, base, package)
+        source = _Source(name, relative.as_posix(), is_package, bases, package)
         self.sources[name] = source
         try:
             data = path.read_bytes()
@@ -213,21 +223,19 @@ class _Analyzer:
         """Return the internal module that ``dotted`` names when seen from ``importer``."""
         if dotted in self.sources:
             return dotted
-        if importer.base and dotted.partition(".")[0] not in sys.stdlib_module_names:
-            local = f"{importer.base}.{dotted}"
-            if local in self.sources:
-                return local
+        if dotted.partition(".")[0] not in sys.stdlib_module_names:
+            for base in importer.bases:
+                local = f"{base}.{dotted}"
+                if local in self.sources:
+                    return local
         return None
 
     def _is_internal(self, importer: _Source, dotted: str) -> bool:
         top = dotted.partition(".")[0]
         if top in self.namespaces:
             return True
-        return (
-            bool(importer.base)
-            and top not in sys.stdlib_module_names
-            and f"{importer.base}.{top}" in self.namespaces
-        )
+        return top not in sys.stdlib_module_names and any(
+            f"{base}.{top}" in self.namespaces for base in importer.bases)
 
     def _from_base(self, importer: _Source, node: ast.ImportFrom) -> str | None:
         """Dotted base of a ``from`` import; None if it climbs above the repository."""
@@ -321,7 +329,7 @@ class _Analyzer:
     # -- symbol tables -----------------------------------------------------
 
     def _index(self, source: _Source) -> None:
-        source.scope = _Scope()
+        source.scope = _Scope(module=source.name)
         self._bind(source, source.tree.body, source.scope, prefix="")
         source.exported = _literal_all(source.tree.body)
 
@@ -410,7 +418,10 @@ class _Analyzer:
         binding, owner_scope = scope.lookup(names[0])
         rest = names[1:]
         if binding is None:
-            return None
+            if names[0] in owner_scope.bindings or owner_scope.module is None:
+                return None
+            star = self._star_source(owner_scope.module, names[0], set())
+            return self._symbol(star, names, seen) if star else None
         kind = binding[0]
         if kind == "def":
             return None if rest else binding
@@ -488,13 +499,18 @@ class _Analyzer:
         expand = self.sources[init[1]].functions[init[2]] if init else None
         return f"{module}:{qualname}", expand
 
-    def _trace(self, entry: str, body: list, scope: _Scope) -> tuple[str, ...]:
-        """Depth-first, source-ordered call trace starting at ``entry``."""
+    def _trace(self, entry: str, body: list, scope: _Scope,
+               *, as_main: bool = False) -> tuple[str, ...]:
+        """Depth-first, source-ordered call trace starting at ``entry``.
+
+        ``as_main`` says that ``body`` is module code run as ``__main__``. It
+        does not carry into callees, which may live in imported modules.
+        """
         steps = {entry: None}  # insertion-ordered set
         # A function is re-expanded only when reached by a shorter path, so
         # recursion terminates and the depth bound does not depend on call order.
         depths = {entry: 0}
-        stack = [(self._calls(body, scope), 0)]
+        stack = [(self._calls(body, scope, as_main=as_main), 0)]
         while stack:
             calls, depth = stack[-1]
             item = next(calls, None)
@@ -512,8 +528,9 @@ class _Analyzer:
                     stack.append((self._calls(function.node.body, inner), depth + 1))
         return tuple(steps)
 
-    def _calls(self, body: list, scope: _Scope) -> Iterator[tuple[str, _Function | None]]:
-        for node in _walk(body, evaluation_order=True):
+    def _calls(self, body: list, scope: _Scope, *,
+               as_main: bool = False) -> Iterator[tuple[str, _Function | None]]:
+        for node in _walk(body, evaluation_order=True, as_main=as_main):
             if isinstance(node, ast.Call):
                 callee = self._callee(node, scope)
                 if callee:
@@ -563,12 +580,12 @@ class _Analyzer:
         if source.tree is None:
             return None
         is_dunder = source.path.rpartition("/")[2] == "__main__.py"
-        guards = [n for n in _walk(source.tree.body) if _is_main_guard(n)]
+        guards = [n for n in _walk(source.tree.body, as_main=True) if _is_main_guard(n)]
         if is_dunder or guards:
             body = source.tree.body if is_dunder else [s for g in guards for s in g.body]
             entry = f"{source.name}:__main__"
             return Flow("cli_entrypoint", f"__main__ ({source.name})", source.name,
-                        entry, self._trace(entry, body, source.scope))
+                        entry, self._trace(entry, body, source.scope, as_main=True))
         main = source.functions.get("main")
         if main is None:
             return None
@@ -577,12 +594,14 @@ class _Analyzer:
                     main.ref, self._trace(main.ref, main.node.body, inner))
 
 
-def _walk(body: list, *, evaluation_order: bool = False) -> Iterator[ast.AST]:
+def _walk(body: list, *, evaluation_order: bool = False,
+          as_main: bool = False) -> Iterator[ast.AST]:
     """Iterate the nodes of one scope in source order, iteratively.
 
     Function, class and lambda nodes are yielded (unless tracing calls) but not
     entered. With ``evaluation_order`` a node follows its children, so that the
-    arguments of a call precede the call itself.
+    arguments of a call precede the call itself. With ``as_main`` branches that
+    cannot execute when ``__name__ == "__main__"`` are left out.
     """
     stack: list[tuple[ast.AST, bool]] = [(node, False) for node in reversed(body)]
     while stack:
@@ -598,7 +617,35 @@ def _walk(body: list, *, evaluation_order: bool = False) -> Iterator[ast.AST]:
             stack.append((node, True))
         else:
             yield node
-        stack.extend((child, False) for child in reversed(list(ast.iter_child_nodes(node))))
+        children = list(ast.iter_child_nodes(node))
+        if as_main and isinstance(node, (ast.If, ast.IfExp)):
+            truth = _truth_as_main(node.test)
+            if truth is not None:
+                taken = node.body if truth else node.orelse
+                children = [node.test, *(taken if isinstance(taken, list) else [taken])]
+        stack.extend((child, False) for child in reversed(children))
+
+
+def _truth_as_main(test: ast.expr) -> bool | None:
+    """Value of a condition on ``__name__`` in ``__main__``; None if unknown."""
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        inner = _truth_as_main(test.operand)
+        return None if inner is None else not inner
+    if isinstance(test, ast.BoolOp):
+        values = [_truth_as_main(value) for value in test.values]
+        decisive = isinstance(test.op, ast.Or)  # True decides "or", False "and"
+        if decisive in values:
+            return decisive
+        return None if None in values else not decisive
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return None
+    sides = [test.left, test.comparators[0]]
+    if not (any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
+            and any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides)):
+        return None
+    if isinstance(test.ops[0], ast.Eq):
+        return True
+    return False if isinstance(test.ops[0], ast.NotEq) else None
 
 
 def _child(module: str, name: str) -> str:
