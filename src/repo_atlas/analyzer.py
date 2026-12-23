@@ -17,7 +17,8 @@ from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
 
 _SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", ".rw2-clones"}
 
-_HTTP_VERBS = {"get", "post", "put", "delete", "patch"}
+_HTTP_VERBS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
+_MULTI_METHOD = {"route", "api_route"}  # methods come from ``methods=``
 _ROUTER_NAMES = {"app", "router", "bp", "blueprint"}
 _ROUTER_FACTORIES = {"FastAPI", "APIRouter", "Flask", "Blueprint"}
 
@@ -45,10 +46,12 @@ class _Source:
     path: str
     is_package: bool
     base: str  # dotted prefix of the directory a script here would import from
+    package: str  # top-level package, for grouping
     tree: ast.Module | None = None
     scope: _Scope | None = None
     functions: dict[str, _Function] = field(default_factory=dict)
     classes: dict[str, ast.ClassDef] = field(default_factory=dict)
+    exported: frozenset[str] | None = None  # literal ``__all__``, if any
 
 
 @dataclass
@@ -57,6 +60,7 @@ class _Scope:
 
     bindings: dict[str, tuple | None] = field(default_factory=dict)
     parent: _Scope | None = None
+    stars: list[str] = field(default_factory=list)  # bases of ``import *``
 
     def lookup(self, name: str) -> tuple[tuple | None, _Scope]:
         scope: _Scope = self
@@ -123,7 +127,7 @@ class _Analyzer:
             modules.append(Module(
                 name=name,
                 path=source.path,
-                package=self._package(source),
+                package=source.package,
                 layer=_layer(source, has_routes=bool(routes)),
                 external_imports=tuple(sorted(external)),
             ))
@@ -181,7 +185,14 @@ class _Analyzer:
             parent = parent.parent
         base = ".".join(name_dirs[: len(name_dirs) - package_depth])
 
-        source = _Source(name, relative.as_posix(), is_package, base)
+        # The outermost regular package; for namespace packages, the top directory.
+        package = next(
+            (part for index, part in enumerate(name_dirs, start)
+             if (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()),
+            name_dirs[0] if name_dirs else "",
+        )
+
+        source = _Source(name, relative.as_posix(), is_package, base, package)
         self.sources[name] = source
         try:
             data = path.read_bytes()
@@ -195,12 +206,6 @@ class _Analyzer:
             self.errors.append(ParseError(source.path, f"OSError: {error.strerror}"))
         except (ValueError, RecursionError, MemoryError) as error:
             self.errors.append(ParseError(source.path, f"{type(error).__name__}: {error}"))
-
-    def _package(self, source: _Source) -> str:
-        top, dot, _ = source.name.partition(".")
-        if source.path == source.name:  # shadowed file named by its path
-            return ""
-        return top if dot or source.is_package and source.name != "__init__" else ""
 
     # -- import resolution -------------------------------------------------
 
@@ -237,6 +242,54 @@ class _Analyzer:
             return None
         return ".".join([*package[:keep], *([node.module] if node.module else [])])
 
+    def _from_target(self, importer: _Source, base: str,
+                     symbol: str) -> tuple[str | None, bool]:
+        """Internal module that ``from base import symbol`` depends on.
+
+        The flag is true when ``symbol`` is a submodule. As in Python, a name
+        bound by the package initializer wins over a same-named submodule.
+        """
+        package = self._find(importer, base or "__init__")
+        submodule = None if symbol == "*" else self._find(
+            importer, f"{base}.{symbol}" if base else symbol)
+        # An initializer importing from itself is how it loads its submodules.
+        if submodule and not (
+                package and package != importer.name and self._exports(package, symbol)):
+            return submodule, True
+        return package, False
+
+    def _exports(self, module: str, name: str) -> bool:
+        """Whether ``module`` binds ``name`` to something besides its own submodule."""
+        source = self.sources[module]
+        if source.scope is None:
+            return False
+        if name not in source.scope.bindings:
+            return self._star_source(module, name, set()) is not None
+        binding = source.scope.bindings[name]
+        if binding and binding[0] == "import":
+            dotted = f"{binding[2]}.{binding[3]}" if binding[2] else binding[3]
+        elif binding and binding[0] == "module":
+            dotted = binding[2]
+        else:
+            return True
+        return self._find(source, dotted) != _child(module, name)
+
+    def _star_source(self, module: str, name: str, seen: set[str]) -> str | None:
+        """The internal module whose ``import *`` gives ``module`` the ``name``."""
+        seen.add(module)
+        source = self.sources[module]
+        for base in reversed(source.scope.stars if source.scope else []):
+            found = self._find(source, base or "__init__")
+            if found is None or found in seen or self.sources[found].scope is None:
+                continue
+            target = self.sources[found]
+            public = (not name.startswith("_") if target.exported is None
+                      else name in target.exported)
+            if public and (name in target.scope.bindings
+                           or self._star_source(found, name, seen)):
+                return found
+        return None
+
     def _imports(self, source: _Source) -> tuple[set[str], set[str]]:
         targets: set[str] = set()
         external: set[str] = set()
@@ -258,10 +311,7 @@ class _Analyzer:
                 if base is None:
                     continue
                 for alias in node.names:
-                    submodule = f"{base}.{alias.name}" if base else alias.name
-                    found = (alias.name != "*" and self._find(source, submodule)) or (
-                        self._find(source, base or "__init__")
-                    )
+                    found, _ = self._from_target(source, base, alias.name)
                     if found:
                         targets.add(found)
                     elif not node.level:
@@ -273,11 +323,12 @@ class _Analyzer:
     def _index(self, source: _Source) -> None:
         source.scope = _Scope()
         self._bind(source, source.tree.body, source.scope, prefix="")
+        source.exported = _literal_all(source.tree.body)
 
     def _bind(self, source: _Source, body: list, scope: _Scope, prefix: str,
               owner: str | None = None) -> None:
         """Record the bindings made by ``body`` (not descending into nested scopes)."""
-        constructed = _constructed(body)
+        handled = _handled_stores(body)
         for node in _walk(body):
             if isinstance(node, (*_FunctionNode, ast.ClassDef)):
                 qualname = f"{prefix}{node.name}"
@@ -298,7 +349,10 @@ class _Analyzer:
             elif isinstance(node, ast.ImportFrom):
                 base = self._from_base(source, node)
                 for alias in node.names:
-                    if alias.name != "*":
+                    if alias.name == "*":
+                        if base is not None:
+                            scope.stars.append(base)
+                    else:
                         scope.bindings[alias.asname or alias.name] = (
                             None if base is None
                             else ("import", source.name, base, alias.name))
@@ -315,8 +369,7 @@ class _Analyzer:
                             value = None
                         scope.bindings[target.id] = value
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                # Names stored by a constructor assignment are handled above.
-                if (node.id, node.lineno, node.col_offset) not in constructed:
+                if (node.id, node.lineno, node.col_offset) not in handled:
                     scope.bindings[node.id] = None
 
     def _function_scope(self, function: _Function) -> _Scope:
@@ -343,10 +396,14 @@ class _Analyzer:
         if source.scope is None or (module, *names) in seen:
             return None
         seen.add((module, *names))
+        if not self._exports(module, names[0]):
+            submodule = _child(module, names[0])
+            found = submodule in self.sources
+            return self._symbol(submodule, names[1:], seen) if found else None
         if names[0] in source.scope.bindings:
             return self._resolve(source.scope, names, seen)
-        submodule = f"{module}.{names[0]}"
-        return self._symbol(submodule, names[1:], seen) if submodule in self.sources else None
+        star = self._star_source(module, names[0], set())
+        return self._symbol(star, names, seen)
 
     def _resolve(self, scope: _Scope, names: list[str], seen: set) -> tuple | None:
         """Resolve a dotted name to ("def"|"class"|"module", module, qualname)."""
@@ -372,18 +429,20 @@ class _Analyzer:
         importer = self.sources[binding[1]]
         if kind == "import":
             _, _, base, symbol = binding
-            submodule = self._find(importer, f"{base}.{symbol}" if base else symbol)
-            if submodule:
-                return self._module_path(importer, submodule, rest, seen)
-            found = self._find(importer, base or "__init__")
-            return self._symbol(found, [symbol, *rest], seen) if found else None
+            found, is_submodule = self._from_target(importer, base, symbol)
+            if found is None:
+                return None
+            return self._symbol(found, rest if is_submodule else [symbol, *rest], seen)
         return self._module_path(importer, binding[2], rest, seen)
 
     def _module_path(self, importer: _Source, dotted: str, rest: list[str],
                      seen: set) -> tuple | None:
-        """Resolve ``dotted.rest``, using the longest prefix that is a module."""
+        """Resolve ``dotted.rest``, walking attributes from the outermost module.
+
+        Going outside-in lets package bindings take precedence over submodules.
+        """
         parts = [*dotted.split("."), *rest]
-        for end in range(len(parts), 0, -1):
+        for end in range(1, len(parts) + 1):
             found = self._find(importer, ".".join(parts[:end]))
             if found:
                 return self._symbol(found, parts[end:], seen)
@@ -542,15 +601,37 @@ def _walk(body: list, *, evaluation_order: bool = False) -> Iterator[ast.AST]:
         stack.extend((child, False) for child in reversed(list(ast.iter_child_nodes(node))))
 
 
-def _constructed(body: list) -> set[tuple[str, int, int]]:
-    """Positions of names assigned directly from a call."""
+def _child(module: str, name: str) -> str:
+    """Name of the submodule ``name`` of the package ``module``."""
+    return name if module == "__init__" else f"{module}.{name}"
+
+
+def _handled_stores(body: list) -> set[tuple[str, int, int]]:
+    """Positions of stored names that must not become "unknown" bindings.
+
+    Those are constructor assignments, which are bound separately, and bare
+    annotations, which bind nothing.
+    """
     found: set[tuple[str, int, int]] = set()
     for node in _walk(body):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
+        if (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call)
+                or isinstance(node, ast.AnnAssign) and node.value is None):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             found.update((t.id, t.lineno, t.col_offset)
                          for t in targets if isinstance(t, ast.Name))
     return found
+
+
+def _literal_all(body: list) -> frozenset[str] | None:
+    """The names in ``__all__``, if it is assigned a literal list or tuple."""
+    exported = None
+    for node in _walk(body):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Tuple))
+                and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets)):
+            exported = frozenset(
+                e.value for e in node.value.elts
+                if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    return exported
 
 
 def _dotted(expression: ast.expr) -> list[str] | None:
@@ -569,7 +650,7 @@ def _route_label(decorator: ast.expr, routers: set[str]) -> str | None:
         return None
     verb = decorator.func.attr
     receiver = _dotted(decorator.func.value)
-    if verb not in _HTTP_VERBS and verb != "route" or not receiver:
+    if verb not in _HTTP_VERBS | _MULTI_METHOD or not receiver:
         return None
     name = receiver[-1]
     if name not in routers and not name.endswith(("_app", "_router", "_bp", "_blueprint")):
@@ -582,7 +663,7 @@ def _route_label(decorator: ast.expr, routers: set[str]) -> str | None:
         text = path.value
     else:
         text = f"<{ast.unparse(path)}>"
-    if verb != "route":
+    if verb not in _MULTI_METHOD:
         return f"{verb.upper()} {text}"
     methods = keywords.get("methods")
     if methods is None:

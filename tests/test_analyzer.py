@@ -70,6 +70,21 @@ class TestImports(AnalyzerTestCase):
             "backend/app/y.py": "from app import x",
         })
         self.assertEqual(self.edges(graph), [("backend.app.y", "backend.app.x")])
+        self.assertEqual({m["package"] for m in graph["modules"]}, {"app"})
+
+    def test_package_grouping(self):
+        graph = self.analyze({
+            "top.py": "",
+            "src/pkg/__init__.py": "",
+            "src/pkg/namespace/m.py": "",
+            "services/pkg2/sub/__init__.py": "",
+            "services/pkg2/__init__.py": "",
+            "loose/m.py": "",
+        })
+        self.assertEqual({m["name"]: m["package"] for m in graph["modules"]}, {
+            "top": "", "pkg": "pkg", "pkg.namespace.m": "pkg",
+            "services.pkg2": "pkg2", "services.pkg2.sub": "pkg2", "loose.m": "loose",
+        })
 
     def test_skipped_directories(self):
         graph = self.analyze({
@@ -89,6 +104,55 @@ class TestImports(AnalyzerTestCase):
             "d.py": "import a",
         })
         self.assertEqual(graph["cycles"], [["a", "b", "c"]])
+
+
+class TestPackageExports(AnalyzerTestCase):
+    """A name bound by ``__init__.py`` wins over a same-named submodule."""
+
+    def check(self, initializer, consumer, **extra):
+        graph = self.analyze({
+            "pkg/__init__.py": initializer,
+            "pkg/service.py": "def run():\n    pass",
+            "pkg/run.py": "import cli",
+            "cli.py": consumer + "\n",
+            **extra,
+        })
+        return graph, self.flows(graph)["main() (cli)"]["steps"]
+
+    def test_exported_function(self):
+        for initializer in ("from pkg.service import run", "from .service import run",
+                            "from .service import *"):
+            for consumer in (
+                "from pkg import run\ndef main():\n    run()",
+                "import pkg\ndef main():\n    pkg.run()",
+                "import pkg as p\ndef main():\n    p.run()",
+            ):
+                with self.subTest(initializer=initializer, consumer=consumer):
+                    graph, steps = self.check(initializer, consumer)
+                    self.assertEqual(steps, ["cli:main", "pkg.service:run"])
+                    self.assertIn(("cli", "pkg"), self.edges(graph))
+                    self.assertNotIn(("cli", "pkg.run"), self.edges(graph))
+                    self.assertEqual(graph["cycles"], [])
+
+    def test_submodule_when_not_exported(self):
+        for initializer in (
+            "", "from . import run", "from pkg import run", "import pkg.run as run",
+            "run: object", "__all__ = []\nfrom .hidden import *",
+        ):
+            with self.subTest(initializer=initializer):
+                graph, steps = self.check(
+                    initializer, "from pkg import run\ndef main():\n    run.go()",
+                    **{"pkg/run.py": "import cli\ndef go():\n    pass",
+                       "pkg/hidden.py": "__all__ = []\ndef run():\n    pass"})
+                self.assertEqual(steps, ["cli:main", "pkg.run:go"])
+                self.assertIn(("cli", "pkg.run"), self.edges(graph))
+                self.assertEqual(graph["cycles"][0][0], "cli")
+
+    def test_circular_star_imports_terminate(self):
+        graph, steps = self.check(
+            "from .a import *", "from pkg import run\ndef main():\n    run()",
+            **{"pkg/a.py": "from pkg import *"})
+        self.assertEqual(steps, ["cli:main"])
 
 
 class TestLayers(AnalyzerTestCase):
@@ -193,6 +257,34 @@ class TestFlows(AnalyzerTestCase):
         ])
         self.assertEqual(flows["GET,POST /f"]["entrypoint"], "app.routes:create_app.index")
         self.assertEqual(len([f for f in flows.values() if f["kind"] == "http_route"]), 3)
+
+    def test_all_http_decorators(self):
+        graph = self.analyze({"api.py": """
+            router = APIRouter()
+
+            @router.api_route("/items", methods=["POST", "GET"])
+            def items():
+                pass
+
+            @router.api_route(path="/default")
+            def default():
+                pass
+
+            @router.head("/h")
+            def head():
+                pass
+
+            @router.options("/o")
+            def options():
+                pass
+
+            @router.trace("/t")
+            def trace():
+                pass
+        """})
+        self.assertEqual(sorted(self.flows(graph)), [
+            "GET /default", "GET,POST /items", "HEAD /h", "OPTIONS /o", "TRACE /t",
+        ])
 
     def test_cli_entrypoints(self):
         flows = self.flows(self.analyze(self.FILES))
