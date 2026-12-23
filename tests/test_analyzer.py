@@ -390,6 +390,53 @@ class TestFlows(AnalyzerTestCase):
         self.assertEqual(graph["flows"][0]["steps"], ["m:main"])
 
 
+class TestGitignore(AnalyzerTestCase):
+    def check(self, ignore, paths, expected):
+        self.analyze(dict.fromkeys(paths, ""))
+        (self.root / ".gitignore").write_bytes(ignore.encode("utf-8"))
+        graph = analyze_repo(self.root).to_dict()
+        self.assertEqual(sorted(m["path"] for m in graph["modules"]), sorted(expected))
+
+    def test_patterns(self):
+        cases = [
+            ("# a.py\n\n   \n", ["a.py"], ["a.py"]),
+            ("profiles/\n", ["profiles/a.py", "x/profiles/b.py", "x/c.py"], ["x/c.py"]),
+            ("name.py/\n", ["name.py"], ["name.py"]),  # directories only
+            ("*.generated.py\n", ["a.generated.py", "x/b.generated.py", "x/c.py"], ["x/c.py"]),
+            ("/gen\n", ["gen/a.py", "x/gen/b.py"], ["x/gen/b.py"]),
+            ("x/gen\n", ["x/gen/a.py", "y/x/gen/b.py"], ["y/x/gen/b.py"]),
+            ("x/*.py\n", ["x/a.py", "x/y/b.py"], ["x/y/b.py"]),
+            ("**/gen/a.py\n", ["gen/a.py", "x/y/gen/a.py", "gen/b.py"], ["gen/b.py"]),
+            ("x/**/a.py\n", ["x/a.py", "x/y/z/a.py", "a.py"], ["a.py"]),
+            ("x/**\n!x/keep.py\n", ["x/a.py", "x/keep.py"], ["x/keep.py"]),
+            ("?.py\n[^x]2.py\n", ["a.py", "a2.py", "x2.py"], ["x2.py"]),
+            ("a.py  \r\nb.py\r\n", ["a.py", "b.py", "c.py"], ["c.py"]),
+            ("\ufeffa.py\n\\#b.py\n", ["a.py", "#b.py", "c.py"], ["c.py"]),
+        ]
+        for ignore, paths, expected in cases:
+            with self.subTest(ignore=ignore):
+                self.check(ignore, paths, expected)
+
+    def test_negation_applies_in_order(self):
+        paths = ["a.py", "keep.py"]
+        self.check("*.py\n!keep.py\n", paths, ["keep.py"])
+        self.check("!keep.py\n*.py\n", paths, [])
+        # As in git, a file cannot be included again below an ignored directory.
+        self.check("x/\n!keep.py\n", ["x/keep.py", "keep.py"], ["keep.py"])
+
+    def test_default_skips_stay_active(self):
+        self.check("!venv/\n!node_modules/\n",
+                   ["venv/a.py", "node_modules/b.py", "c.py"], ["c.py"])
+
+    def test_only_the_root_file_is_read(self):
+        graph = self.analyze({"x/.gitignore": "*.py", "x/a.py": ""})
+        self.assertEqual(len(graph["modules"]), 1)
+
+    def test_pathological_pattern_is_fast(self):
+        self.check("*a" * 60 + "b\n" + "**/" * 60 + "b\n",
+                   ["a" * 100 + ".py"], ["a" * 100 + ".py"])
+
+
 class TestRobustness(AnalyzerTestCase):
     def test_syntax_errors_are_recorded(self):
         graph = self.analyze({"bad.py": "def (:", "good.py": "import bad"})

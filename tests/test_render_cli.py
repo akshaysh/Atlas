@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
@@ -16,6 +17,7 @@ if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 from repo_atlas.cli import main  # noqa: E402
+from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css  # noqa: E402
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
 from repo_atlas.render import (  # noqa: E402
     render_architecture_mermaid,
@@ -221,6 +223,91 @@ class TestDiagramDrawings(unittest.TestCase):
             self.assertEqual(len(drawings(render_html(graph))), 3)
 
 
+def dense_graph():
+    names = [f"pkg{i % 3}.module_{i}" for i in range(12)]
+    pairs = [(s, t) for i, s in enumerate(names) for j, t in enumerate(names)
+             if (i * 5 + j * 3) % 7 == 0]
+    return RepoGraph(
+        repo_root="/tmp/dense",
+        modules=tuple(Module(n, f"{n}.py", n[:4], ("service", "model")[i % 2])
+                      for i, n in enumerate(names)),
+        dependencies=tuple(Dependency(s, t) for s, t in pairs),
+        cycles=(tuple(names[:4]),),
+        flows=tuple(Flow("http_route", "GET /" + "x" * i, n, n, (n, n))
+                    for i, n in enumerate(names)))
+
+
+class TestDesign(unittest.TestCase):
+    def test_tokens_are_the_only_colors(self):
+        for profile in BUILTIN_PRESETS.values():
+            document = render_html(sample_graph(), profile=profile)
+            css = re.search(r"<style>(.*?)</style>", document, re.DOTALL)[1]
+            tokens = render_tokens_css(profile)
+            self.assertIn(tokens, css)
+            css = css.replace(tokens, "")
+            self.assertNotRegex(css, r"#[0-9a-fA-F]{3}|rgba?\(|hsla?\(")
+            for name in ("paper", "paper-alt", "ink", "muted", "rule", "accent",
+                         "accent-tint", "danger", "danger-tint", "font-display",
+                         "font-body", "font-mono"):
+                self.assertIn(f"var(--{name})", css)
+            for name in re.findall(r"var\((--[\w-]+)\)", css):
+                self.assertIn(f"{name}: ", tokens)
+            self.assertNotRegex(document, r"(?i)shadow|filter|gradient")
+
+    def test_default_profile(self):
+        graph = sample_graph()
+        self.assertEqual(render_html(graph), render_html(graph, profile=load_profile()))
+
+    def test_theme_toggle(self):
+        document = render_html(sample_graph())
+        toggles = [a for t, a in Tags(document).tags if a.get("id") == "theme-toggle"]
+        self.assertEqual(len(toggles), 1)
+        self.assertIn("setAttribute('data-theme'", document)
+
+    def test_geometry_is_on_the_grid(self):
+        base = load_profile()
+        for unit in (1, 4, 5, 8, 24, 40):
+            profile = replace(base, layout=replace(base.layout, grid_unit=unit))
+            for graph in (sample_graph(), dense_graph(), RepoGraph(repo_root="/tmp/x")):
+                for svg in drawings(render_html(graph, profile=profile)):
+                    for element in svg.iter():
+                        for key in ("x", "y", "width", "height", "rx", "d", "viewBox",
+                                    "refX", "refY", "markerWidth", "markerHeight"):
+                            for number in re.findall(r"[-\d.e+]+", element.get(key, "")):
+                                self.assertEqual(int(number) % unit, 0, (key, number))
+                                self.assertGreaterEqual(int(number), 0)
+
+    def test_focal_and_cycle_nodes(self):
+        architecture, flow, dependencies = drawings(render_html(dense_graph()))
+
+        def classes(svg):
+            return [g.get("class") for g in svg.iter("g")]
+
+        self.assertEqual(classes(flow).count("node focal"), 12)
+        self.assertEqual(classes(flow).count("node"), 24)
+        self.assertEqual(classes(dependencies).count("node cycle"), 4)
+        self.assertEqual(set(classes(architecture)), {"node"})
+        empty = render_html(RepoGraph(repo_root="/tmp/empty"))
+        self.assertNotIn('class="node focal"', empty)
+
+    def test_brand_text_is_escaped(self):
+        base = load_profile()
+        profile = replace(base, name='n"&lt', brand=replace(
+            base.brand, label='A & B "x"', footer="&copy 'me'"))
+        document = render_html(sample_graph(), profile=profile)
+        for text in ("n&quot;&amp;lt", "A &amp; B &quot;x&quot;", "&amp;copy &#x27;me&#x27;"):
+            self.assertIn(text, document)
+
+    def test_mermaid_has_no_directives(self):
+        for graph in (sample_graph(), hostile_graph(), dense_graph()):
+            for render in (render_architecture_mermaid, render_flow_mermaid,
+                           render_dependency_mermaid):
+                source = render(graph)
+                self.assertTrue(source.startswith("flowchart "))
+                self.assertNotIn("%%", source)
+        self.assertNotIn("%%", render_markdown(sample_graph()))
+
+
 class TestCli(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -279,6 +366,87 @@ class TestCli(unittest.TestCase):
         status, errors = self.run_main(str(self.repo), "--out", str(self.repo / "main.py"))
         self.assertEqual(status, 1)
         self.assertIn("repo-atlas: error:", errors)
+
+    def write_profile(self, path, accent, **extra):
+        path.write_text(json.dumps({"light": {"accent": accent}, **extra}), encoding="utf-8")
+
+    def report(self):
+        return (self.out / "report.html").read_text(encoding="utf-8")
+
+    def test_design_selection(self):
+        base = [str(self.repo), "--out", str(self.out)]
+        self.assertEqual(self.run_main(*base, "--design", "cool-editorial")[0], 0)
+        self.assertIn("--accent: #bf4520;", self.report())
+        self.write_profile(self.repo / ".atlas-design.json", "#123456")
+        self.assertEqual(self.run_main(*base)[0], 0)
+        self.assertIn("--accent: #123456;", self.report())
+        custom = self.root / "custom.json"
+        self.write_profile(custom, "#abcdef")
+        self.assertEqual(self.run_main(*base, "--design", str(custom))[0], 0)
+        self.assertIn("--accent: #abcdef;", self.report())
+
+    def test_invalid_design_fails_without_output(self):
+        base = [str(self.repo), "--out", str(self.out)]
+        for design in ("missing", ""):
+            for argv in (base, ["export-style", "--out", str(self.out)]):
+                status, errors = self.run_main(*argv, "--design", design)
+                self.assertEqual(status, 1)
+                self.assertIn("repo-atlas: error:", errors)
+        self.write_profile(self.repo / ".atlas-design.json", "red;}")
+        self.assertEqual(self.run_main(*base)[0], 1)
+        self.assertFalse(self.out.exists())
+
+    def test_init_profile(self):
+        path = self.root / "new" / "brand.json"
+        self.assertEqual(self.run_main(
+            "init-profile", str(path), "--name", "Acme", "--extends", "cool-editorial"),
+            (0, ""))
+        profile = load_profile(path)
+        self.assertEqual((profile.name, profile.extends), ("Acme", "cool-editorial"))
+        before = path.read_bytes()
+        status, errors = self.run_main("init-profile", str(path))
+        self.assertEqual(status, 1)
+        self.assertIn("already exists", errors)
+        self.assertEqual(path.read_bytes(), before)
+        # A parent path is relative to the new file.
+        child = path.with_name("child.json")
+        self.assertEqual(self.run_main(
+            "init-profile", str(child), "--extends", "brand.json")[0], 0)
+        self.assertEqual(load_profile(child).light, profile.light)
+
+    def test_init_profile_in_a_directory_is_discovered(self):
+        self.assertEqual(self.run_main("init-profile", str(self.repo), "--name", "Acme")[0], 0)
+        self.assertEqual(self.run_main(str(self.repo), "--out", str(self.out))[0], 0)
+        self.assertIn("<strong>Acme</strong>", self.report())
+
+    def test_init_profile_rejects_invalid_input(self):
+        path = self.root / "bad" / "p.json"
+        for argv in ([""], [str(path), "--name", "<b>"], [str(path), "--extends", "typo"],
+                     [str(path), "--extends", ""], []):
+            status, errors = self.run_main("init-profile", *argv)
+            self.assertNotEqual(status, 0)
+            self.assertIn("error", errors)
+        self.assertFalse(path.parent.exists())
+
+    def test_export_style(self):
+        parent, child = self.root / "parent.json", self.root / "child.json"
+        self.write_profile(parent, "#123456")
+        self.write_profile(child, "#abcdef", extends="parent.json", name="child")
+        for spec in ("claude-editorial", str(parent), str(child)):
+            with self.subTest(spec=spec):
+                status, errors = self.run_main(
+                    "export-style", "--out", str(self.out), "--design", spec)
+                self.assertEqual((status, errors), (0, ""))
+                profile = load_profile(spec)
+                self.assertEqual((self.out / "tokens.css").read_text(encoding="utf-8"),
+                                 render_tokens_css(profile))
+                self.assertIn("# Design Contract",
+                              (self.out / "STYLE-GUIDE.md").read_text(encoding="utf-8"))
+                # The export stands alone, without the profile's parents.
+                exported = load_profile(self.out / "profile.json")
+                self.assertEqual(replace(exported, extends=None),
+                                 replace(profile, extends=None))
+        self.assertEqual(self.run_main("export-style")[0], 2)
 
     def test_python_dash_m(self):
         env = {**os.environ, "PYTHONPATH": _SRC}

@@ -6,7 +6,9 @@ anything that cannot be determined statically is left out rather than guessed.
 from __future__ import annotations
 
 import ast
+import fnmatch
 import os
+import re
 import sys
 import warnings
 from collections.abc import Iterator
@@ -83,12 +85,91 @@ class _Function:
         return f"{self.module}:{self.qualname}"
 
 
+@dataclass(frozen=True)
+class _IgnoreRule:
+    """One ``.gitignore`` pattern."""
+    negated: bool
+    directories_only: bool
+    segments: tuple[re.Pattern[str] | None, ...]  # None stands for "**"
+
+    def matches(self, parts: tuple[str, ...], is_dir: bool) -> bool:
+        if self.directories_only and not is_dir:
+            return False
+        reached = {0}  # how many parts the segments so far can have consumed
+        last = len(self.segments) - 1
+        for index, segment in enumerate(self.segments):
+            if segment is None:
+                # A trailing "**" matches what is inside a directory, not itself.
+                reached = set(range(min(reached) + (index == last), len(parts) + 1))
+            else:
+                reached = {n + 1 for n in reached
+                           if n < len(parts) and segment.match(parts[n])}
+            if not reached:
+                return False
+        return len(parts) in reached
+
+
+def _ignore_rules(root: Path) -> list[_IgnoreRule]:
+    """The rules of the repository's root ``.gitignore``, in order."""
+    path = root / ".gitignore"
+    try:
+        # Like git, do not follow a link.
+        if path.is_symlink() or not path.is_file():
+            return []
+        text = path.read_bytes().decode("utf-8-sig", errors="surrogateescape")
+    except OSError:
+        return []
+    rules = (_ignore_rule(line.removesuffix("\r")) for line in text.split("\n"))
+    return [rule for rule in rules if rule]
+
+
+def _ignore_rule(line: str) -> _IgnoreRule | None:
+    pattern = line.rstrip(" ")
+    if pattern.endswith("\\") and pattern != line:
+        pattern += " "  # an escaped trailing space
+    if pattern.startswith("#"):
+        return None
+    negated = pattern.startswith("!")
+    pattern = pattern.removeprefix("!")
+    directories_only = pattern.endswith("/")
+    pattern = pattern.removesuffix("/")
+    if not pattern:
+        return None
+    if "/" in pattern:  # relative to the root
+        names = pattern.removeprefix("/").split("/")
+        segments = [None if name == "**" else _segment(name) for name in names]
+    else:  # a name at any depth
+        segments = [None, _segment(pattern)]
+    return _IgnoreRule(negated, directories_only, tuple(segments))
+
+
+def _segment(pattern: str) -> re.Pattern[str]:
+    """Compile a pattern for one path component."""
+    # fnmatch has no backslash escapes and negates sets with "!" only.
+    pattern = re.sub(r"\\(.)", lambda m: f"[{m[1]}]" if m[1] in "*?[" else m[1],
+                     pattern.replace("[^", "[!"))
+    return re.compile(fnmatch.translate(pattern))
+
+
+def _is_ignored(rules: list[_IgnoreRule], parts: tuple[str, ...], *, is_dir: bool) -> bool:
+    """Whether the last rule matching the path ignores it.
+
+    As in git, nothing inside an ignored directory can be included again; the
+    caller ensures that by not descending into it.
+    """
+    for rule in reversed(rules):
+        if rule.matches(parts, is_dir):
+            return not rule.negated
+    return False
+
+
 def analyze_repo(repo_root: Path, *, max_depth: int = 4) -> RepoGraph:
     """Analyze the Python sources below ``repo_root``.
 
     ``max_depth`` bounds how many calls deep each execution flow is traced from
     its entrypoint. Cycles are reported as strongly connected components (the
-    sorted names of all mutually dependent modules).
+    sorted names of all mutually dependent modules). Files ignored by the root
+    ``.gitignore`` are left out.
     """
     root = Path(repo_root).resolve()
     if not root.is_dir():
@@ -146,14 +227,20 @@ class _Analyzer:
 
     def _discover(self) -> None:
         files: list[Path] = []
+        rules = _ignore_rules(self.root)
         for directory, dirnames, filenames in os.walk(self.root):
+            parents = Path(directory).relative_to(self.root).parts
             dirnames[:] = sorted(
                 d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
+                and not _is_ignored(rules, (*parents, d), is_dir=True)
             )
             for filename in filenames:
+                if not filename.endswith(".py") or _is_ignored(
+                        rules, (*parents, filename), is_dir=False):
+                    continue
                 path = Path(directory, filename)
                 # Never follow a file symlink that leads out of the repository.
-                if filename.endswith(".py") and path.resolve().is_relative_to(self.root):
+                if path.resolve().is_relative_to(self.root):
                     files.append(path)
 
         # On a name clash a package beats a module (as in Python), then path order.
