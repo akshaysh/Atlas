@@ -1,10 +1,17 @@
 import json
+import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-from repo_atlas.analyzer import analyze_repo
+# `unittest discover -s tests` does not import tests/__init__.py, so the src
+# layout has to be put on the path here too.
+_SRC = str(Path(__file__).resolve().parents[1] / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from repo_atlas.analyzer import analyze_repo  # noqa: E402
 
 
 class AnalyzerTestCase(unittest.TestCase):
