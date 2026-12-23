@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from dataclasses import asdict, dataclass, fields, replace
 from decimal import Decimal
@@ -32,7 +33,14 @@ _RGB = re.compile(
 _UNSAFE_TEXT = ("{", "}", ";", "<", ">", "\\", "/*", "*/")
 # Font lists are written unquoted into CSS and into Markdown code spans.
 _UNSAFE_FONT = ("(", ")", "[", "]", "@", "!", ":", "`", "|")
-_BALANCED_QUOTES = re.compile(r"""(?:[^"']|"[^"]*"|'[^']*')*""")
+# A family is a quoted string or a run of CSS identifiers; anything unusual
+# (a leading digit, punctuation, non-ASCII letters) has to be quoted.
+_IDENT = r"-?[A-Za-z_][A-Za-z0-9_-]*"
+_FAMILY = rf"""(?:" *[^" ][^"]*"|' *[^' ][^']*'|{_IDENT}(?: +{_IDENT})*)"""
+_FONT_LIST = re.compile(rf" *{_FAMILY}(?: *, *{_FAMILY})* *")
+_QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
+# Reserved words that invalidate a font-family declaration unless quoted.
+_RESERVED_FAMILIES = {"inherit", "initial", "unset", "revert", "revert-layer", "default"}
 
 
 def _check_text(key: str, value: object, *, required: bool = False) -> None:
@@ -46,8 +54,11 @@ def _check_text(key: str, value: object, *, required: bool = False) -> None:
 
 def _check_font(key: str, value: object) -> None:
     _check_text(key, value, required=True)
-    if any(bad in value for bad in _UNSAFE_FONT) or not _BALANCED_QUOTES.fullmatch(value):
-        raise ValueError(f"{key} is not a safe font list: {value!r}")
+    if any(bad in value for bad in _UNSAFE_FONT) or not _FONT_LIST.fullmatch(value):
+        raise ValueError(f"{key} is not a valid font list: {value!r}")
+    words = _QUOTED.sub("", value).replace(",", " ").lower().split()
+    if not _RESERVED_FAMILIES.isdisjoint(words):
+        raise ValueError(f"{key} uses a reserved CSS keyword: {value!r}")
 
 
 def _check_color(key: str, value: object) -> None:
@@ -58,8 +69,10 @@ def _check_color(key: str, value: object) -> None:
         if match:
             parts = [part for part in match.groups() if part is not None]
             limits = [255, 255, 255, 1]
-            if all(float(part.rstrip("%")) <= (100 if part.endswith("%") else limit)
-                   for part, limit in zip(parts, limits)):
+            # The comma syntax takes three numbers or three percentages, no mix.
+            mixed = "," in value and len({part.endswith("%") for part in parts[:3]}) > 1
+            if not mixed and all(float(part.rstrip("%")) <= (100 if part.endswith("%") else limit)
+                                 for part, limit in zip(parts, limits)):
                 return
     raise ValueError(f"{key} is not a safe CSS color: {value!r}")
 
@@ -258,10 +271,53 @@ def _read(path: Path) -> dict:
     return data
 
 
+# Windows device-namespace paths that are plain local paths, as os.readlink
+# returns them. Every other path starting with two slashes may be remote.
+_LOCAL_DEVICE = re.compile(r"\\\\\?\\(?:[A-Za-z]:|Volume\{[^\\]*\})\\")
+_MAX_LINKS = 40
+
+
+def _reject_network(path: str) -> None:
+    path = path.replace("/", "\\")
+    if path.startswith("\\\\") and not _LOCAL_DEVICE.match(path):
+        raise ValueError(f"network paths are not allowed: {path!r}")
+
+
+def _resolve_local(path: Path) -> Path:
+    """Resolve ``path`` without ever touching a network (UNC) location.
+
+    ``Path.resolve`` would contact the server while following a link to a
+    share, so links are read one component at a time and checked first.
+    """
+    links = 0
+    while True:
+        path = path.absolute()
+        _reject_network(str(path))
+        resolved, parts = Path(path.anchor), path.parts[1:]
+        for index, part in enumerate(parts):
+            if part == "..":
+                resolved = resolved.parent
+                continue
+            try:
+                target = os.readlink(resolved / part)
+            except (OSError, ValueError):  # not a link, or missing
+                resolved /= part
+                continue
+            links += 1
+            if links > _MAX_LINKS:
+                raise ValueError(f"too many links in {path}")
+            _reject_network(target)
+            path = resolved.joinpath(target, *parts[index + 1:])
+            break
+        else:
+            return resolved
+
+
 def _find(spec: str, base: Path) -> Path:
-    """The profile file named by ``spec``, relative to ``base``."""
+    """The local profile file named by ``spec``, relative to ``base``."""
+    _reject_network(spec)
     try:
-        path = (base / spec).resolve()
+        path = _resolve_local(base / spec)
         if path.is_file():
             return path
     except (OSError, ValueError, RuntimeError) as error:
@@ -305,14 +361,15 @@ def load_profile(spec: str | Path | None = None, *,
 
     ``spec`` is a preset name or a JSON file path. Without it, the repository's
     ``.atlas-design.json`` is used if present, else the default preset. Raises
-    ``ValueError`` for anything that cannot be loaded or fails validation.
+    ``ValueError`` for anything that cannot be loaded or fails validation,
+    including network (UNC) paths, which are rejected without being accessed.
     """
     if spec is None:
         if repo_root is not None:
-            path = Path(repo_root) / PROFILE_FILENAME
+            root = _resolve_local(Path(repo_root))
             # A broken link or a directory is an error, not a reason to ignore it.
-            if path.exists() or path.is_symlink():
-                return _load_file(_find(PROFILE_FILENAME, Path(repo_root)))
+            if os.path.lexists(root / PROFILE_FILENAME):
+                return _load_file(_find(PROFILE_FILENAME, root))
         spec = DEFAULT_PRESET
     if isinstance(spec, str):
         if spec in BUILTIN_PRESETS:

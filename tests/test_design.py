@@ -1,9 +1,11 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 _SRC = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC not in sys.path:
@@ -92,19 +94,88 @@ class LoadTests(_TempDirTest):
 
     def test_accepts_supported_color_forms(self):
         for color in ("#abc", "#aabbcc", "#aabbccdd", "rgb(1, 2, 3)",
-                      "rgba(1,2,3,.5)", "rgb(10% 20% 30% / 40%)"):
+                      "rgba(1,2,3,.5)", "rgb(10% 20% 30% / 40%)",
+                      "rgb(100%, 0%, 0%)", "rgba(1, 2, 3, 50%)"):
             with self.subTest(color):
                 path = self.write("p.json", {"light": {"accent": color}})
                 self.assertEqual(load_profile(path).light.accent, color)
+
+    def test_accepts_valid_font_lists(self):
+        for font in ("serif", "Segoe UI, sans-serif", '"A, B" , serif', "'3270 Nerd',mono",
+                     "-apple-system, system-ui", '"Bob\'s Font", serif', '"inherit", serif'):
+            with self.subTest(font):
+                path = self.write("p.json", {"typography": {"body": font}})
+                self.assertEqual(load_profile(path).typography.body, font)
+
+    def test_rejects_network_paths_without_touching_them(self):
+        touched = []
+
+        def spy(real):
+            def wrapper(path, *args, **kwargs):
+                touched.append(str(path))
+                return real(path, *args, **kwargs)
+            return wrapper
+
+        def assert_rejected(*args, **kwargs):
+            touched.clear()
+            with (mock.patch("os.readlink", spy(os.readlink)),
+                  mock.patch("os.path.lexists", spy(os.path.lexists)),
+                  mock.patch.object(Path, "is_file", spy(Path.is_file)),
+                  mock.patch.object(Path, "read_text", spy(Path.read_text)),
+                  self.assertRaisesRegex(ValueError, "network")):
+                load_profile(*args, **kwargs)
+            self.assertFalse([path for path in touched if "evil.invalid" in path])
+
+        for spec in (r"\\evil.invalid\share\p.json", "//evil.invalid/share/p.json",
+                     r"/\evil.invalid/share/p.json", r"\\?\UNC\evil.invalid\share\p.json",
+                     r"\\.\UNC\evil.invalid\share\p.json"):
+            with self.subTest(spec):
+                self.write(".atlas-design.json", {"extends": spec})
+                assert_rejected(repo_root=self.root)
+                assert_rejected(spec)
+        assert_rejected(repo_root=Path("//evil.invalid/share"))
+
+    def test_rejects_links_to_network_paths(self):
+        # Links are simulated: creating them needs privileges on Windows.
+        real = os.readlink
+
+        def readlink(path):
+            if Path(path).name in ("linked", "linked.json"):
+                return r"\\?\UNC\evil.invalid\share"
+            return real(path)
+
+        for extends in ("linked.json", "linked/p.json", "x/../linked/../p.json"):
+            with self.subTest(extends):
+                self.write(".atlas-design.json", {"extends": extends})
+                with (mock.patch("os.readlink", readlink),
+                      self.assertRaisesRegex(ValueError, "network")):
+                    load_profile(repo_root=self.root)
+
+    def test_follows_local_links(self):
+        self.write("real/base.json", {"extends": "sibling.json"})
+        self.write("real/sibling.json", {"light": {"ink": "#123"}})
+        try:
+            (self.root / "link").symlink_to(self.root / "real", target_is_directory=True)
+        except OSError:
+            if os.name != "nt":
+                raise
+            import _winapi
+            _winapi.CreateJunction(str(self.root / "real"), str(self.root / "link"))
+        self.write(".atlas-design.json", {"extends": "link/base.json"})
+        self.assertEqual(load_profile(repo_root=self.root).light.ink, "#123")
 
     def test_rejects_invalid_values(self):
         cases = [
             {"light": {"accent": color}} for color in (
                 "red", "#abcd", "#12", "#fff; }", "#fff\n", "rgb(256,0,0)",
-                "rgba(0,0,0,2)", "rgb(0,0,0); x", "url(x)", 7)
+                "rgba(0,0,0,2)", "rgb(0,0,0); x", "url(x)", 7,
+                "rgb(100%, 0, 0)", "rgba(0, 0%, 0, 0.5)")
         ] + [
             {"typography": {"body": font}} for font in (
-                "", "a; }", "a{", "<b>", 'a"', "url(x)", "a\\", "a /* b", "a\nb")
+                "", "a; }", "a{", "<b>", 'a"', "url(x)", "a\\", "a /* b", "a\nb",
+                "Georgia, serif,", "Georgia,, serif", ", serif", ",", " ",
+                '"A" "B"', '"A" serif', 'Foo "A"', '""', '" ", serif', "3270 Nerd",
+                "Foo, 1x", "a.b", "a/b", "inherit", "Georgia, INITIAL")
         ] + [
             {"brand": {"label": "</style>"}},
             {"name": "x{y}"},
