@@ -1,8 +1,9 @@
 """Render a :class:`RepoGraph` as Mermaid diagrams, Markdown and HTML.
 
 The HTML report draws its diagrams as inline SVG, laid out here, so that it needs
-no third-party code or network access. The Mermaid sources and the SVG drawings
-are built from the same nodes and edges.
+no third-party code or network access. Its colors, fonts and grid come from a
+:class:`DesignProfile`. The Mermaid sources and the SVG drawings are built from the
+same nodes and edges; the Mermaid sources carry no design profile styling.
 
 Every name, path and label comes from the analyzed repository and is therefore
 untrusted: it is escaped for whichever format it is written into.
@@ -15,6 +16,7 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
+from repo_atlas.design import DesignProfile, load_profile, render_tokens_css
 from repo_atlas.models import RepoGraph
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
@@ -183,8 +185,38 @@ def render_dependency_mermaid(graph: RepoGraph) -> str:
 
 # -- SVG -------------------------------------------------------------------
 
-_NODE_HEIGHT = 32
-_MARGIN = 20
+class _Grid:
+    """Diagram measurements, all whole multiples of the profile's grid unit.
+
+    Coordinates are integers so that they are written exactly at any size.
+    """
+
+    def __init__(self, unit: int) -> None:
+        self.unit = unit
+        self.margin = self.up(20)
+        self.pad = self.up(12)
+        self.lane = self.up(12)  # between parallel edges
+        self.heading = self.even(28)
+        self.marker = self.even(8)
+        self.arrow = self.up(32) + 2 * unit  # never shorter than its marker
+        # At least two units on either side of the center, to offset edge ends.
+        self.node_height = self.even(max(32, 4 * unit))
+
+    def up(self, value: int) -> int:
+        """``value`` rounded up to the grid."""
+        return -(-value // self.unit) * self.unit
+
+    def down(self, value: int) -> int:
+        """``value`` rounded down to the grid."""
+        return value // self.unit * self.unit
+
+    def even(self, value: int) -> int:
+        """``value`` rounded up so that its half is on the grid too."""
+        return -(-value // (2 * self.unit)) * 2 * self.unit
+
+    def box(self, label: str) -> int:
+        """The width of a box around ``label``."""
+        return self.even(_text_width(label) + 24)
 
 
 def _text_width(text: str) -> int:
@@ -193,18 +225,20 @@ def _text_width(text: str) -> int:
                    for c in _clean(text))
 
 
-def _text(x: float, y: float, text: str, anchor: str = "middle") -> str:
-    return (f'<text x="{x:g}" y="{y:g}" text-anchor="{anchor}">'
-            f"{html.escape(_clean(text))}</text>")
+def _text(x: int, y: int, text: str, anchor: str = "middle") -> str:
+    """One line of text, vertically centered on ``y`` by the stylesheet."""
+    return f'<text x="{x}" y="{y}" text-anchor="{anchor}">{html.escape(_clean(text))}</text>'
 
 
-def _node(node: str, label: str, x: float, y: float, width: float,
-          kind: str = "", radius: int = 4) -> str:
+def _node(grid: _Grid, node: str, label: str, x: int, y: int, width: int,
+          kind: str = "") -> str:
     """A labelled box whose left edge is at ``x`` and vertical center at ``y``."""
+    half = grid.node_height // 2
+    pill = f' rx="{half}"' if kind == " focal" else ""
     return (f'<g class="node{kind}" data-id="{node}">'
-            f'<rect x="{x:g}" y="{y - _NODE_HEIGHT / 2:g}" width="{width:g}" '
-            f'height="{_NODE_HEIGHT}" rx="{radius}"/>'
-            f"{_text(x + width / 2, y + 4, label)}</g>")
+            f'<rect x="{x}" y="{y - half}" width="{width}" '
+            f'height="{grid.node_height}"{pill}/>'
+            f"{_text(x + width // 2, y, label)}</g>")
 
 
 def _edge(source: str, target: str, path: str, key: str, cyclic: bool = False) -> str:
@@ -213,103 +247,107 @@ def _edge(source: str, target: str, path: str, key: str, cyclic: bool = False) -
             f'd="{path}" marker-end="url(#{marker})"/>')
 
 
-def _svg(key: str, width: float, height: float, parts: list[str]) -> str:
+def _svg(grid: _Grid, key: str, width: int, height: int, parts: list[str]) -> str:
+    size, half = grid.marker, grid.marker // 2
     markers = "".join(
-        f'<marker id="{kind}-{key}" class="{kind}" viewBox="0 0 10 10" refX="9" refY="5" '
-        'markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">'
-        '<path d="M0 0L10 5L0 10z"/></marker>'
+        f'<marker id="{kind}-{key}" class="{kind}" viewBox="0 0 {size} {size}" '
+        f'refX="{size}" refY="{half}" markerWidth="{size}" markerHeight="{size}" '
+        'markerUnits="userSpaceOnUse" orient="auto">'
+        f'<path d="M0 0L{size} {half}L0 {size}z"/></marker>'
         for kind in ("arrow", "cycle"))
     return "\n".join([
-        f'<svg width="{width:g}" height="{height:g}" viewBox="0 0 {width:g} {height:g}">',
+        f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         f"<defs>{markers}</defs>", *parts, "</svg>"])
 
 
-def _empty_svg(key: str, message: str) -> str:
-    width = _text_width(message) + 32
-    return _svg(key, width + 2 * _MARGIN, _NODE_HEIGHT + 2 * _MARGIN, [
-        _node("empty", message, _MARGIN, _MARGIN + _NODE_HEIGHT / 2, width)])
+def _empty_svg(grid: _Grid, key: str, message: str) -> str:
+    width = grid.box(message)
+    return _svg(grid, key, width + 2 * grid.margin, grid.node_height + 2 * grid.margin, [
+        _node(grid, "empty", message, grid.margin,
+              grid.margin + grid.node_height // 2, width)])
 
 
-def _architecture_svg(graph: RepoGraph) -> str:
+def _architecture_svg(graph: RepoGraph, grid: _Grid) -> str:
     """Package and layer boxes stacked top-down; imports run down the right side."""
     if not graph.modules:
-        return _empty_svg("architecture", _NO_MODULES)
+        return _empty_svg(grid, "architecture", _NO_MODULES)
     packages, edges = _architecture(graph)
+    margin, pad, heading = grid.margin, grid.pad, grid.heading
     layers = [layer for _, _, members in packages for layer in members]
-    node_width = max(_text_width(name) for _, _, modules in layers
-                     for _, name in modules) + 24
+    node_width = max(grid.box(name) for _, _, modules in layers for _, name in modules)
     columns = min(4, max(len(modules) for _, _, modules in layers))
-    inner = max(columns * (node_width + 12) + 12,
-                *(_text_width(title) + 24 for _, title, _ in packages))
+    inner = max(columns * (node_width + pad) + pad,
+                *(grid.box(title) for _, title, _ in packages))
     degree = {layer_id: 0 for layer_id, _, _ in layers}
     for edge in edges:
         for end in edge:
             degree[end] += 1
 
     parts: list[str] = []
-    boxes: dict[str, tuple[float, float]] = {}  # layer ID -> top, height
-    y = _MARGIN
+    boxes: dict[str, tuple[int, int]] = {}  # layer ID -> top, height
+    y = margin
     for _, title, members in packages:
-        top, y = y, y + 28
+        top, y = y, y + heading
         content: list[str] = []
         for layer_id, layer, modules in members:
             rows = (len(modules) + columns - 1) // columns
             # Tall enough to keep the ends of its edges apart.
-            height = max(28 + rows * (_NODE_HEIGHT + 10), 10 * (degree[layer_id] + 1))
+            height = max(heading + rows * (grid.node_height + pad),
+                         grid.lane * (degree[layer_id] + 1))
             boxes[layer_id] = y, height
-            content.append(f'<rect class="layer" x="{_MARGIN + 12}" y="{y}" '
-                           f'width="{inner}" height="{height}" rx="4"/>')
-            content.append(_text(_MARGIN + 24, y + 18, layer, "start"))
+            content.append(f'<rect class="layer" x="{margin + pad}" y="{y}" '
+                           f'width="{inner}" height="{height}"/>')
+            content.append(_text(margin + 2 * pad, y + heading // 2, layer, "start"))
             for index, (node, name) in enumerate(modules):
                 row, column = divmod(index, columns)
                 content.append(_node(
-                    node, name, _MARGIN + 24 + column * (node_width + 12),
-                    y + 28 + _NODE_HEIGHT / 2 + row * (_NODE_HEIGHT + 10), node_width))
-            y += height + 10
-        parts.append(f'<rect class="package" x="{_MARGIN}" y="{top}" '
-                     f'width="{inner + 24}" height="{y - top}" rx="6"/>')
-        parts.append(_text(_MARGIN + 12, top + 19, title, "start"))
+                    grid, node, name, margin + 2 * pad + column * (node_width + pad),
+                    y + heading + grid.node_height // 2 + row * (grid.node_height + pad),
+                    node_width))
+            y += height + pad
+        parts.append(f'<rect class="package" x="{margin}" y="{top}" '
+                     f'width="{inner + 2 * pad}" height="{y - top}"/>')
+        parts.append(_text(margin + pad, top + heading // 2, title, "start"))
         parts.extend(content)
-        y += 20
+        y += margin
 
     used = dict.fromkeys(degree, 0)
 
-    def port(layer_id: str) -> float:
+    def port(layer_id: str) -> int:
         used[layer_id] += 1
         top, height = boxes[layer_id]
-        return top + height * used[layer_id] / (degree[layer_id] + 1)
+        return top + grid.down(height * used[layer_id] // (degree[layer_id] + 1))
 
-    right = _MARGIN + 12 + inner
+    right = margin + pad + inner
+    lanes = right + pad + margin
     # Short edges take the inner lanes.
     ordered = sorted(edges, key=lambda e: abs(boxes[e[0]][0] - boxes[e[1]][0]))
     for lane, (source, target) in enumerate(ordered):
-        x = right + 32 + 12 * lane
-        path = f"M{right} {port(source):g}H{x}V{port(target):g}H{right}"
+        path = f"M{right} {port(source)}H{lanes + grid.lane * lane}V{port(target)}H{right}"
         parts.append(_edge(source, target, path, "architecture"))
-    return _svg("architecture", right + 32 + 12 * len(edges) + _MARGIN, y, parts)
+    return _svg(grid, "architecture", lanes + grid.lane * len(edges) + margin, y, parts)
 
 
-def _flow_svg(graph: RepoGraph) -> str:
-    """One row per flow, read from left to right."""
+def _flow_svg(graph: RepoGraph, grid: _Grid) -> str:
+    """One row per flow, read from left to right, starting at a focal entrypoint."""
     if not graph.flows:
-        return _empty_svg("flow", _NO_FLOWS)
+        return _empty_svg(grid, "flow", _NO_FLOWS)
     parts: list[str] = []
     width = 0
-    y = _MARGIN + _NODE_HEIGHT / 2
+    y = grid.margin + grid.node_height // 2
     for chain in _chains(graph):
-        x = _MARGIN
+        x = grid.margin
         for position, (node, label) in enumerate(chain):
             if position:
                 parts.append(_edge(chain[position - 1][0], node,
-                                   f"M{x} {y:g}H{x + 40}", "flow"))
-                x += 40
-            box = _text_width(label) + 24
-            radius = 4 if position else _NODE_HEIGHT // 2
-            parts.append(_node(node, label, x, y, box, radius=radius))
+                                   f"M{x} {y}H{x + grid.arrow}", "flow"))
+                x += grid.arrow
+            box = grid.box(label)
+            parts.append(_node(grid, node, label, x, y, box, "" if position else " focal"))
             x += box
         width = max(width, x)
-        y += _NODE_HEIGHT + 20
-    return _svg("flow", width + _MARGIN, y, parts)
+        y += grid.node_height + grid.margin
+    return _svg(grid, "flow", width + grid.margin, y - grid.node_height // 2, parts)
 
 
 def _back_edges(names: Iterable[str], edges: list) -> set[tuple[str, str]]:
@@ -396,38 +434,42 @@ def _columns(names: Iterable[str], edges: list) -> tuple[list[list], list[list]]
     return columns, routes
 
 
-def _dependency_svg(graph: RepoGraph) -> str:
+def _dependency_svg(graph: RepoGraph, grid: _Grid) -> str:
     """Modules in columns, importers to the left of what they import."""
     node_ids, edges, members = _imports(graph)
     if not node_ids:
-        return _empty_svg("dependencies", _NO_MODULES)
+        return _empty_svg(grid, "dependencies", _NO_MODULES)
     columns, routes = _columns(node_ids, edges)
+    row_gap, column_gap = grid.up(16), grid.up(80)
 
     def size(item) -> int:
-        return _NODE_HEIGHT if isinstance(item, str) else 8
+        return grid.node_height if isinstance(item, str) else grid.even(8)
 
-    heights = [sum(size(item) + 18 for item in column) for column in columns]
+    heights = [sum(size(item) + row_gap for item in column) for column in columns]
     place: dict = {}  # item -> left, center, width
-    x = _MARGIN + 20
+    x = 2 * grid.margin
     for column, total in zip(columns, heights):
-        width = max((_text_width(i) + 24 for i in column if isinstance(i, str)), default=24)
-        y = _MARGIN + (max(heights) - total) / 2
+        width = max((grid.box(i) for i in column if isinstance(i, str)),
+                    default=grid.up(24))
+        y = grid.margin + grid.down((max(heights) - total) // 2)
         for item in column:
-            place[item] = x, y + size(item) / 2, width
-            y += size(item) + 18
-        x += width + 80
+            place[item] = x, y + size(item) // 2, width
+            y += size(item) + row_gap
+        x += width + column_gap
 
     pairs = {(s, t) for s, t, _ in edges}
+    offset = grid.up(8)
     parts: list[str] = []
     for (source, target, cyclic), route in zip(edges, routes):
         reverse = route[0] != source
         if source == target:
             left, y, width = place[source]
-            end = left + width
-            path = f"M{end:g} {y - 8:g}C{end + 36:g} {y - 30:g} {end + 36:g} {y + 30:g} {end:g} {y + 8:g}"
+            end, reach, rise = left + width, grid.up(36), grid.up(28)
+            path = (f"M{end} {y - offset}C{end + reach} {y - rise} "
+                    f"{end + reach} {y + rise} {end} {y + offset}")
         else:
             # Two modules importing each other get one line for each direction.
-            shift = (7 if reverse else -7) if (target, source) in pairs else 0
+            shift = (offset if reverse else -offset) if (target, source) in pairs else 0
             left, y, width = place[route[0]]
             points = [(left + width, y + shift)]
             for item in route[1:-1]:
@@ -437,18 +479,19 @@ def _dependency_svg(graph: RepoGraph) -> str:
             points.append((left, y + shift))
             if reverse:
                 points.reverse()
-            path = "M{:g} {:g}".format(*points[0])
+            path = "M{} {}".format(*points[0])
             for index, ((x1, y1), (x2, y2)) in enumerate(zip(points, points[1:])):
-                middle = (x1 + x2) / 2
-                path += (f"L{x2:g} {y2:g}" if index % 2 else
-                         f"C{middle:g} {y1:g} {middle:g} {y2:g} {x2:g} {y2:g}")
+                middle = grid.down((x1 + x2) // 2)
+                path += (f"L{x2} {y2}" if index % 2 else
+                         f"C{middle} {y1} {middle} {y2} {x2} {y2}")
         parts.append(_edge(node_ids[source], node_ids[target], path,
                            "dependencies", cyclic))
     for name, node in node_ids.items():
         left, y, width = place[name]
-        parts.append(_node(node, name, left, y, width,
+        parts.append(_node(grid, node, name, left, y, width,
                            " cycle" if name in members else ""))
-    return _svg("dependencies", x - 80 + _MARGIN + 20, max(heights) + 2 * _MARGIN, parts)
+    return _svg(grid, "dependencies", x - column_gap + 2 * grid.margin,
+                max(heights) + 2 * grid.margin, parts)
 
 
 def _diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
@@ -502,34 +545,93 @@ def render_markdown(graph: RepoGraph) -> str:
 
 # -- HTML ------------------------------------------------------------------
 
+# Follows the profile's tokens. Every color here has to be one of those variables.
 _CSS = """
-body { font-family: system-ui, sans-serif; margin: 2rem; color: #1d2430; }
-.metrics { display: flex; gap: 1rem; flex-wrap: wrap; padding: 0; list-style: none; }
-.metrics li { border: 1px solid #d5dae1; border-radius: 6px; padding: .5rem 1rem; }
-.metrics strong { display: block; font-size: 1.5rem; }
-[role=tablist] { border-bottom: 1px solid #d5dae1; }
-[role=tab] { background: none; border: 0; border-bottom: 3px solid transparent;
-  padding: .5rem 1rem; font: inherit; cursor: pointer; }
-[role=tab][aria-selected=true] { border-bottom-color: #2563eb; font-weight: 600; }
-.diagram { overflow: auto; }
-svg { font: 13px ui-monospace, Consolas, monospace; fill: #1d2430; }
-svg text { white-space: pre; }
-.node rect { fill: #eef2ff; stroke: #4f6bb5; }
-.layer { fill: #fff; stroke: #b8c0cc; stroke-dasharray: 4 3; }
-.package { fill: #f7f8fa; stroke: #8b95a5; }
-.edge { fill: none; stroke: #596475; stroke-width: 1.3; }
-.edge.cycle { stroke: #c0392b; stroke-width: 3; }
-.node.cycle rect { fill: #fde2e2; stroke: #c0392b; stroke-width: 2; }
-marker.arrow path { fill: #596475; }
-marker.cycle path { fill: #c0392b; }
-pre { background: #f4f6f8; padding: 1rem; overflow: auto; }
-table { border-collapse: collapse; }
-th, td { border: 1px solid #d5dae1; padding: .35rem .7rem; text-align: left;
-  vertical-align: top; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { max-width: 1280px; margin: 0 auto; padding: 32px 24px; background: var(--paper);
+  color: var(--ink); font: 16px/24px var(--font-body); }
+h1, h2 { font-family: var(--font-display); font-weight: 500; overflow-wrap: anywhere; }
+h1 { margin: 8px 0 0; font-size: 40px; line-height: 48px; }
+h2 { margin: 32px 0 12px; font-size: 24px; line-height: 32px; }
+button { background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent);
+  outline-offset: 2px; }
+.masthead { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
+  justify-content: space-between; padding-bottom: 24px;
+  border-bottom: 1px solid var(--rule); }
+.badge { display: inline-block; margin: 0; padding: 0 8px; color: var(--muted);
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  font: 12px/24px var(--font-mono); }
+.badge strong { color: var(--accent); font-weight: 600; }
+.theme-toggle { padding: 4px 12px; border: 1px solid var(--rule);
+  border-radius: var(--radius); font-size: 14px; }
+.theme-toggle:hover { border-color: var(--accent); }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 12px; margin: 24px 0; padding: 0; list-style: none; }
+.metrics li { padding: 12px 16px; background: var(--paper-alt); color: var(--muted);
+  border: 1px solid var(--rule); border-radius: var(--radius); font-size: 14px; }
+.metrics strong { display: block; color: var(--ink); font: 500 32px/40px var(--font-display); }
+[role=tablist] { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
+[role=tab] { padding: 8px 16px; border: 0; border-bottom: 2px solid var(--paper);
+  color: var(--muted); }
+[role=tab][aria-selected=true] { border-bottom-color: var(--accent); color: var(--ink); }
+[role=tabpanel] { padding-top: 16px; }
+[role=tabpanel] > p { color: var(--muted); }
+.diagram { overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); }
+.source { margin-top: 16px; }
+summary { color: var(--muted); cursor: pointer; }
+pre { padding: 16px; overflow: auto; background: var(--paper-alt);
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  font: 13px/20px var(--font-mono); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); text-align: left;
+  vertical-align: top; overflow-wrap: anywhere; }
+th { color: var(--muted); font-weight: 500; }
+td { font: 13px/20px var(--font-mono); }
+footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--rule);
+  color: var(--muted); font-size: 14px; }
+svg { display: block; font: 13px var(--font-mono); fill: var(--ink); }
+svg > text { fill: var(--muted); }
+svg text { white-space: pre; dominant-baseline: central; }
+svg rect { stroke: var(--rule); stroke-width: var(--stroke-width); }
+.package, .layer, .node:not(.focal) rect { rx: var(--radius); }
+.package { fill: var(--paper-alt); }
+.layer { fill: var(--paper); stroke-dasharray: 4 4; }
+.node rect { fill: var(--paper); stroke: var(--muted); }
+.node.focal rect { fill: var(--accent-tint); stroke: var(--accent); }
+.node.cycle rect { fill: var(--danger-tint); stroke: var(--danger); }
+.edge { fill: none; stroke: var(--muted); stroke-width: var(--stroke-width); }
+.edge.cycle { stroke: var(--danger); stroke-width: calc(2 * var(--stroke-width)); }
+marker.arrow path { fill: var(--muted); }
+marker.cycle path { fill: var(--danger); }
 """
 
 _SCRIPT = """
 (function () {
+  var root = document.documentElement;
+  var toggle = document.getElementById('theme-toggle');
+  var system = window.matchMedia('(prefers-color-scheme: dark)');
+  function next() {
+    var theme = root.getAttribute('data-theme') || (system.matches ? 'dark' : 'light');
+    return theme === 'dark' ? 'light' : 'dark';
+  }
+  function label() { toggle.textContent = 'Switch to ' + next() + ' theme'; }
+  // Storage may be unavailable, as for some local files.
+  try {
+    var saved = localStorage.getItem('repo-atlas-theme');
+    if (saved === 'light' || saved === 'dark') { root.setAttribute('data-theme', saved); }
+  } catch (error) {}
+  toggle.addEventListener('click', function () {
+    var theme = next();
+    root.setAttribute('data-theme', theme);
+    try { localStorage.setItem('repo-atlas-theme', theme); } catch (error) {}
+    label();
+  });
+  system.addEventListener('change', label);
+  label();
+  toggle.hidden = false;
+
   var tabs = document.querySelectorAll('[role=tab]');
   function select(chosen) {
     tabs.forEach(function (tab) {
@@ -571,8 +673,14 @@ def _details(graph: RepoGraph) -> str:
     ])
 
 
-def render_html(graph: RepoGraph) -> str:
-    """A single-file tabbed viewer for the diagrams and analysis details."""
+def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None) -> str:
+    """A single-file tabbed viewer for the diagrams and analysis details.
+
+    ``profile`` sets its design; the default is the ``claude-editorial`` preset.
+    """
+    if profile is None:
+        profile = load_profile()
+    grid = _Grid(profile.layout.grid_unit)
     title = html.escape(_title(graph))
     panels = []
     drawings = {"architecture": _architecture_svg, "flow": _flow_svg,
@@ -580,7 +688,7 @@ def render_html(graph: RepoGraph) -> str:
     for key, heading, source in _diagrams(graph):
         note = f"<p>{html.escape(_DIAGRAM_NOTES[key])}</p>\n" if key in _DIAGRAM_NOTES else ""
         panels.append((key, heading, (
-            f"{note}<div class=\"diagram\">\n{drawings[key](graph)}\n</div>\n"
+            f"{note}<div class=\"diagram\">\n{drawings[key](graph, grid)}\n</div>\n"
             "<details class=\"source\"><summary>Mermaid source</summary>\n"
             f"<pre>{html.escape(source)}</pre>\n</details>")))
     panels.append(("details", "Details", _details(graph)))
@@ -595,16 +703,28 @@ def render_html(graph: RepoGraph) -> str:
         for key, _, content in panels)
     metrics = "\n".join(
         f"<li><strong>{count}</strong>{name}</li>" for name, count in _metrics(graph))
+    badge = html.escape(_clean(profile.name))
+    if profile.brand.label.strip():
+        badge = f"<strong>{html.escape(_clean(profile.brand.label))}</strong> · {badge}"
+    footer = (f"<footer>{html.escape(_clean(profile.brand.footer))}</footer>\n"
+              if profile.brand.footer.strip() else "")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
-<style>{_CSS}</style>
+<style>
+{render_tokens_css(profile)}{_CSS}</style>
 </head>
 <body>
+<header class="masthead">
+<div>
+<p class="badge">{badge}</p>
 <h1>{title}</h1>
+</div>
+<button type="button" class="theme-toggle" id="theme-toggle" hidden>Switch theme</button>
+</header>
 <ul class="metrics">
 {metrics}
 </ul>
@@ -612,7 +732,7 @@ def render_html(graph: RepoGraph) -> str:
 {tabs}
 </div>
 {sections}
-<script>{_SCRIPT}</script>
+{footer}<script>{_SCRIPT}</script>
 </body>
 </html>
 """
