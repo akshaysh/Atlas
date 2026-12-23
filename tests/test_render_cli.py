@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from xml.etree import ElementTree
 
 _SRC = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC not in sys.path:
@@ -137,10 +138,87 @@ class TestReports(unittest.TestCase):
         self.assertNotIn("<script>alert", document)
         self.assertIn("&lt;script&gt;alert", document)
         parsed = Tags(document)
-        self.assertEqual(sum(tag == "script" for tag, _ in parsed.tags), 2)
+        self.assertEqual(sum(tag == "script" for tag, _ in parsed.tags), 1)
         self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 4)
         self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 4)
         self.assertEqual(sum(tag == "pre" for tag, _ in parsed.tags), 3)
+
+
+def drawings(document):
+    """The report's SVG diagrams, parsed: architecture, flow, dependencies."""
+    return [ElementTree.fromstring(svg)
+            for svg in re.findall(r"<svg.*?</svg>", document, re.DOTALL)]
+
+
+def drawn_nodes(svg):
+    return {g.get("data-id"): g.find("text").text for g in svg.iter("g")}
+
+
+def drawn_edges(svg):
+    return {(p.get("data-from"), p.get("data-to")): p.get("class")
+            for p in svg.iter("path") if p.get("data-from")}
+
+
+class TestDiagramDrawings(unittest.TestCase):
+    def test_report_needs_no_external_resources(self):
+        for graph in (sample_graph(), RepoGraph(repo_root="/tmp/empty")):
+            document = render_html(graph)
+            for tag, attrs in Tags(document).tags:
+                self.assertNotIn(tag, ("link", "img", "iframe", "object"))
+                self.assertFalse({"src", "href"} & set(attrs), (tag, attrs))
+            self.assertNotRegex(document, r"https?:|@import|url\((?!#)")
+
+    def test_diagrams_are_drawn_without_script(self):
+        architecture, flow, dependencies = drawings(render_html(sample_graph()))
+        self.assertEqual(sorted(drawn_nodes(architecture).values()),
+                         ["app.api", "app.end", "app_end"])
+        self.assertEqual(set(drawn_edges(architecture)), {
+            ("l_app_controller", "l_app_service"), ("l_app_service", "l_app_controller"),
+            ("l__other", "l_app_controller")})
+        self.assertEqual(list(drawn_nodes(flow).values()),
+                         ["GET /u/<id>", "app.api:get", "app.end:load"])
+        self.assertEqual(set(drawn_edges(flow)), {("f0", "f0_0"), ("f0_0", "f0_1")})
+        self.assertEqual(drawn_edges(dependencies), {
+            ("m_app_api", "m_app_end"): "edge cycle",
+            ("m_app_end", "m_app_api"): "edge cycle",
+            ("m_app_end_2", "m_app_api"): "edge"})
+        cyclic = {g.get("data-id") for g in dependencies.iter("g")
+                  if g.get("class") == "node cycle"}
+        self.assertEqual(cyclic, {"m_app_api", "m_app_end"})
+
+    def test_dependency_boxes_do_not_overlap_and_edges_avoid_them(self):
+        names = [f"m{i}" for i in range(8)]
+        pairs = list(zip(names, names[1:])) + [
+            ("m0", "m3"), ("m0", "m7"), ("m7", "m0"), ("m5", "m2"), ("m4", "m4")]
+        graph = RepoGraph(
+            repo_root="/tmp/x",
+            modules=tuple(Module(n, f"{n}.py", "", "other") for n in [*names, "alone"]),
+            dependencies=tuple(Dependency(s, t) for s, t in pairs))
+        svg = drawings(render_html(graph))[2]
+        self.assertEqual(len(drawn_edges(svg)), len(pairs))
+        boxes = [[float(r.get(k)) for k in ("x", "y", "width", "height")]
+                 for r in svg.iter("rect")]
+        for i, (x, y, w, h) in enumerate(boxes):
+            for x2, y2, w2, h2 in boxes[i + 1:]:
+                self.assertFalse(x < x2 + w2 and x2 < x + w and y < y2 + h2 and y2 < y + h)
+        # The straight runs of long edges cross columns without entering a box.
+        for path in svg.iter("path"):
+            for x, y in re.findall(r"L([\d.]+) ([\d.]+)", path.get("d") or ""):
+                if path.get("data-from"):
+                    self.assertFalse(any(top <= float(y) <= top + h
+                                         and left < float(x) < left + w
+                                         for left, top, w, h in boxes))
+
+    def test_long_import_chain(self):
+        names = [f"m{i:04}" for i in range(1500)]
+        graph = RepoGraph(
+            repo_root="/tmp/x",
+            dependencies=tuple(map(Dependency, names, names[1:] + names[:1])))
+        self.assertEqual(len(drawn_edges(drawings(render_html(graph))[2])), 1500)
+
+    def test_hostile_and_empty_drawings_are_well_formed(self):
+        for graph in (hostile_graph(), RepoGraph(repo_root="/tmp/empty")):
+            self.assertEqual(len(drawings(render_html(graph))), 3)
 
 
 class TestCli(unittest.TestCase):

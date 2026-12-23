@@ -1,5 +1,9 @@
 """Render a :class:`RepoGraph` as Mermaid diagrams, Markdown and HTML.
 
+The HTML report draws its diagrams as inline SVG, laid out here, so that it needs
+no third-party code or network access. The Mermaid sources and the SVG drawings
+are built from the same nodes and edges.
+
 Every name, path and label comes from the analyzed repository and is therefore
 untrusted: it is escaped for whichever format it is written into.
 """
@@ -7,15 +11,11 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
 from repo_atlas.models import RepoGraph
-
-# The HTML report needs no build step; Mermaid itself is loaded from a CDN, pinned
-# by version and hash. Offline, the report shows the diagram sources instead.
-_MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"
-_MERMAID_SRI = "sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I"
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
 _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
@@ -69,12 +69,11 @@ def _ids(prefix: str, names: Iterable) -> dict:
     return result
 
 
-def render_architecture_mermaid(graph: RepoGraph) -> str:
-    """Modules grouped by package and layer, with the imports between groups."""
-    lines = ["flowchart TD"]
-    if not graph.modules:
-        return "\n".join([*lines, '    empty["No Python modules found"]'])
+# -- Diagram contents ------------------------------------------------------
 
+def _architecture(graph: RepoGraph) -> tuple[list, list[tuple[str, str]]]:
+    """Packages as ``(id, title, [(layer_id, layer, [(node_id, name)])])``, and
+    the import edges between layer IDs."""
     groups: dict[str, dict[str, list[str]]] = {}
     for module in sorted(graph.modules):
         layers = groups.setdefault(module.package, {})
@@ -84,20 +83,62 @@ def render_architecture_mermaid(graph: RepoGraph) -> str:
     package_ids = _ids("p", groups)
     layer_ids = _ids("l", ((p, layer) for p, layers in groups.items() for layer in layers))
     order = {layer: index for index, layer in enumerate(_LAYERS)}
-    for package in sorted(groups):
-        lines.append(f"    subgraph {package_ids[package]}[{_label(package or '(top level)')}]")
-        for layer in sorted(groups[package], key=lambda n: (order.get(n, len(order)), n)):
-            lines.append(f"        subgraph {layer_ids[package, layer]}[{_label(layer)}]")
-            lines.extend(f"            {node_ids[name]}[{_label(name)}]"
-                         for name in groups[package][layer])
-            lines.append("        end")
-        lines.append("    end")
+    packages = [
+        (package_ids[package], package or "(top level)", [
+            (layer_ids[package, layer], layer,
+             [(node_ids[name], name) for name in groups[package][layer]])
+            for layer in sorted(groups[package], key=lambda n: (order.get(n, len(order)), n))
+        ])
+        for package in sorted(groups)
+    ]
 
     group_of = {m.name: layer_ids[m.package, m.layer] for m in graph.modules}
     edges = {(group_of[d.source], group_of[d.target]) for d in graph.dependencies
              if d.source in group_of and d.target in group_of}
-    lines.extend(f"    {source} --> {target}"
-                 for source, target in sorted(edges) if source != target)
+    return packages, sorted((s, t) for s, t in edges if s != t)
+
+
+def _chains(graph: RepoGraph) -> list[list[tuple[str, str]]]:
+    """``(node_id, label)`` chains, one per flow: its label, then its steps."""
+    # Flows never share nodes: merging them would suggest paths that do not exist.
+    return [
+        [(f"f{index}", flow.label)]
+        + [(f"f{index}_{number}", step)
+           for number, step in enumerate(flow.steps or (flow.entrypoint,))]
+        for index, flow in enumerate(sorted(graph.flows))
+    ]
+
+
+def _imports(graph: RepoGraph) -> tuple[dict[str, str], list, set[str]]:
+    """Node IDs by module name, ``(source, target, cyclic)`` edges, cycle members."""
+    edges = sorted({(d.source, d.target) for d in graph.dependencies})
+    names = {m.name for m in graph.modules}
+    names.update(name for edge in edges for name in edge)
+    component = {name: index for index, cycle in enumerate(graph.cycles) for name in cycle}
+    marked = [(s, t, s in component and component[s] == component.get(t)) for s, t in edges]
+    node_ids = _ids("m", names)
+    return node_ids, marked, set(component) & names
+
+
+_NO_MODULES = "No Python modules found"
+_NO_FLOWS = "No routes or CLI entrypoints detected"
+
+
+def render_architecture_mermaid(graph: RepoGraph) -> str:
+    """Modules grouped by package and layer, with the imports between groups."""
+    lines = ["flowchart TD"]
+    if not graph.modules:
+        return "\n".join([*lines, f'    empty["{_NO_MODULES}"]'])
+
+    packages, edges = _architecture(graph)
+    for package_id, title, layers in packages:
+        lines.append(f"    subgraph {package_id}[{_label(title)}]")
+        for layer_id, layer, modules in layers:
+            lines.append(f"        subgraph {layer_id}[{_label(layer)}]")
+            lines.extend(f"            {node}[{_label(name)}]" for node, name in modules)
+            lines.append("        end")
+        lines.append("    end")
+    lines.extend(f"    {source} --> {target}" for source, target in edges)
     return "\n".join(lines)
 
 
@@ -105,14 +146,12 @@ def render_flow_mermaid(graph: RepoGraph) -> str:
     """One left-to-right chain for every HTTP route and CLI entrypoint."""
     lines = ["flowchart LR"]
     if not graph.flows:
-        return "\n".join([*lines, '    empty["No routes or CLI entrypoints detected"]'])
+        return "\n".join([*lines, f'    empty["{_NO_FLOWS}"]'])
 
-    # Flows never share nodes: merging them would suggest paths that do not exist.
-    for index, flow in enumerate(sorted(graph.flows)):
-        previous = f"f{index}"
-        lines.append(f"    {previous}([{_label(flow.label)}])")
-        for number, step in enumerate(flow.steps or (flow.entrypoint,)):
-            node = f"f{index}_{number}"
+    for (start, label), *steps in _chains(graph):
+        lines.append(f"    {start}([{_label(label)}])")
+        previous = start
+        for node, step in steps:
             lines.append(f"    {node}[{_label(step)}]")
             lines.append(f"    {previous} --> {node}")
             previous = node
@@ -122,31 +161,294 @@ def render_flow_mermaid(graph: RepoGraph) -> str:
 def render_dependency_mermaid(graph: RepoGraph) -> str:
     """Module imports, with the members and edges of cycles highlighted."""
     lines = ["flowchart LR"]
-    edges = sorted({(d.source, d.target) for d in graph.dependencies})
-    names = {m.name for m in graph.modules}
-    names.update(name for edge in edges for name in edge)
-    if not names:
-        return "\n".join([*lines, '    empty["No Python modules found"]'])
+    node_ids, edges, members = _imports(graph)
+    if not node_ids:
+        return "\n".join([*lines, f'    empty["{_NO_MODULES}"]'])
 
-    node_ids = _ids("m", names)
-    component = {name: index for index, cycle in enumerate(graph.cycles) for name in cycle}
-    lines.extend(f"    {node_ids[name]}[{_label(name)}]" for name in sorted(names))
-
+    lines.extend(f"    {node}[{_label(name)}]" for name, node in node_ids.items())
     cyclic_edges: list[str] = []
-    for index, (source, target) in enumerate(edges):
-        cyclic = source in component and component[source] == component.get(target)
+    for index, (source, target, cyclic) in enumerate(edges):
         arrow = "==>|cycle|" if cyclic else "-->"
         lines.append(f"    {node_ids[source]} {arrow} {node_ids[target]}")
         if cyclic:
             cyclic_edges.append(str(index))  # linkStyle counts edges in order
 
-    members = [node_ids[name] for name in sorted(component) if name in node_ids]
     if members:
         lines.append(f"    classDef cycle {_CYCLE_STYLE}")
-        lines.append(f"    class {','.join(members)} cycle")
+        lines.append(f"    class {','.join(node_ids[n] for n in sorted(members))} cycle")
     if cyclic_edges:
         lines.append(f"    linkStyle {','.join(cyclic_edges)} stroke:#c0392b,stroke-width:3px")
     return "\n".join(lines)
+
+
+# -- SVG -------------------------------------------------------------------
+
+_NODE_HEIGHT = 32
+_MARGIN = 20
+
+
+def _text_width(text: str) -> int:
+    """Approximate width of ``text`` in the diagrams' 13px monospace font."""
+    return 8 * sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
+                   for c in _clean(text))
+
+
+def _text(x: float, y: float, text: str, anchor: str = "middle") -> str:
+    return (f'<text x="{x:g}" y="{y:g}" text-anchor="{anchor}">'
+            f"{html.escape(_clean(text))}</text>")
+
+
+def _node(node: str, label: str, x: float, y: float, width: float,
+          kind: str = "", radius: int = 4) -> str:
+    """A labelled box whose left edge is at ``x`` and vertical center at ``y``."""
+    return (f'<g class="node{kind}" data-id="{node}">'
+            f'<rect x="{x:g}" y="{y - _NODE_HEIGHT / 2:g}" width="{width:g}" '
+            f'height="{_NODE_HEIGHT}" rx="{radius}"/>'
+            f"{_text(x + width / 2, y + 4, label)}</g>")
+
+
+def _edge(source: str, target: str, path: str, key: str, cyclic: bool = False) -> str:
+    kind, marker = (" cycle", f"cycle-{key}") if cyclic else ("", f"arrow-{key}")
+    return (f'<path class="edge{kind}" data-from="{source}" data-to="{target}" '
+            f'd="{path}" marker-end="url(#{marker})"/>')
+
+
+def _svg(key: str, width: float, height: float, parts: list[str]) -> str:
+    markers = "".join(
+        f'<marker id="{kind}-{key}" class="{kind}" viewBox="0 0 10 10" refX="9" refY="5" '
+        'markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">'
+        '<path d="M0 0L10 5L0 10z"/></marker>'
+        for kind in ("arrow", "cycle"))
+    return "\n".join([
+        f'<svg width="{width:g}" height="{height:g}" viewBox="0 0 {width:g} {height:g}">',
+        f"<defs>{markers}</defs>", *parts, "</svg>"])
+
+
+def _empty_svg(key: str, message: str) -> str:
+    width = _text_width(message) + 32
+    return _svg(key, width + 2 * _MARGIN, _NODE_HEIGHT + 2 * _MARGIN, [
+        _node("empty", message, _MARGIN, _MARGIN + _NODE_HEIGHT / 2, width)])
+
+
+def _architecture_svg(graph: RepoGraph) -> str:
+    """Package and layer boxes stacked top-down; imports run down the right side."""
+    if not graph.modules:
+        return _empty_svg("architecture", _NO_MODULES)
+    packages, edges = _architecture(graph)
+    layers = [layer for _, _, members in packages for layer in members]
+    node_width = max(_text_width(name) for _, _, modules in layers
+                     for _, name in modules) + 24
+    columns = min(4, max(len(modules) for _, _, modules in layers))
+    inner = max(columns * (node_width + 12) + 12,
+                *(_text_width(title) + 24 for _, title, _ in packages))
+    degree = {layer_id: 0 for layer_id, _, _ in layers}
+    for edge in edges:
+        for end in edge:
+            degree[end] += 1
+
+    parts: list[str] = []
+    boxes: dict[str, tuple[float, float]] = {}  # layer ID -> top, height
+    y = _MARGIN
+    for _, title, members in packages:
+        top, y = y, y + 28
+        content: list[str] = []
+        for layer_id, layer, modules in members:
+            rows = (len(modules) + columns - 1) // columns
+            # Tall enough to keep the ends of its edges apart.
+            height = max(28 + rows * (_NODE_HEIGHT + 10), 10 * (degree[layer_id] + 1))
+            boxes[layer_id] = y, height
+            content.append(f'<rect class="layer" x="{_MARGIN + 12}" y="{y}" '
+                           f'width="{inner}" height="{height}" rx="4"/>')
+            content.append(_text(_MARGIN + 24, y + 18, layer, "start"))
+            for index, (node, name) in enumerate(modules):
+                row, column = divmod(index, columns)
+                content.append(_node(
+                    node, name, _MARGIN + 24 + column * (node_width + 12),
+                    y + 28 + _NODE_HEIGHT / 2 + row * (_NODE_HEIGHT + 10), node_width))
+            y += height + 10
+        parts.append(f'<rect class="package" x="{_MARGIN}" y="{top}" '
+                     f'width="{inner + 24}" height="{y - top}" rx="6"/>')
+        parts.append(_text(_MARGIN + 12, top + 19, title, "start"))
+        parts.extend(content)
+        y += 20
+
+    used = dict.fromkeys(degree, 0)
+
+    def port(layer_id: str) -> float:
+        used[layer_id] += 1
+        top, height = boxes[layer_id]
+        return top + height * used[layer_id] / (degree[layer_id] + 1)
+
+    right = _MARGIN + 12 + inner
+    # Short edges take the inner lanes.
+    ordered = sorted(edges, key=lambda e: abs(boxes[e[0]][0] - boxes[e[1]][0]))
+    for lane, (source, target) in enumerate(ordered):
+        x = right + 32 + 12 * lane
+        path = f"M{right} {port(source):g}H{x}V{port(target):g}H{right}"
+        parts.append(_edge(source, target, path, "architecture"))
+    return _svg("architecture", right + 32 + 12 * len(edges) + _MARGIN, y, parts)
+
+
+def _flow_svg(graph: RepoGraph) -> str:
+    """One row per flow, read from left to right."""
+    if not graph.flows:
+        return _empty_svg("flow", _NO_FLOWS)
+    parts: list[str] = []
+    width = 0
+    y = _MARGIN + _NODE_HEIGHT / 2
+    for chain in _chains(graph):
+        x = _MARGIN
+        for position, (node, label) in enumerate(chain):
+            if position:
+                parts.append(_edge(chain[position - 1][0], node,
+                                   f"M{x} {y:g}H{x + 40}", "flow"))
+                x += 40
+            box = _text_width(label) + 24
+            radius = 4 if position else _NODE_HEIGHT // 2
+            parts.append(_node(node, label, x, y, box, radius=radius))
+            x += box
+        width = max(width, x)
+        y += _NODE_HEIGHT + 20
+    return _svg("flow", width + _MARGIN, y, parts)
+
+
+def _back_edges(names: Iterable[str], edges: list) -> set[tuple[str, str]]:
+    """Edges to reverse so that the import graph has no cycles (depth-first)."""
+    targets: dict[str, list[str]] = {name: [] for name in names}
+    for source, target, _ in edges:
+        if source != target:
+            targets[source].append(target)
+
+    back: set[tuple[str, str]] = set()
+    active: dict[str, bool] = {}  # present once visited; True while on the stack
+    for root in targets:
+        if root in active:
+            continue
+        active[root] = True
+        stack = [(root, iter(targets[root]))]
+        while stack:
+            source, pending = stack[-1]
+            target = next(pending, None)
+            if target is None:
+                active[source] = False
+                stack.pop()
+            elif target not in active:
+                active[target] = True
+                stack.append((target, iter(targets[target])))
+            elif active[target]:
+                back.add((source, target))
+    return back
+
+
+def _columns(names: Iterable[str], edges: list) -> tuple[list[list], list[list]]:
+    """Layer the import graph into columns.
+
+    Returns the columns and, for each edge, the items it passes through from left
+    to right. Besides module names, a column holds an ``(edge, column)`` tuple
+    for each edge crossing it, which keeps that edge clear of the column's boxes.
+    """
+    back = _back_edges(names, edges)
+    ordered = [(t, s) if (s, t) in back else (s, t) for s, t, _ in edges]
+    waiting = {name: 0 for name in names}
+    following: dict[str, list[str]] = {name: [] for name in names}
+    for source, target in ordered:
+        if source != target:
+            following[source].append(target)
+            waiting[target] += 1
+
+    rank = dict.fromkeys(waiting, 0)
+    ready = [name for name, count in waiting.items() if not count]
+    while ready:
+        source = ready.pop()
+        for target in following[source]:
+            rank[target] = max(rank[target], rank[source] + 1)
+            waiting[target] -= 1
+            if not waiting[target]:
+                ready.append(target)
+
+    columns: list[list] = [[] for _ in range(max(rank.values()) + 1)]
+    for name in rank:
+        columns[rank[name]].append(name)
+    routes: list[list] = []
+    for index, (source, target) in enumerate(ordered):
+        route = [source]
+        for column in range(rank[source] + 1, rank[target]):
+            columns[column].append((index, column))
+            route.append((index, column))
+        routes.append([*route, target])
+
+    # Reduce crossings: order each column by the mean position of its neighbours.
+    before: dict = {}
+    after: dict = {}
+    for route in routes:
+        for left, right in zip(route, route[1:]):
+            after.setdefault(left, []).append(right)
+            before.setdefault(right, []).append(left)
+    position = {item: i for column in columns for i, item in enumerate(column)}
+    for sweep in range(4):
+        neighbours = after if sweep % 2 else before
+        for column in (reversed(columns) if sweep % 2 else columns):
+            def mean(item):
+                near = neighbours.get(item)
+                return sum(position[n] for n in near) / len(near) if near else position[item]
+            column.sort(key=mean)
+            position.update((item, i) for i, item in enumerate(column))
+    return columns, routes
+
+
+def _dependency_svg(graph: RepoGraph) -> str:
+    """Modules in columns, importers to the left of what they import."""
+    node_ids, edges, members = _imports(graph)
+    if not node_ids:
+        return _empty_svg("dependencies", _NO_MODULES)
+    columns, routes = _columns(node_ids, edges)
+
+    def size(item) -> int:
+        return _NODE_HEIGHT if isinstance(item, str) else 8
+
+    heights = [sum(size(item) + 18 for item in column) for column in columns]
+    place: dict = {}  # item -> left, center, width
+    x = _MARGIN + 20
+    for column, total in zip(columns, heights):
+        width = max((_text_width(i) + 24 for i in column if isinstance(i, str)), default=24)
+        y = _MARGIN + (max(heights) - total) / 2
+        for item in column:
+            place[item] = x, y + size(item) / 2, width
+            y += size(item) + 18
+        x += width + 80
+
+    pairs = {(s, t) for s, t, _ in edges}
+    parts: list[str] = []
+    for (source, target, cyclic), route in zip(edges, routes):
+        reverse = route[0] != source
+        if source == target:
+            left, y, width = place[source]
+            end = left + width
+            path = f"M{end:g} {y - 8:g}C{end + 36:g} {y - 30:g} {end + 36:g} {y + 30:g} {end:g} {y + 8:g}"
+        else:
+            # Two modules importing each other get one line for each direction.
+            shift = (7 if reverse else -7) if (target, source) in pairs else 0
+            left, y, width = place[route[0]]
+            points = [(left + width, y + shift)]
+            for item in route[1:-1]:
+                left, y, width = place[item]
+                points += [(left, y), (left + width, y)]
+            left, y, _ = place[route[-1]]
+            points.append((left, y + shift))
+            if reverse:
+                points.reverse()
+            path = "M{:g} {:g}".format(*points[0])
+            for index, ((x1, y1), (x2, y2)) in enumerate(zip(points, points[1:])):
+                middle = (x1 + x2) / 2
+                path += (f"L{x2:g} {y2:g}" if index % 2 else
+                         f"C{middle:g} {y1:g} {middle:g} {y2:g} {x2:g} {y2:g}")
+        parts.append(_edge(node_ids[source], node_ids[target], path,
+                           "dependencies", cyclic))
+    for name, node in node_ids.items():
+        left, y, width = place[name]
+        parts.append(_node(node, name, left, y, width,
+                           " cycle" if name in members else ""))
+    return _svg("dependencies", x - 80 + _MARGIN + 20, max(heights) + 2 * _MARGIN, parts)
 
 
 def _diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
@@ -210,6 +512,16 @@ body { font-family: system-ui, sans-serif; margin: 2rem; color: #1d2430; }
   padding: .5rem 1rem; font: inherit; cursor: pointer; }
 [role=tab][aria-selected=true] { border-bottom-color: #2563eb; font-weight: 600; }
 .diagram { overflow: auto; }
+svg { font: 13px ui-monospace, Consolas, monospace; fill: #1d2430; }
+svg text { white-space: pre; }
+.node rect { fill: #eef2ff; stroke: #4f6bb5; }
+.layer { fill: #fff; stroke: #b8c0cc; stroke-dasharray: 4 3; }
+.package { fill: #f7f8fa; stroke: #8b95a5; }
+.edge { fill: none; stroke: #596475; stroke-width: 1.3; }
+.edge.cycle { stroke: #c0392b; stroke-width: 3; }
+.node.cycle rect { fill: #fde2e2; stroke: #c0392b; stroke-width: 2; }
+marker.arrow path { fill: #596475; }
+marker.cycle path { fill: #c0392b; }
 pre { background: #f4f6f8; padding: 1rem; overflow: auto; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid #d5dae1; padding: .35rem .7rem; text-align: left;
@@ -231,28 +543,6 @@ _SCRIPT = """
   });
   document.querySelector('[role=tablist]').hidden = false;
   select(tabs[0]);
-
-  var status = document.getElementById('status');
-  if (!window.mermaid) {
-    status.textContent = 'Mermaid could not be loaded; showing diagram sources.';
-    return;
-  }
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict',
-                       maxTextSize: 5000000, maxEdges: 20000 });
-  // Render one at a time: concurrent renders can interfere with each other.
-  var queue = Promise.resolve();
-  document.querySelectorAll('.source').forEach(function (details, index) {
-    queue = queue.then(function () {
-      var source = details.querySelector('pre').textContent;
-      return mermaid.render('diagram-' + index, source).then(function (result) {
-        details.previousElementSibling.innerHTML = result.svg;
-        details.open = false;
-      }).catch(function (error) {
-        details.previousElementSibling.textContent =
-          'Could not render this diagram: ' + error.message;
-      });
-    });
-  });
 })();
 """
 
@@ -285,11 +575,13 @@ def render_html(graph: RepoGraph) -> str:
     """A single-file tabbed viewer for the diagrams and analysis details."""
     title = html.escape(_title(graph))
     panels = []
+    drawings = {"architecture": _architecture_svg, "flow": _flow_svg,
+                "dependencies": _dependency_svg}
     for key, heading, source in _diagrams(graph):
         note = f"<p>{html.escape(_DIAGRAM_NOTES[key])}</p>\n" if key in _DIAGRAM_NOTES else ""
         panels.append((key, heading, (
-            f"{note}<div class=\"diagram\"></div>\n"
-            "<details class=\"source\" open><summary>Mermaid source</summary>\n"
+            f"{note}<div class=\"diagram\">\n{drawings[key](graph)}\n</div>\n"
+            "<details class=\"source\"><summary>Mermaid source</summary>\n"
             f"<pre>{html.escape(source)}</pre>\n</details>")))
     panels.append(("details", "Details", _details(graph)))
 
@@ -316,12 +608,10 @@ def render_html(graph: RepoGraph) -> str:
 <ul class="metrics">
 {metrics}
 </ul>
-<p id="status" role="status"></p>
 <div role="tablist" hidden>
 {tabs}
 </div>
 {sections}
-<script src="{_MERMAID_URL}" integrity="{_MERMAID_SRI}" crossorigin="anonymous"></script>
 <script>{_SCRIPT}</script>
 </body>
 </html>
