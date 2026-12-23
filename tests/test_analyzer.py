@@ -1,0 +1,417 @@
+import json
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+# `unittest discover -s tests` does not import tests/__init__.py, so the src
+# layout has to be put on the path here too.
+_SRC = str(Path(__file__).resolve().parents[1] / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from repo_atlas.analyzer import analyze_repo  # noqa: E402
+
+
+class AnalyzerTestCase(unittest.TestCase):
+    def analyze(self, files, **kwargs):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for relative, text in files.items():
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(textwrap.dedent(text), encoding="utf-8")
+        self.root = root
+        return analyze_repo(root, **kwargs).to_dict()
+
+    @staticmethod
+    def edges(graph):
+        return [(d["source"], d["target"]) for d in graph["dependencies"]]
+
+    @staticmethod
+    def modules(graph):
+        return {m["name"]: m for m in graph["modules"]}
+
+    @staticmethod
+    def flows(graph):
+        return {f["label"]: f for f in graph["flows"]}
+
+
+class TestImports(AnalyzerTestCase):
+    def test_absolute_relative_and_external(self):
+        graph = self.analyze({
+            "src/pkg/__init__.py": "",
+            "src/pkg/a.py": """
+                import os, requests.sessions
+                import pkg.b
+                from . import c
+                from .sub.d import thing
+                from pkg.sub import d
+                from pkg.missing import nothing
+            """,
+            "src/pkg/b.py": "",
+            "src/pkg/c.py": "",
+            "src/pkg/sub/__init__.py": "from .. import b",
+            "src/pkg/sub/d.py": "thing = 1",
+        })
+        self.assertEqual(self.edges(graph), [
+            ("pkg.a", "pkg.b"), ("pkg.a", "pkg.c"), ("pkg.a", "pkg.sub.d"),
+            ("pkg.sub", "pkg.b"),
+        ])
+        self.assertEqual(self.modules(graph)["pkg.a"]["external_imports"], ["os", "requests"])
+        self.assertEqual(self.modules(graph)["pkg.a"]["package"], "pkg")
+
+    def test_imports_from_a_nested_project_directory(self):
+        graph = self.analyze({
+            "backend/app/__init__.py": "",
+            "backend/app/x.py": "",
+            "backend/app/y.py": "from app import x",
+        })
+        self.assertEqual(self.edges(graph), [("backend.app.y", "backend.app.x")])
+        self.assertEqual({m["package"] for m in graph["modules"]}, {"app"})
+
+    def test_imports_from_a_namespace_directory_in_a_nested_project(self):
+        graph = self.analyze({
+            "backend/app/__init__.py": "",
+            "backend/app/x.py": "def run():\n    pass",
+            "backend/app/namespace/helper.py": "",
+            "backend/app/namespace/y.py": """
+                import helper
+                from app import x
+
+                def main():
+                    x.run()
+            """,
+        })
+        source = "backend.app.namespace.y"
+        self.assertEqual(self.edges(graph), [
+            (source, "backend.app.namespace.helper"), (source, "backend.app.x"),
+        ])
+        self.assertEqual(self.modules(graph)[source]["external_imports"], [])
+        self.assertEqual(graph["flows"][0]["steps"],
+                         [f"{source}:main", "backend.app.x:run"])
+
+    def test_package_grouping(self):
+        graph = self.analyze({
+            "top.py": "",
+            "src/pkg/__init__.py": "",
+            "src/pkg/namespace/m.py": "",
+            "services/pkg2/sub/__init__.py": "",
+            "services/pkg2/__init__.py": "",
+            "loose/m.py": "",
+        })
+        self.assertEqual({m["name"]: m["package"] for m in graph["modules"]}, {
+            "top": "", "pkg": "pkg", "pkg.namespace.m": "pkg",
+            "services.pkg2": "pkg2", "services.pkg2.sub": "pkg2", "loose.m": "loose",
+        })
+
+    def test_skipped_directories(self):
+        graph = self.analyze({
+            "keep.py": "import dropped",
+            **{f"{d}/dropped.py": "" for d in (
+                ".git", ".venv", "venv", "__pycache__", "node_modules",
+                ".rw2-clones", ".hidden")},
+        })
+        self.assertEqual(list(self.modules(graph)), ["keep"])
+        self.assertEqual(graph["dependencies"], [])
+
+    def test_cycles(self):
+        graph = self.analyze({
+            "a.py": "import b",
+            "b.py": "import c",
+            "c.py": "import a",
+            "d.py": "import a",
+        })
+        self.assertEqual(graph["cycles"], [["a", "b", "c"]])
+
+
+class TestPackageExports(AnalyzerTestCase):
+    """A name bound by ``__init__.py`` wins over a same-named submodule."""
+
+    def check(self, initializer, consumer, **extra):
+        graph = self.analyze({
+            "pkg/__init__.py": initializer,
+            "pkg/service.py": "def run():\n    pass",
+            "pkg/run.py": "import cli",
+            "cli.py": consumer + "\n",
+            **extra,
+        })
+        return graph, self.flows(graph)["main() (cli)"]["steps"]
+
+    def test_exported_function(self):
+        for initializer in ("from pkg.service import run", "from .service import run",
+                            "from .service import *"):
+            for consumer in (
+                "from pkg import run\ndef main():\n    run()",
+                "import pkg\ndef main():\n    pkg.run()",
+                "import pkg as p\ndef main():\n    p.run()",
+            ):
+                with self.subTest(initializer=initializer, consumer=consumer):
+                    graph, steps = self.check(initializer, consumer)
+                    self.assertEqual(steps, ["cli:main", "pkg.service:run"])
+                    self.assertIn(("cli", "pkg"), self.edges(graph))
+                    self.assertNotIn(("cli", "pkg.run"), self.edges(graph))
+                    self.assertEqual(graph["cycles"], [])
+
+    def test_submodule_when_not_exported(self):
+        for initializer in (
+            "", "from . import run", "from pkg import run", "import pkg.run as run",
+            "run: object", "__all__ = []\nfrom .hidden import *",
+        ):
+            with self.subTest(initializer=initializer):
+                graph, steps = self.check(
+                    initializer, "from pkg import run\ndef main():\n    run.go()",
+                    **{"pkg/run.py": "import cli\ndef go():\n    pass",
+                       "pkg/hidden.py": "__all__ = []\ndef run():\n    pass"})
+                self.assertEqual(steps, ["cli:main", "pkg.run:go"])
+                self.assertIn(("cli", "pkg.run"), self.edges(graph))
+                self.assertEqual(graph["cycles"][0][0], "cli")
+
+    def test_wildcard_import_in_the_caller(self):
+        graph = self.analyze({
+            "pkg/__init__.py": "",
+            "pkg/service.py": """
+                def run():
+                    pass
+
+                def _private():
+                    pass
+
+                class Worker:
+                    def work(self):
+                        pass
+            """,
+            "pkg/limited.py": "__all__ = []\ndef hidden():\n    pass",
+            "cli.py": """
+                from pkg.service import *
+                from pkg.limited import *
+
+                def main():
+                    run()
+                    Worker().work()
+                    _private()
+                    hidden()
+            """,
+        })
+        self.assertEqual(self.flows(graph)["main() (cli)"]["steps"], [
+            "cli:main", "pkg.service:run", "pkg.service:Worker",
+            "pkg.service:Worker.work",
+        ])
+
+    def test_circular_star_imports_terminate(self):
+        graph, steps = self.check(
+            "from .a import *", "from pkg import run\ndef main():\n    run()",
+            **{"pkg/a.py": "from pkg import *"})
+        self.assertEqual(steps, ["cli:main"])
+
+
+class TestLayers(AnalyzerTestCase):
+    def test_classification(self):
+        expected = {
+            "app.main": "entrypoint",
+            "app.api.users": "controller",
+            "app.services.users": "service",
+            "app.user_model": "model",
+            "app.db": "storage",
+            "app.util": "other",
+            "tests.test_service": "other",
+        }
+        graph = self.analyze({name.replace(".", "/") + ".py": "" for name in expected})
+        self.assertEqual(
+            {m["name"]: m["layer"] for m in graph["modules"]}, expected)
+
+
+class TestFlows(AnalyzerTestCase):
+    FILES = {
+        "app/__init__.py": "",
+        "app/routes.py": """
+            from fastapi import APIRouter
+            from .service import UserService, ping
+            from . import repo as storage
+
+            router = APIRouter()
+            service = UserService()
+
+            @router.get("/users")
+            def list_users():
+                return service.all()
+
+            @router.delete("/users/{uid}")
+            async def delete_user(uid):
+                storage.remove(uid)
+                ping()
+
+            def create_app(app):
+                @app.route("/f", methods=["POST", "GET"])
+                def index():
+                    UserService().all()
+
+            @cache.get("key")
+            def not_a_route():
+                pass
+        """,
+        "app/service.py": """
+            from app.repo import fetch
+
+            class Base:
+                def audit(self):
+                    pass
+
+            class UserService(Base):
+                def all(self):
+                    self.audit()
+                    return fetch()
+
+            def ping():
+                ping()
+                pong()
+
+            def pong():
+                ping()
+        """,
+        "app/repo.py": """
+            def fetch():
+                return []
+
+            def remove(uid):
+                fetch()
+        """,
+        "app/__main__.py": "from app.cli import main\nraise SystemExit(main())",
+        "app/cli.py": """
+            def main():
+                helper(len([]))
+
+            def helper(n):
+                unknown.thing()
+
+            if __name__ == "__main__":
+                main()
+        """,
+    }
+
+    def test_http_routes(self):
+        flows = self.flows(self.analyze(self.FILES))
+        self.assertEqual(flows["GET /users"], {
+            "kind": "http_route",
+            "label": "GET /users",
+            "module": "app.routes",
+            "entrypoint": "app.routes:list_users",
+            "steps": [
+                "app.routes:list_users", "app.service:UserService.all",
+                "app.service:Base.audit", "app.repo:fetch",
+            ],
+        })
+        self.assertEqual(flows["DELETE /users/{uid}"]["steps"], [
+            "app.routes:delete_user", "app.repo:remove", "app.repo:fetch",
+            "app.service:ping", "app.service:pong",
+        ])
+        self.assertEqual(flows["GET,POST /f"]["entrypoint"], "app.routes:create_app.index")
+        self.assertEqual(len([f for f in flows.values() if f["kind"] == "http_route"]), 3)
+
+    def test_all_http_decorators(self):
+        graph = self.analyze({"api.py": """
+            router = APIRouter()
+
+            @router.api_route("/items", methods=["POST", "GET"])
+            def items():
+                pass
+
+            @router.api_route(path="/default")
+            def default():
+                pass
+
+            @router.head("/h")
+            def head():
+                pass
+
+            @router.options("/o")
+            def options():
+                pass
+
+            @router.trace("/t")
+            def trace():
+                pass
+        """})
+        self.assertEqual(sorted(self.flows(graph)), [
+            "GET /default", "GET,POST /items", "HEAD /h", "OPTIONS /o", "TRACE /t",
+        ])
+
+    def test_cli_entrypoints(self):
+        flows = self.flows(self.analyze(self.FILES))
+        self.assertEqual(flows["__main__ (app.__main__)"]["steps"], [
+            "app.__main__:__main__", "app.cli:main", "app.cli:helper",
+        ])
+        self.assertEqual(flows["__main__ (app.cli)"]["kind"], "cli_entrypoint")
+
+    def test_unreachable_main_branches_are_not_traced(self):
+        work = """
+            def main():
+                pass
+
+            def imported_only():
+                pass
+        """
+        for code in (
+            'if __name__ == "__main__":\n    main()\nelse:\n    imported_only()',
+            'if __name__ != "__main__":\n    imported_only()\nelse:\n    main()',
+            'if not __name__ == "__main__":\n    imported_only()\nmain()',
+            'main() if "__main__" == __name__ else imported_only()',
+        ):
+            for filename in ("__main__.py", "run.py"):
+                # Only an ``==`` guard or the filename marks a module as runnable.
+                if filename == "run.py" and not code.startswith("if __name__ =="):
+                    continue
+                with self.subTest(code=code, filename=filename):
+                    graph = self.analyze({
+                        "work.py": work,
+                        filename: f"from work import main, imported_only\n{code}\n",
+                    })
+                    name = filename.removesuffix(".py")
+                    self.assertEqual(
+                        self.flows(graph)[f"__main__ ({name})"]["steps"],
+                        [f"{name}:__main__", "work:main"])
+
+    def test_max_depth(self):
+        flows = self.flows(self.analyze(self.FILES, max_depth=1))
+        self.assertEqual(flows["DELETE /users/{uid}"]["steps"], [
+            "app.routes:delete_user", "app.repo:remove", "app.service:ping",
+        ])
+
+    def test_parameters_shadow_module_names(self):
+        graph = self.analyze({"m.py": """
+            def run():
+                pass
+
+            def main(run):
+                run()
+        """})
+        self.assertEqual(graph["flows"][0]["steps"], ["m:main"])
+
+
+class TestRobustness(AnalyzerTestCase):
+    def test_syntax_errors_are_recorded(self):
+        graph = self.analyze({"bad.py": "def (:", "good.py": "import bad"})
+        self.assertEqual([e["path"] for e in graph["parse_errors"]], ["bad.py"])
+        self.assertIn("SyntaxError", graph["parse_errors"][0]["error"])
+        self.assertEqual(self.edges(graph), [("good", "bad")])
+
+    def test_target_code_is_not_executed(self):
+        self.analyze({"boom.py": "open(__file__ + '.ran', 'w')"})
+        self.assertFalse((self.root / "boom.py.ran").exists())
+
+    def test_deterministic_and_serializable(self):
+        first = self.analyze(TestFlows.FILES)
+        second = analyze_repo(self.root).to_dict()
+        self.assertEqual(json.dumps(first), json.dumps(second))
+
+    def test_invalid_arguments(self):
+        with self.assertRaises(NotADirectoryError):
+            analyze_repo(Path("does-not-exist"))
+        with self.assertRaises(ValueError):
+            analyze_repo(Path("."), max_depth=-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
