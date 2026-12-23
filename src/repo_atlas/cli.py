@@ -1,6 +1,7 @@
 """Command-line interface: analyze a repository and write its reports.
 
-``init-profile`` and ``export-style`` manage the design profiles of the reports.
+``init-profile`` and ``export-style`` manage the design profiles of the reports,
+and ``check-style`` checks an artifact against one.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from repo_atlas.design import (
     render_tokens_css,
 )
 from repo_atlas.render import render_html, render_markdown
+from repo_atlas.style_lint import lint_file
 
 
 def _depth(value: str) -> int:
@@ -45,8 +47,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="repo-atlas",
         description="Visualize a Python repository's architecture, flows and dependencies.",
-        epilog="Other commands: 'repo-atlas init-profile' writes a starter design profile "
-               "and 'repo-atlas export-style' writes a profile's CSS and style guide. "
+        epilog="Other commands: 'repo-atlas init-profile' writes a starter design profile, "
+               "'repo-atlas export-style' writes a profile's CSS and style guide and "
+               "'repo-atlas check-style' checks a file against a profile. "
                "Use a path such as ./init-profile to analyze a directory of that name.")
     parser.add_argument("target_repo", help="directory of the repository to analyze")
     parser.add_argument("--out", required=True, metavar="DIR",
@@ -80,18 +83,34 @@ def _export_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _check_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas check-style",
+        description="Check an HTML, SVG or CSS file against a design profile. "
+                    "The exit status is 1 if there are violations.")
+    parser.add_argument("file", help="file to check")
+    _add_design(parser, DEFAULT_PRESET)
+    parser.add_argument("--json", action="store_true",
+                        help="print the violations as a JSON list")
+    return parser
+
+
 def _fail(message: object) -> int:
     print(f"repo-atlas: error: {message}", file=sys.stderr)
     return 1
 
 
+def _printable(text: object) -> str:
+    """``text`` with anything a terminal may not print, or may obey, escaped."""
+    return "".join(c if " " <= c <= "~" else ascii(c)[1:-1] for c in str(text))
+
+
 def _report(names: str, path: Path) -> int:
-    shown = str(path).encode("ascii", "backslashreplace").decode("ascii")
-    print(f"Wrote {names} to {shown}")
+    print(f"Wrote {names} to {_printable(path)}")
     return 0
 
 
-def _json(data: dict) -> str:
+def _json(data: dict | list) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
@@ -170,9 +189,32 @@ def _export_style(args: argparse.Namespace) -> int:
     })
 
 
+def _check_style(args: argparse.Namespace) -> int:
+    path = Path(args.file)
+    if not args.file or not path.is_file():
+        return _fail(f"not a file: {args.file!r}")
+    try:
+        profile = load_profile(args.design)
+        violations = lint_file(path, profile)
+    except UnicodeDecodeError as error:
+        return _fail(f"{args.file!r} is not UTF-8 text: {error}")
+    except ValueError as error:
+        return _fail(error)
+    if args.json:
+        print(_json([violation.to_dict() for violation in violations]), end="")
+    else:
+        for found in violations:
+            print(_printable(f"{path}:{found.line}: [{found.rule}] {found.message}: "
+                             f"{found.snippet}"))
+        print(_printable(f"{len(violations) or 'No'} style violation(s) in {path} "
+                         f"(profile: {profile.name})"))
+    return 1 if violations else 0
+
+
 _COMMANDS = {
     "init-profile": (_init_parser, _init_profile),
     "export-style": (_export_parser, _export_style),
+    "check-style": (_check_parser, _check_style),
 }
 
 
