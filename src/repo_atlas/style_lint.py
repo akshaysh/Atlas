@@ -3,7 +3,7 @@
 Rules:
 
 - ``no-external-assets``: scripts, links and CSS imports must not use the network.
-- ``no-shadows``: no shadows or SVG filters, unless the profile allows shadows.
+- ``no-shadows``: no shadows or filters, unless the profile allows shadows.
 - ``palette-compliance``: hex colors must come from the profile's palettes.
 
 Only places that can style the artifact are checked: style sheets, ``style``
@@ -38,9 +38,9 @@ class StyleViolation:
 
 # -- Colors and URLs -------------------------------------------------------
 
-# Includes #rgba, which is as much a color as the longer forms.
-_HEX = re.compile(r"(?<![\w&-])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])",
-                  re.IGNORECASE)
+# Includes #rgba, which is as much a color as the longer forms. Anything may come
+# before the "#", as it always starts a new CSS token: "solid#123456" has a color.
+_HEX = re.compile(r"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])", re.IGNORECASE)
 # A URL without a scheme but with two slashes is fetched over the network too.
 _EXTERNAL = re.compile(r"(?:https?:)?//", re.IGNORECASE)
 _COLOR_ATTRIBUTES = {"fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"}
@@ -84,13 +84,25 @@ _COMMENT = re.compile(rf"{_URL}|{_STRING}|(?P<comment>/\*.*?(?:\*/|\Z)|<!\[CDATA
 _OPAQUE = re.compile(rf"@import\s*+(?P<target>{_URL}|{_STRING})|{_URL}|{_STRING}|\\.", _FLAGS)
 _SEGMENT = re.compile(r"([^{};]*+)([{};]|\Z)")
 _DECLARATION = re.compile(r"\s*+([\w-]++)\s*+:")
-_BOX_SHADOW = re.compile(r"(?:-[a-z]+-)?box-shadow", re.IGNORECASE)
+_EFFECT = re.compile(r"(?:-[a-z]+-)?(box-shadow|text-shadow|filter|backdrop-filter)",
+                     re.IGNORECASE)
+_NO_EFFECT = re.compile(r"\s*+(?:none\s*+(?:!\s*+important\s*+)?)?", re.IGNORECASE)
 _DROP_SHADOW = re.compile(r"\bdrop-shadow\s*\(", re.IGNORECASE)
 
 
 def _blank(text: str) -> str:
     """Spaces in place of ``text``, which keep every offset and line number."""
     return re.sub(r"[^\n]", " ", text)
+
+
+def _forbidden_effect(name: str, value: str) -> str | None:
+    """The shadow or filter property that ``name: value`` applies, if any."""
+    effect = _EFFECT.fullmatch(name)
+    # _value_findings reports each visible drop-shadow() itself.
+    if (not effect or _NO_EFFECT.fullmatch(value)
+            or _DROP_SHADOW.search(_OPAQUE.sub("", value))):
+        return None
+    return effect[1].lower()
 
 
 def _import_url(target: str) -> str:
@@ -145,10 +157,12 @@ class _Linter(HTMLParser):
             if segment[2] == "{" or not declaration:
                 continue
             snippet = css[segment.start():segment.end(1)]
-            if not self._allow_shadows and _BOX_SHADOW.fullmatch(declaration[1]):
-                found.append((segment.start() + declaration.start(1), NO_SHADOWS,
-                              "box-shadow is not allowed by the profile", snippet))
             start = segment.start() + declaration.end()
+            # A filter may be a URL, which is not visible.
+            effect = _forbidden_effect(declaration[1], css[start:segment.end(1)])
+            if effect and not self._allow_shadows:
+                found.append((segment.start() + declaration.start(1), NO_SHADOWS,
+                              f"{effect} is not allowed by the profile", snippet))
             found.extend((start + offset, rule, message, snippet) for offset, rule, message
                          in self._value_findings(segment[1][declaration.end():]))
 
@@ -179,6 +193,9 @@ class _Linter(HTMLParser):
             elif name == "style":
                 self.lint_css(value, attribute_line)
             elif name in _COLOR_ATTRIBUTES or name == "filter":
+                if not self._allow_shadows and _forbidden_effect(name, value):
+                    self._add(NO_SHADOWS, f"{name} is not allowed by the profile",
+                              attribute_line, f'{name}="{value}"')
                 visible = _OPAQUE.sub(lambda m: _blank(m[0]), value)
                 for _, rule, message in self._value_findings(visible):
                     self._add(rule, message, attribute_line, f'{name}="{value}"')

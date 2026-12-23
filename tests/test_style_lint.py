@@ -88,7 +88,14 @@ class TestShadows(LintCase):
         for content in (
                 "<style>a { box-shadow: 0 1px 2px var(--ink) }</style>",
                 "<style>@media print { a { -webkit-BOX-SHADOW : 0 0 } }</style>",
+                "<style>h1{text-shadow:1px 1px 2px}</style>",
+                '<p style="TEXT-SHADOW: 0 0 2px">x</p>',
                 "<style>a { filter: drop-shadow(0 0 2px) }</style>",
+                "<style>a{filter:blur(2px)}</style>",
+                "<style>a { -webkit-filter: url(#f) !important }</style>",
+                "<style>a { backdrop-filter: blur(2px) }</style>",
+                '<svg><g filter="url(#f)"/></svg>',
+                "<style>a { filter: url('drop-shadow(1).svg#f') }</style>",
                 '<p style="margin:0;box-shadow:0 0 2px">x</p>',
                 '<svg><g filter="drop-shadow(0 0 2px)"/></svg>',
                 '<svg><feDropShadow dx="1"/></svg>',
@@ -100,6 +107,12 @@ class TestShadows(LintCase):
     def test_inert(self):
         self.check("<style>.box-shadow { margin: 0 } /* box-shadow: 0 */</style>"
                    "<p>box-shadow: 0 0; drop-shadow(0) &lt;filter</p>")
+        self.check("<style>.filter { transition: filter 1s; --filter: 0 }</style>")
+
+    def test_none_is_not_an_effect(self):
+        self.check("<style>a { box-shadow: none; text-shadow: NONE !important; "
+                   "filter:none; backdrop-filter: none }</style>"
+                   '<svg><g filter="none"/></svg>')
 
 
 class TestPalette(LintCase):
@@ -107,6 +120,8 @@ class TestPalette(LintCase):
         for content in (
                 "<style>a { color: #123456 }</style>",
                 "<style>a{color:#fab}",
+                "<style>p{border:1px solid#123456}</style>",
+                '<p style="border:1px solid#123456">x</p>',
                 "<style>a { b:hover { color: var(--ink, #12345678) } }</style>",
                 "<style>:root { --x: #abcd; }</style>",
                 "<p style='color:#123456'>x</p>",
@@ -135,6 +150,7 @@ class TestPalette(LintCase):
                 "<p title='#123456'>Issue #123: color: #123456;</p>",
                 '<a href="#facade">x</a>',
                 "<style>#fade, a:not(#bad) { margin: 0 } a:hover #bed { margin: 0 }</style>",
+                "<style>a:hover#bed { margin: 0 }</style>",
                 "<style>a { fill: url(#fade); content: '#123456; color: #bad' }</style>",
                 "<style>/* color: #123456 */ a { color: var(--ink) }</style>",
                 "<script>var color = '#123456';</script>",
@@ -198,6 +214,12 @@ class TestCheckStyle(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(json.loads(output),
                          [v.to_dict() for v in lint_file(Path(path), CLAUDE)])
+
+    def test_text_shadow(self):
+        path = self.write("<style>h1{text-shadow:1px 1px 2px}</style>")
+        status, output, _ = self.run_main(path)
+        self.assertEqual(status, 1)
+        self.assertIn(":1: [no-shadows] text-shadow", output)
 
     def test_design(self):
         design = self.write(json.dumps({"light": {"accent": "#123456"}}), "p.json")
