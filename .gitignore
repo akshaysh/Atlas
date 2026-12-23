@@ -4,3 +4,4 @@ __pycache__/
 .runewright-v2/
 dist/
 *.egg-info/
+demo-*/
