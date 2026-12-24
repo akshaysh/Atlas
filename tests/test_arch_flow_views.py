@@ -1,4 +1,5 @@
 import ctypes
+import html
 import json
 import os
 import random
@@ -35,6 +36,7 @@ from repo_atlas.flow_view import (  # noqa: E402
     build_flowchart,
     render_flowchart_panel,
 )
+from repo_atlas.map_view import _text_width  # noqa: E402
 from repo_atlas.models import Dependency, Flow, Module, RepoGraph  # noqa: E402
 from repo_atlas.style_lint import lint_artifact  # noqa: E402
 from repo_atlas.system_map import build_map  # noqa: E402
@@ -396,6 +398,47 @@ class ArchitectureTests(PanelTestCase):
                   (r.target.x, r.end)] for r in layout.routes]
         check_lines(self, [], lines)
 
+    def test_labels_of_sixteen_characters_are_whole(self):
+        labels = ("DIFF + MCP READ", "SIXTEEN LETTERS!")
+        for columns in ((0, 1), (1, 0), (0, 2), (2, 0), (0, 0)):
+            for edges in ((ArchEdge("a", "b", labels[0]),),
+                          (ArchEdge("a", "b", labels[0]), ArchEdge("b", "a", labels[1]))):
+                nodes = tuple(ArchNode(name, name, column=column)
+                              for name, column in zip("abc", (*columns, 1)))
+                with self.subTest(columns=columns, edges=len(edges)):
+                    panel = render_architecture_panel(ArchitectureDiagram(nodes, edges, ()))
+                    self.check_panel(panel)
+                    self.assertNotIn("…", panel)
+                    pills = [tuple(map(float, found)) for found in re.findall(
+                        r'class="d-pill" x="([-\d.]+)" y="([-\d.]+)" width="(\d+)"', panel)]
+                    self.assertEqual(len(pills), len(edges))
+                    for (x, y, width), (x2, y2, width2) in zip(pills, pills[1:]):
+                        self.assertFalse(x < x2 + width2 and x2 < x + width and abs(y - y2) < 16)
+
+    def test_a_line_back_arrives_on_the_right(self):
+        nodes = tuple(ArchNode(name, name, column=column) for name, column in (
+            ("owner", 0), ("other", 0), ("core", 1), ("side", 1), ("end", 2)))
+        edges = (ArchEdge("owner", "core", "asks"), ArchEdge("core", "owner", "answers"),
+                 ArchEdge("side", "owner", "tells"), ArchEdge("other", "side", "asks"),
+                 ArchEdge("core", "end", "ends"), ArchEdge("end", "owner", "reports"))
+        diagram = ArchitectureDiagram(nodes, edges, ())
+        with mock.patch.object(arch_view, "_arrow", wraps=arch_view._arrow) as arrow:
+            self.check_panel(render_architecture_panel(diagram))
+        lines = [call.args[0] for call in arrow.call_args_list][:len(edges)]
+        layout = arch_view._place(diagram)
+        check_lines(self, [(b.x, b.y, b.x + 208, b.y + b.height) for b in layout.boxes], lines)
+        boxes = {box.node.id: box for box in layout.boxes}
+        owner = boxes["owner"]
+        for edge, points in zip(edges, lines):
+            self.assertGreaterEqual(min(x for x, _ in points), owner.x + 208)
+            if edge.target == "owner":
+                self.assertEqual(points[-1][0], owner.x + 208)
+                self.assertEqual(points[0][0], boxes[edge.source].x)
+                if edge.source != "end":  # between neighbours, it stays in the gap
+                    self.assertLessEqual(max(x for x, _ in points), boxes["core"].x)
+                    self.assertLess(max(y for _, y in points), max(
+                        box.y + box.height for box in layout.boxes))
+
     def test_lines_stay_clear_of_boxes_and_each_other(self):
         for seed in range(60):
             rng = random.Random(seed)
@@ -558,6 +601,31 @@ class FlowchartTests(PanelTestCase):
         for label in ("Continue", "Stop", "Loop"):
             self.assertIn(f">{label}</text>", automatic)
 
+    def test_subtitles_of_thirty_six_characters_are_whole(self):
+        for subtitle in ("tests · docs · diff guard", "rw merge preview -> base branch",
+                         "abcdefghi " * 3 + "abcdef"):
+            for label in ("Checks pass?", "Do the independent checks pass?"):
+                for kind in flow_view.NODE_KINDS:
+                    with self.subTest(subtitle=subtitle, label=label, kind=kind):
+                        panel = render_flowchart_panel(FlowchartDiagram(
+                            (FlowNode("a", label, subtitle, kind),), ()))
+                        self.check_panel(panel)
+                        self.assertNotIn("…", panel)
+                        if label == "Checks pass?":
+                            self.assertIn(f">{html.escape(subtitle)}</text>", panel)
+
+    def test_text_stays_inside_the_shapes(self):
+        for kind in flow_view.NODE_KINDS:
+            for words in (3, 8, 40):
+                text = "word " * words
+                shape = flow_view._Shape(FlowNode("a", text, text, kind), 0, 0)
+                lines = flow_view._text_lines(shape)
+                corner = sum(height for _, height, _ in lines) / 2
+                self.assertLess(corner, shape.height / 2)
+                for style, _, line in lines:
+                    size = 15 if style == "d-title" else 12
+                    self.assertLess(_text_width(line, size) / 2, shape.reach(corner))
+
     def test_untrusted_text_is_escaped(self):
         nodes = tuple(FlowNode(str(i), EVIL, EVIL, kind, EVIL)
                       for i, kind in enumerate((*flow_view.NODE_KINDS, EVIL)))
@@ -583,7 +651,7 @@ class FlowchartTests(PanelTestCase):
                          for n in ((r.source.row, r.leaves), (r.target.row, r.arrives))]
                 if any(sides.count(side) > 4 for side in sides):
                     continue  # more lines than there is room for at one node
-                boxes = [(s.x - 120, s.y - 36, s.x + 120, s.y + 36) for s in shapes]
+                boxes = [(s.x - 160, s.y - 36, s.x + 160, s.y + 36) for s in shapes]
                 check_lines(self, boxes, [route.points for route in routes])
 
 

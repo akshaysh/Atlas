@@ -10,8 +10,9 @@ untrusted: each text is escaped where it is written into the markup, and a kind 
 selects one of the styles that are known here.
 
 No line needs a search for its way. The gap before each column has a lane for every line
-that turns in it and, right of the lanes, room for the labels. A line that does not lead
-to the next column passes below all of them on a track of its own.
+that turns in it and, right of the lanes, room for the labels. A line between two columns
+that are not neighbours passes below all of them on a track of its own. A line back to an
+earlier column leaves on the left and arrives on the right, so it never wraps around a box.
 """
 from __future__ import annotations
 
@@ -554,7 +555,8 @@ _NUDGE = 8
 _LANE = 12
 _BEFORE_LANES, _AFTER_PILLS = 28, 32
 _MIN_GAP = 88
-_PILL_TEXT = 110
+_PILL_TEXT = 144
+_PAIR_OFFSET, _PAIR_TEXT = 60, 108  # of two lines side by side between two boxes
 
 
 @dataclass
@@ -564,8 +566,8 @@ class _Box:
     height: int = _NODE_HEIGHT
     x: float = 0
     y: float = 0
-    left: list[_Route] = field(default_factory=list)  # lines that arrive
-    right: list[_Route] = field(default_factory=list)  # lines that leave
+    left: list[_Route] = field(default_factory=list)  # lines at this side
+    right: list[_Route] = field(default_factory=list)
 
     @property
     def center(self) -> float:
@@ -586,7 +588,23 @@ class _Route:
 
     @property
     def around(self) -> bool:
-        return self.target.column != self.source.column + 1
+        return abs(self.target.column - self.source.column) != 1
+
+    @property
+    def back(self) -> bool:
+        return self.target.column < self.source.column
+
+    @property
+    def ends(self) -> tuple[_Box, _Box]:
+        """The box that it touches on its right side, and the one on its left side."""
+        return (self.target, self.source) if self.back else (self.source, self.target)
+
+    def heights(self, gap: int) -> tuple[float | None, float | None]:
+        """The y at the box on the left of a gap and at the one on its right, if any."""
+        left, right = self.ends
+        out, into = (self.end, self.start) if self.back else (self.start, self.end)
+        return (out if left.column + 1 == gap else None,
+                into if right.column == gap else None)
 
 
 def _columns(diagram: ArchitectureDiagram) -> dict[str, int]:
@@ -662,9 +680,10 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
     turning: list[list[_Route]] = [[] for _ in range(count + 1)]
     for route in routes:
         if route.upright is None:
-            turning[route.source.column + 1].append(route)
+            left, right = route.ends
+            turning[left.column + 1].append(route)
             if route.around:
-                turning[route.target.column].append(route)
+                turning[right.column].append(route)
     around = [route for route in routes if route.upright is None and route.around]
     for index, route in enumerate(around):
         route.track = height + 24 + index * _LANE
@@ -677,7 +696,7 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
         for index, route in enumerate(lines):
             route.lanes[gap] = x + _BEFORE_LANES + index * _LANE
         if lines or 0 < gap < count:
-            pills = max((_pill_width(r.label) for r in lines if r.target.column == gap), default=0)
+            pills = max((_pill_width(r.label) for r in lines if r.ends[1].column == gap), default=0)
             needed = _BEFORE_LANES + len(lines) * _LANE + pills + _AFTER_PILLS
             x += max(_MIN_GAP, needed) if gap < count else _BEFORE_LANES + len(lines) * _LANE
         if gap < count:
@@ -708,13 +727,16 @@ def _routes(diagram: ArchitectureDiagram, boxes: dict[str, _Box],
         stack = stacks[source.node.zone, source.column]
         if target in stack and abs(stack.index(source) - stack.index(target)) == 1 \
                 and upright[pair] < 2:
-            offset = 0 if pairs[pair] == 1 else (-52, 52)[upright[pair]]
+            single = pairs[pair] == 1
+            offset = 0 if single else (-_PAIR_OFFSET, _PAIR_OFFSET)[upright[pair]]
             upright[pair] += 1
-            routes.append(_Route(edge, source, target, _fit_mono(edge.label, 80), offset))
+            label = _fit_mono(edge.label, _PILL_TEXT if single else _PAIR_TEXT)
+            routes.append(_Route(edge, source, target, label, offset))
             continue
         route = _Route(edge, source, target, _fit_mono(edge.label, _PILL_TEXT))
-        source.right.append(route)
-        target.left.append(route)
+        left, right = route.ends
+        left.right.append(route)
+        right.left.append(route)
         routes.append(route)
     return routes
 
@@ -775,47 +797,54 @@ def _stack(stacks: dict[tuple[str, int], list[_Box]], linked: set[frozenset[str]
 def _set_ports(routes: list[_Route], boxes: Iterable[_Box]) -> None:
     """Spread the lines at each side of a box in the order of where they lead."""
     for box in boxes:
-        box.left.sort(key=lambda r: (r.around, r.source.center))
-        box.right.sort(key=lambda r: (r.around, r.target.center))
-        for index, route in enumerate(box.left):
-            route.end = box.center + (index - (len(box.left) - 1) / 2) * _PORT_GAP
-        for index, route in enumerate(box.right):
-            route.start = box.center + (index - (len(box.right) - 1) / 2) * _PORT_GAP
+        box.left.sort(key=lambda r: (r.around, r.ends[0].center))
+        box.right.sort(key=lambda r: (r.around, r.ends[1].center))
+        for side, back_leaves in ((box.left, True), (box.right, False)):
+            for index, route in enumerate(side):
+                y = box.center + (index - (len(side) - 1) / 2) * _PORT_GAP
+                if route.back == back_leaves:
+                    route.start = y
+                else:
+                    route.end = y
 
 
 def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
     """Order the lanes of a gap from left to right, so that no two lines share a part.
 
-    Where one line leaves at the height at which another arrives, the first has to turn
-    before the second does. If two lines ask that of each other, one leaves a bit lower.
+    Where one line is at a box on the left at the height at which another is at one on the
+    right, the first needs the lane further left. If two lines ask that of each other, one
+    moves a bit lower on the left.
     """
-    def leaves(route: _Route) -> float | None:
-        return route.start if route.source.column + 1 == gap else None
+    def on_left(route: _Route) -> float | None:
+        return route.heights(gap)[0]
 
-    def arrives(route: _Route) -> float | None:
-        return route.end if route.target.column == gap else None
+    def on_right(route: _Route) -> float | None:
+        return route.heights(gap)[1]
 
     def key(route: _Route) -> tuple:
-        # Lines down: the lowest turns first. Lines up: the highest does.
-        start = route.track if leaves(route) is None else route.start
-        end = route.track if arrives(route) is None else route.end
+        # From left to right, whichever way the arrow points. Lines down: the lowest turns
+        # first. Lines up: the highest does.
+        start, end = (route.track if y is None else y for y in route.heights(gap))
         return (end > start, -start if end > start else start)
 
     waiting = sorted(routes, key=key)
     ordered: list[_Route] = []
     nudged: set[int] = set()
     while waiting:
-        free = [route for route in waiting if arrives(route) is None or not any(
-            leaves(other) == arrives(route) for other in waiting if other is not route)]
+        free = [route for route in waiting if on_right(route) is None or not any(
+            on_left(other) == on_right(route) for other in waiting if other is not route)]
         if free:
             ordered.append(free[0])
             waiting.remove(free[0])
             continue
-        stuck = next((r for r in waiting if leaves(r) is not None and id(r) not in nudged), None)
+        stuck = next((r for r in waiting if on_left(r) is not None and id(r) not in nudged), None)
         if stuck is None:
             return ordered + waiting
         nudged.add(id(stuck))
-        stuck.start += _NUDGE
+        if stuck.back:
+            stuck.end += _NUDGE
+        else:
+            stuck.start += _NUDGE
     return ordered
 
 
@@ -916,13 +945,17 @@ def _route_svg(route: _Route) -> str:
         # Beside the arrowhead, there is a bit more line before the label than after it.
         pill = _pill(route.label, x, (points[0][1] + points[1][1]) / 2 - (4 if down else -4))
     else:
-        first, last = route.lanes[source.column + 1], route.lanes[target.column]
-        points = [(source.x + _NODE_WIDTH, route.start), (first, route.start)]
+        left, right = route.ends
+        out, into = (left.x + _NODE_WIDTH, left.column + 1), (right.x, right.column)
+        (start_x, leaves), (end_x, arrives) = (into, out) if route.back else (out, into)
+        first, last = route.lanes[leaves], route.lanes[arrives]
+        points = [(start_x, route.start), (first, route.start)]
         if route.track is not None:
             points += [(first, route.track), (last, route.track)]
-        points += [(last, route.end), (target.x, route.end)]
-        pill = _pill(route.label, target.x - _AFTER_PILLS + 4 - _pill_width(route.label) / 2,
-                     route.end)
+        points += [(last, route.end), (end_x, route.end)]
+        # The room for labels is on the right of a gap, where a line back begins.
+        pill = _pill(route.label, right.x - _AFTER_PILLS + 4 - _pill_width(route.label) / 2,
+                     route.start if route.back else route.end)
     style = _EDGE_STYLES[_edge_kind(route.edge)][0]
     name = f"From {source.node.title} to {target.node.title}"
     if route.edge.label:

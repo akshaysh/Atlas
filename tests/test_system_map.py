@@ -306,6 +306,40 @@ class TestAutomaticGrouping(unittest.TestCase):
         graph = make_graph({**files, "c.py": (), "d.py": ()})
         self.assertEqual(build_map(graph).foundations, ())
 
+    def test_a_dense_repository_keeps_its_subsystems_out_of_the_foundations(self):
+        # As in Runewright V1: nearly every area is used by at least six of the others.
+        busy = ("crucible", "forge", "runes", "scribe", "wrights")
+        files = {"cli.py": [f"{name}/x.py" for name in (*busy, "models", "lens")],
+                 "models/x.py": ["lens/x.py"], "lens/x.py": ()}
+        for name in busy:
+            files[f"{name}/x.py"] = [
+                f"{other}/x.py" for other in (*busy, "models", "lens") if other != name]
+        for paths in (files, {**files, "util/x.py": [f"{name}/x.py" for name in busy]}):
+            with self.subTest(areas=len(paths)):
+                result = build_map(make_graph(paths))
+                self.assertEqual(result.foundations, ("lens", "models"))
+                self.assertTrue(drawn(result.to_dict()))
+
+    def test_at_most_a_third_and_three_foundations(self):
+        for tops, leaves, expected in ((6, 3, 3), (4, 5, 3), (4, 2, 2), (3, 2, 1)):
+            low = [f"low{i}.py" for i in range(leaves)]
+            files = {**{f"top{i}.py": low for i in range(tops)}, **dict.fromkeys(low, ())}
+            with self.subTest(tops=tops, leaves=leaves):
+                found = build_map(make_graph(files)).foundations
+                share = 3 * tops >= 2 * (tops + leaves - 1)
+                self.assertEqual(found, tuple(low[:expected]) if share else ())
+
+    def test_the_orchestrator_and_the_entry_points_are_no_foundations(self):
+        names = [f"{letter}.py" for letter in "abcdef"]
+        files = {name: ["main.py", "hub.py", "base.py"] for name in names}
+        files |= {"main.py": ["hub.py"], "hub.py": [*names, "base.py"], "base.py": ()}
+        self.assertEqual(build_map(make_graph(files)).foundations, ("base.py",))
+
+    def test_an_areas_file_may_name_more_foundations(self):
+        graph = make_graph({f"{letter}.py": () for letter in "abcde"})
+        areas = spec(*((letter, [f"{letter}.py"], letter != "a") for letter in "abcde"))
+        self.assertEqual(build_map(graph, areas=areas).foundations, tuple("bcde"))
+
 
 class TestLayout(unittest.TestCase):
     def test_tangle_through_others_but_not_through_foundations(self):

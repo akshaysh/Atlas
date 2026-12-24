@@ -14,7 +14,7 @@ for _path in (str(_ROOT / "src"), str(_ROOT)):
 
 from repo_atlas.analyzer import analyze_repo  # noqa: E402
 from repo_atlas.design import load_profile, render_tokens_css  # noqa: E402
-from repo_atlas.map_view import layout_map, render_map  # noqa: E402
+from repo_atlas.map_view import _shorten, _shorten_path, layout_map, render_map  # noqa: E402
 from repo_atlas.models import Module, RepoGraph  # noqa: E402
 from repo_atlas.render import render_html  # noqa: E402
 from repo_atlas.style_lint import lint_artifact  # noqa: E402
@@ -272,6 +272,40 @@ class TestContent(unittest.TestCase):
         text = render_map(build_map(graph, areas=areas, expand=[long]))
         self.assertRegex(text, r'<h4 class="name" title="firstx+last">firstx+…x+last</h4>')
         self.assertRegex(text, r'title="firstx+last/firstx+last_0.py">first[^<]*…[^<]*last_0.py<')
+
+    def test_text_is_shortened_between_words(self):
+        text = "Runs deterministic checks, in a worktree of its own, and reports"
+        words = set(re.findall(r"\w+", text))
+        for start in (0.5, 1):
+            for width in range(5, len(text)):
+                short = _shorten(text, lambda t: len(t) <= width, start)
+                with self.subTest(short):
+                    self.assertLessEqual(len(short), width)
+                    self.assertEqual(short.count("…"), 1)
+                    self.assertLessEqual(set(re.findall(r"\w+", short)), words)
+        self.assertEqual(_shorten(text, lambda t: len(t) <= 30, 1),
+                         "Runs deterministic checks, in…")
+        self.assertEqual(_shorten(text, lambda t: len(t) <= 28, 1),
+                         "Runs deterministic checks…")
+        self.assertEqual(_shorten(text, lambda t: len(t) <= 40),
+                         "Runs deterministic checks, … and reports")
+        # Only a word that has no room by itself is cut.
+        self.assertEqual(_shorten("x" * 20 + " y", lambda t: len(t) <= 9, 1), "x" * 8 + "…")
+        self.assertEqual(_shorten("x" * 20, lambda t: len(t) <= 9), "x" * 4 + "…" + "x" * 4)
+        self.assertEqual(_shorten("abc", lambda t: False), "…")
+        # A path keeps the end of its file name, also if there are spaces in it.
+        self.assertTrue(_shorten_path("my files/" + "a" * 30 + " b.py", 144).endswith("a b.py"))
+
+    def test_the_hint_of_a_card_ends_at_a_word(self):
+        doc = ("Coordinates deterministic verification throughout independent worktree "
+               "checkouts and afterwards summarizes everything")
+        system_map = build_map(make_graph({"a.py": (), "b.py": ()}))
+        for start in range(len(doc.split())):
+            hint = " ".join(doc.split()[start:] + doc.split()[:start])
+            text = render_map(system_map, {"a.py": hint})
+            shown = re.search(r'<p class="role hint"[^>]*>([^<]*)</p>', text)[1]
+            self.assertTrue(shown.endswith("…"))
+            self.assertTrue(f"{hint} ".startswith(f"{shown[:-1]} "), shown)
 
     def test_hostile_names_are_escaped(self):
         graph = RepoGraph(f"/tmp/{HOSTILE}", modules=tuple(
