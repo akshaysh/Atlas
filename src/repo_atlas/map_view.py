@@ -697,15 +697,25 @@ def _cut(text: str) -> str:
     return text[:_HINT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + _ELLIPSIS
 
 
-def render_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) -> str:
+def render_map(system_map: SystemMap, hints: Mapping[str, str] | None = None, *,
+               compact: bool = False) -> str:
     """``system_map`` as an HTML fragment with its own style sheet.
 
     It needs the CSS variables of a profile, see ``design.render_tokens_css``. ``hints``
     are shown for the areas without a role, see ``docstring_hints``. Each card has the
     name of its area in ``data-area``, so that the page around the map can react to it.
+
+    ``compact`` is for a page that already has a title. It puts the same map into a frame
+    that hides its header and its prose, shrinks it to the width that there is, and
+    explains it with one row of swatches. What is not drawn can be opened below them.
     """
     hints = hints or {}
     layout = layout_map(system_map, hints)
+    full = _full_map(system_map, hints, layout)
+    return _compact_map(full, system_map, layout) if compact else full
+
+
+def _full_map(system_map: SystemMap, hints: Mapping[str, str], layout: MapLayout) -> str:
     files = sum(area.file_count for area in system_map.areas)
     lines = sum(area.line_count for area in system_map.areas)
     parts = [
@@ -719,7 +729,7 @@ def render_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
         parts.append(f'<p class="at sentence" style="top:{layout.sentence_y}px">'
                      f"{_escape(system_map.sentence)}</p>")
     if not layout.cards:
-        parts.append(f'<p class="at sentence" style="top:{layout.footer_y - 48}px">'
+        parts.append(f'<p class="at sentence empty" style="top:{layout.footer_y - 48}px">'
                      "No Python files to show.</p>")
     parts += [f'<div class="at frame" style="{_box(frame)}">'
               f'<p class="tangle">{icon_html("tangle")}Tangled</p></div>'
@@ -797,9 +807,7 @@ def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, 
         (True, "Bands run from where the code is entered, at the top, to what the rest stands "
                "on."),
     ]
-    into = sum(c.imports for c in connections if c.target in system_map.foundations)
-    named = [f"{c.source} to {c.target} ({c.imports})" for c in connections
-             if not c.drawn and c.target not in system_map.foundations]
+    into, named = _not_drawn(system_map)
     return [
         ("How to read it.", " ".join(text for shown, text in marks if shown)),
         ("Left out.", f"Files outside the map: {system_map.left_out_files:,}. "
@@ -807,3 +815,97 @@ def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, 
                       f"Connections that are not drawn, with their imports: "
                       f"{_clean(', '.join(named)) or 'none'}."),
     ]
+
+
+def _not_drawn(system_map: SystemMap) -> tuple[int, list[str]]:
+    """The imports into foundations, and every other connection without a line."""
+    connections = system_map.connections
+    into = sum(c.imports for c in connections if c.target in system_map.foundations)
+    return into, [f"{c.source} to {c.target} ({c.imports})" for c in connections
+                  if not c.drawn and c.target not in system_map.foundations]
+
+
+# -- Compact ---------------------------------------------------------------
+
+_CROP_PADDING = 20  # what is left above the first band
+
+# A length cannot be divided by another one in every browser, so the map shrinks in steps
+# of 5%. Below the last one its text could not be read, and it scrolls inside the frame.
+_ZOOM_STEPS = range(95, 40, -5)
+
+_COMPACT_CSS = """
+.map-frame { container-type: inline-size; }
+.map-frame .system-map { background: none; }
+.map-frame .canvas { min-height: 0 !important; margin: 0 auto; }
+.map-frame .eyebrow, .map-frame .totals, .map-frame .title, .map-frame .sentence:not(.empty),
+.map-frame .system-map .legend { display: none; }
+.map-frame .map-legend { display: flex; gap: 20px; overflow-x: auto; padding: 10px 24px;
+  background: var(--paper); border-top: 1px solid var(--rule); white-space: nowrap;
+  color: var(--muted); font: 12px/20px var(--font-body); }
+.map-frame .map-legend b { font: 600 11px/20px var(--font-mono); letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--ink); }
+.map-frame .map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.map-frame .map-legend svg { flex: none; }
+.map-frame .map-legend .icon { margin: 0; color: var(--accent); }
+.map-frame .key-line { stroke: var(--structure); stroke-width: var(--line-1); }
+.map-frame .key-line.thick { stroke-width: var(--line-3); }
+.map-frame .key-head { fill: var(--structure); }
+.map-frame .key-focus { fill: var(--focus); stroke: var(--focus-edge); }
+.map-frame .key-foundation { fill: var(--paper-alt); stroke: var(--structure); }
+.map-frame .key-tangle { fill: none; stroke: var(--danger); stroke-dasharray: 4 3; }
+.map-frame .undrawn { padding: 10px 24px; background: var(--paper);
+  border-top: 1px solid var(--rule); color: var(--muted); font: 13px/20px var(--font-body); }
+.map-frame .undrawn summary { cursor: pointer; }
+.map-frame .undrawn ul { margin: 8px 0 0; padding: 0 0 0 20px; }
+.map-frame .undrawn li { overflow-wrap: anywhere; }
+""" + "".join(
+    f"@container (max-width: {_WIDTH * (step + 5) // 100 - 1}px) "
+    f"{{ .map-frame .canvas {{ zoom: {step / 100:g}; }} }}\n" for step in _ZOOM_STEPS)
+
+
+def _compact_map(full: str, system_map: SystemMap, layout: MapLayout) -> str:
+    # Without its header, the map starts at the first band, and just after its rule.
+    crop = (layout.bands[0].rule_y + 24 if layout.bands else layout.footer_y - 48) - _CROP_PADDING
+    return "\n".join([
+        '<div class="map-frame">',
+        f"<style>{_COMPACT_CSS}.map-frame .canvas {{ margin-top: -{crop}px; }}\n</style>",
+        full, *_swatches(system_map), *_undrawn(system_map), "</div>"])
+
+
+def _swatches(system_map: SystemMap) -> list[str]:
+    """One row that explains the marks that are on the map."""
+    def key(content: str, text: str) -> str:
+        return (f'<span><svg width="28" height="14" aria-hidden="true">{content}</svg>'
+                f"{text}</span>")
+
+    def box(kind: str) -> str:
+        return f'<rect class="key-{kind}" x="2" y="1" width="24" height="12" rx="2"/>'
+
+    keys = []
+    if any(c.drawn for c in system_map.connections):
+        keys += [key('<path class="key-line" d="M0 7L20 7"/>'
+                     '<path class="key-head" d="M28 7L20 3L20 11z"/>', "Depends on"),
+                 key('<path class="key-line thick" d="M0 7L28 7"/>', "More imports")]
+    if system_map.focus is not None:
+        keys.append(key(box("focus"), "Start here"))
+    if system_map.tangles:
+        keys.append(key(box("tangle"), "Tangled"))
+    if system_map.foundations:
+        keys += [key(box("foundation"), "Foundation"),
+                 f'<span>{icon_html("reach-on")}Used by an area</span>']
+    return [f'<div class="map-legend"><b>Legend</b>{"".join(keys)}</div>'] if keys else []
+
+
+def _undrawn(system_map: SystemMap) -> list[str]:
+    """What the map leaves out, closed until a reader asks for it."""
+    into, named = _not_drawn(system_map)
+    items = [_escape(text) for text in named]
+    if into:
+        items.append(f"Into foundations: {_number(into, 'import')}")
+    if system_map.left_out_files:
+        items.append(f"Outside the map: {_number(system_map.left_out_files, 'file')}")
+    if not items:
+        return []
+    summary = f"Not drawn: {_number(len(named), 'connection')}" if named else "Not drawn"
+    return [f'<details class="undrawn"><summary>{summary}</summary>\n<ul>'
+            + "".join(f"<li>{item}</li>" for item in items) + "</ul></details>"]
