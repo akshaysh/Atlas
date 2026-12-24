@@ -1,10 +1,11 @@
 """Render a :class:`RepoGraph` as Mermaid diagrams, Markdown and HTML.
 
-The HTML report opens with the system map of ``map_view``. It draws the other diagrams
-as inline SVG, laid out here, so that it needs no third-party code or network access.
-Its colors, fonts and grid come from a :class:`DesignProfile`. The Mermaid sources and
-the SVG drawings are built from the same nodes and edges; the Mermaid sources carry no
-design profile styling.
+The HTML report has five tabs, each of which answers one question of a reader. Their
+content comes from ``system_map`` and ``views``; this module only writes it down. The
+report is one file without third-party code or network access, and its colors and fonts
+come from a :class:`DesignProfile`. The Mermaid sources carry no design profile styling.
+
+``build_atlas`` goes all the way from a repository to its reports, in memory.
 
 Every name, path and label comes from the analyzed repository and is therefore
 untrusted: it is escaped for whichever format it is written into.
@@ -12,15 +13,46 @@ untrusted: it is escaped for whichever format it is written into.
 from __future__ import annotations
 
 import html
+import json
+import os
 import re
-import unicodedata
-from collections.abc import Iterable
-from pathlib import PurePosixPath
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path, PurePosixPath
 
-from repo_atlas.design import DesignProfile, load_profile, render_tokens_css
-from repo_atlas.map_view import render_map
+from repo_atlas.analyzer import _cycles, analyze_repo
+from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.design import (
+    BUILTIN_PRESETS,
+    PROFILE_FILENAME,
+    DesignProfile,
+    load_profile,
+    render_tokens_css,
+)
+from repo_atlas.map_view import docstring_hints, render_map
 from repo_atlas.models import RepoGraph
-from repo_atlas.system_map import SystemMap, build_map
+from repo_atlas.session import _MAIN_ROUTE, AtlasSession, SessionOverrides, _story
+from repo_atlas.system_map import (
+    STORY_FILENAME,
+    Band,
+    SystemMap,
+    _automatic_scope,
+    _list,
+    _matches,
+    _named_scope,
+    _object,
+    build_map,
+    load_map_files,
+)
+from repo_atlas.views import (
+    AreaDetailView,
+    AtlasViews,
+    FactsSummary,
+    HealthView,
+    IndexRow,
+    MainRouteView,
+    build_atlas_views,
+)
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
 _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
@@ -186,253 +218,6 @@ def render_dependency_mermaid(graph: RepoGraph) -> str:
     return "\n".join(lines)
 
 
-# -- SVG -------------------------------------------------------------------
-
-class _Grid:
-    """Diagram measurements, all whole multiples of the profile's grid unit.
-
-    Coordinates are integers so that they are written exactly at any size.
-    """
-
-    def __init__(self, unit: int) -> None:
-        self.unit = unit
-        self.margin = self.up(20)
-        self.marker = self.even(8)
-        self.arrow = self.up(32) + 2 * unit  # never shorter than its marker
-        # At least two units on either side of the center, to offset edge ends.
-        self.node_height = self.even(max(32, 4 * unit))
-
-    def up(self, value: int) -> int:
-        """``value`` rounded up to the grid."""
-        return -(-value // self.unit) * self.unit
-
-    def down(self, value: int) -> int:
-        """``value`` rounded down to the grid."""
-        return value // self.unit * self.unit
-
-    def even(self, value: int) -> int:
-        """``value`` rounded up so that its half is on the grid too."""
-        return -(-value // (2 * self.unit)) * 2 * self.unit
-
-    def box(self, label: str) -> int:
-        """The width of a box around ``label``."""
-        return self.even(_text_width(label) + 24)
-
-
-def _text_width(text: str) -> int:
-    """Approximate width of ``text`` in the diagrams' 13px monospace font."""
-    return 8 * sum(2 if unicodedata.east_asian_width(c) in "WF" else 1
-                   for c in _clean(text))
-
-
-def _text(x: int, y: int, text: str) -> str:
-    """One line of text, centered on ``x`` and, by the stylesheet, on ``y``."""
-    return f'<text x="{x}" y="{y}" text-anchor="middle">{html.escape(_clean(text))}</text>'
-
-
-def _node(grid: _Grid, node: str, label: str, x: int, y: int, width: int,
-          kind: str = "") -> str:
-    """A labelled box whose left edge is at ``x`` and vertical center at ``y``."""
-    half = grid.node_height // 2
-    pill = f' rx="{half}"' if kind == " focal" else ""
-    return (f'<g class="node{kind}" data-id="{node}">'
-            f'<rect x="{x}" y="{y - half}" width="{width}" '
-            f'height="{grid.node_height}"{pill}/>'
-            f"{_text(x + width // 2, y, label)}</g>")
-
-
-def _edge(source: str, target: str, path: str, key: str, cyclic: bool = False) -> str:
-    kind, marker = (" cycle", f"cycle-{key}") if cyclic else ("", f"arrow-{key}")
-    return (f'<path class="edge{kind}" data-from="{source}" data-to="{target}" '
-            f'd="{path}" marker-end="url(#{marker})"/>')
-
-
-def _svg(grid: _Grid, key: str, width: int, height: int, parts: list[str]) -> str:
-    size, half = grid.marker, grid.marker // 2
-    markers = "".join(
-        f'<marker id="{kind}-{key}" class="{kind}" viewBox="0 0 {size} {size}" '
-        f'refX="{size}" refY="{half}" markerWidth="{size}" markerHeight="{size}" '
-        'markerUnits="userSpaceOnUse" orient="auto">'
-        f'<path d="M0 0L{size} {half}L0 {size}z"/></marker>'
-        for kind in ("arrow", "cycle"))
-    return "\n".join([
-        f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
-        f"<defs>{markers}</defs>", *parts, "</svg>"])
-
-
-def _empty_svg(grid: _Grid, key: str, message: str) -> str:
-    width = grid.box(message)
-    return _svg(grid, key, width + 2 * grid.margin, grid.node_height + 2 * grid.margin, [
-        _node(grid, "empty", message, grid.margin,
-              grid.margin + grid.node_height // 2, width)])
-
-
-def _flow_svg(graph: RepoGraph, grid: _Grid) -> str:
-    """One row per flow, read from left to right, starting at a focal entrypoint."""
-    if not graph.flows:
-        return _empty_svg(grid, "flow", _NO_FLOWS)
-    parts: list[str] = []
-    width = 0
-    y = grid.margin + grid.node_height // 2
-    for chain in _chains(graph):
-        x = grid.margin
-        for position, (node, label) in enumerate(chain):
-            if position:
-                parts.append(_edge(chain[position - 1][0], node,
-                                   f"M{x} {y}H{x + grid.arrow}", "flow"))
-                x += grid.arrow
-            box = grid.box(label)
-            parts.append(_node(grid, node, label, x, y, box, "" if position else " focal"))
-            x += box
-        width = max(width, x)
-        y += grid.node_height + grid.margin
-    return _svg(grid, "flow", width + grid.margin, y - grid.node_height // 2, parts)
-
-
-def _back_edges(names: Iterable[str], edges: list) -> set[tuple[str, str]]:
-    """Edges to reverse so that the import graph has no cycles (depth-first)."""
-    targets: dict[str, list[str]] = {name: [] for name in names}
-    for source, target, _ in edges:
-        if source != target:
-            targets[source].append(target)
-
-    back: set[tuple[str, str]] = set()
-    active: dict[str, bool] = {}  # present once visited; True while on the stack
-    for root in targets:
-        if root in active:
-            continue
-        active[root] = True
-        stack = [(root, iter(targets[root]))]
-        while stack:
-            source, pending = stack[-1]
-            target = next(pending, None)
-            if target is None:
-                active[source] = False
-                stack.pop()
-            elif target not in active:
-                active[target] = True
-                stack.append((target, iter(targets[target])))
-            elif active[target]:
-                back.add((source, target))
-    return back
-
-
-def _columns(names: Iterable[str], edges: list) -> tuple[list[list], list[list]]:
-    """Layer the import graph into columns.
-
-    Returns the columns and, for each edge, the items it passes through from left
-    to right. Besides module names, a column holds an ``(edge, column)`` tuple
-    for each edge crossing it, which keeps that edge clear of the column's boxes.
-    """
-    back = _back_edges(names, edges)
-    ordered = [(t, s) if (s, t) in back else (s, t) for s, t, _ in edges]
-    waiting = {name: 0 for name in names}
-    following: dict[str, list[str]] = {name: [] for name in names}
-    for source, target in ordered:
-        if source != target:
-            following[source].append(target)
-            waiting[target] += 1
-
-    rank = dict.fromkeys(waiting, 0)
-    ready = [name for name, count in waiting.items() if not count]
-    while ready:
-        source = ready.pop()
-        for target in following[source]:
-            rank[target] = max(rank[target], rank[source] + 1)
-            waiting[target] -= 1
-            if not waiting[target]:
-                ready.append(target)
-
-    columns: list[list] = [[] for _ in range(max(rank.values()) + 1)]
-    for name in rank:
-        columns[rank[name]].append(name)
-    routes: list[list] = []
-    for index, (source, target) in enumerate(ordered):
-        route = [source]
-        for column in range(rank[source] + 1, rank[target]):
-            columns[column].append((index, column))
-            route.append((index, column))
-        routes.append([*route, target])
-
-    # Reduce crossings: order each column by the mean position of its neighbours.
-    before: dict = {}
-    after: dict = {}
-    for route in routes:
-        for left, right in zip(route, route[1:]):
-            after.setdefault(left, []).append(right)
-            before.setdefault(right, []).append(left)
-    position = {item: i for column in columns for i, item in enumerate(column)}
-    for sweep in range(4):
-        neighbours = after if sweep % 2 else before
-        for column in (reversed(columns) if sweep % 2 else columns):
-            def mean(item):
-                near = neighbours.get(item)
-                return sum(position[n] for n in near) / len(near) if near else position[item]
-            column.sort(key=mean)
-            position.update((item, i) for i, item in enumerate(column))
-    return columns, routes
-
-
-def _dependency_svg(graph: RepoGraph, grid: _Grid) -> str:
-    """Modules in columns, importers to the left of what they import."""
-    node_ids, edges, members = _imports(graph)
-    if not node_ids:
-        return _empty_svg(grid, "dependencies", _NO_MODULES)
-    columns, routes = _columns(node_ids, edges)
-    row_gap, column_gap = grid.up(16), grid.up(80)
-
-    def size(item) -> int:
-        return grid.node_height if isinstance(item, str) else grid.even(8)
-
-    heights = [sum(size(item) + row_gap for item in column) for column in columns]
-    place: dict = {}  # item -> left, center, width
-    x = 2 * grid.margin
-    for column, total in zip(columns, heights):
-        width = max((grid.box(i) for i in column if isinstance(i, str)),
-                    default=grid.up(24))
-        y = grid.margin + grid.down((max(heights) - total) // 2)
-        for item in column:
-            place[item] = x, y + size(item) // 2, width
-            y += size(item) + row_gap
-        x += width + column_gap
-
-    pairs = {(s, t) for s, t, _ in edges}
-    offset = grid.up(8)
-    parts: list[str] = []
-    for (source, target, cyclic), route in zip(edges, routes):
-        reverse = route[0] != source
-        if source == target:
-            left, y, width = place[source]
-            end, reach, rise = left + width, grid.up(36), grid.up(28)
-            path = (f"M{end} {y - offset}C{end + reach} {y - rise} "
-                    f"{end + reach} {y + rise} {end} {y + offset}")
-        else:
-            # Two modules importing each other get one line for each direction.
-            shift = (offset if reverse else -offset) if (target, source) in pairs else 0
-            left, y, width = place[route[0]]
-            points = [(left + width, y + shift)]
-            for item in route[1:-1]:
-                left, y, width = place[item]
-                points += [(left, y), (left + width, y)]
-            left, y, _ = place[route[-1]]
-            points.append((left, y + shift))
-            if reverse:
-                points.reverse()
-            path = "M{} {}".format(*points[0])
-            for index, ((x1, y1), (x2, y2)) in enumerate(zip(points, points[1:])):
-                middle = grid.down((x1 + x2) // 2)
-                path += (f"L{x2} {y2}" if index % 2 else
-                         f"C{middle} {y1} {middle} {y2} {x2} {y2}")
-        parts.append(_edge(node_ids[source], node_ids[target], path,
-                           "dependencies", cyclic))
-    for name, node in node_ids.items():
-        left, y, width = place[name]
-        parts.append(_node(grid, node, name, left, y, width,
-                           " cycle" if name in members else ""))
-    return _svg(grid, "dependencies", x - column_gap + 2 * grid.margin,
-                max(heights) + 2 * grid.margin, parts)
-
-
 def _diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
     return [
         ("architecture", "Architecture", render_architecture_mermaid(graph)),
@@ -488,64 +273,68 @@ def render_markdown(graph: RepoGraph) -> str:
 _CSS = """
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { max-width: 1280px; margin: 0 auto; padding: 32px 24px; background: var(--paper);
+body { max-width: 1280px; margin: 0 auto; padding: 16px 24px 32px; background: var(--paper);
   color: var(--ink); font: 16px/24px var(--font-body); }
-h1, h2 { font-family: var(--font-display); font-weight: 500; overflow-wrap: anywhere; }
-h1 { margin: 8px 0 0; font-size: 40px; line-height: 48px; }
-h2 { margin: 32px 0 12px; font-size: 24px; line-height: 32px; }
-button { background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
-button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent);
-  outline-offset: 2px; }
-.masthead { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;
-  justify-content: space-between; padding-bottom: 24px;
-  border-bottom: 1px solid var(--rule); }
-.badge { display: inline-block; margin: 0; padding: 0 8px; color: var(--muted);
-  border: 1px solid var(--rule); border-radius: var(--radius);
-  font: 12px/24px var(--font-mono); }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 500; overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: 24px; line-height: 32px; }
+h2 { margin: 24px 0 8px; font-size: 24px; line-height: 32px; }
+h3 { margin: 24px 0 8px; font-size: 18px; line-height: 24px; }
+button, select, input { color: var(--ink); background: var(--paper); font: inherit; }
+button, select, summary { cursor: pointer; }
+button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+.masthead { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.masthead h1 { flex: 1 1 240px; }
+.badge { margin: 0; padding: 0 8px; color: var(--muted); border: 1px solid var(--rule);
+  border-radius: var(--radius); font: 12px/24px var(--font-mono); }
 .badge strong { color: var(--accent); font-weight: 600; }
-.theme-toggle { padding: 4px 12px; border: 1px solid var(--rule);
+.theme-toggle, select, input[type=search] { padding: 4px 12px; border: 1px solid var(--rule);
   border-radius: var(--radius); font-size: 14px; }
 .theme-toggle:hover { border-color: var(--accent); }
-.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
-  gap: 12px; margin: 24px 0; padding: 0; list-style: none; }
-.metrics li { padding: 12px 16px; background: var(--paper-alt); color: var(--muted);
-  border: 1px solid var(--rule); border-radius: var(--radius); font-size: 14px; }
-.metrics strong { display: block; color: var(--ink); font: 500 32px/40px var(--font-display); }
+.facts { margin: 4px 0 8px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 [role=tablist] { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
 [role=tab] { padding: 8px 16px; border: 0; border-bottom: 2px solid var(--paper);
   color: var(--muted); }
 [role=tab][aria-selected=true] { border-bottom-color: var(--accent); color: var(--ink); }
 [role=tabpanel] { padding-top: 16px; }
-[role=tabpanel] > p { color: var(--muted); }
+.note { max-width: 800px; color: var(--muted); }
 /* The map is wider than the page, so it may use the margins of a wide window. */
 #panel-map .system-map { width: min(1440px, 100vw - 48px);
   margin: 0 calc((100% - min(1440px, 100vw - 48px)) / 2); }
-.diagram { overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); }
-.source { margin-top: 16px; }
-summary { color: var(--muted); cursor: pointer; }
-pre { padding: 16px; overflow: auto; background: var(--paper-alt);
-  border: 1px solid var(--rule); border-radius: var(--radius);
-  font: 13px/20px var(--font-mono); }
+.jump { padding: 0; border: 0; background: none; color: var(--accent); text-align: left;
+  text-decoration: underline; overflow-wrap: anywhere; }
+.route { max-width: 800px; padding-left: 32px; }
+.route li { padding: 8px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.route p { margin: 4px 0 0; }
+.route .stop { color: var(--danger); }
+.route .loop { color: var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center;
+  margin: 0 0 16px; }
+.controls input[type=search] { width: min(360px, 100%); }
+.region { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 24px; align-items: start; }
+.region > div { min-width: 0; padding: 0 16px 16px; border: 1px solid var(--rule);
+  border-radius: var(--radius); }
+.region .inside { background: var(--accent-tint); border-color: var(--accent); }
+.region ul { margin: 0; padding: 0; list-style: none; }
+.region li { padding: 4px 0; overflow-wrap: anywhere; }
+@media (max-width: 800px) { .region { grid-template-columns: 1fr; } }
+.path { font: 13px/20px var(--font-mono); }
+.doc { display: block; color: var(--muted); font-size: 14px; line-height: 20px; }
+.count { color: var(--muted); font-size: 14px; }
+.tangled { padding: 8px 16px; background: var(--danger-tint); border: 1px solid var(--danger);
+  border-radius: var(--radius); overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); text-align: left;
-  vertical-align: top; overflow-wrap: anywhere; }
-th { color: var(--muted); font-weight: 500; }
-td { font: 13px/20px var(--font-mono); }
+  vertical-align: top; font-size: 14px; line-height: 20px; }
+td { overflow-wrap: anywhere; min-width: 64px; }
+th { background: var(--paper-alt); color: var(--muted); font-weight: 500; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 12px; min-width: 240px; }
 footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--rule);
   color: var(--muted); font-size: 14px; }
-svg { display: block; font: 13px var(--font-mono); fill: var(--ink); }
-svg text { white-space: pre; dominant-baseline: central; }
-svg rect { stroke: var(--rule); stroke-width: var(--stroke-width); }
-.node:not(.focal) rect { rx: var(--radius); }
-.node rect { fill: var(--paper); stroke: var(--muted); }
-.node.focal rect { fill: var(--accent-tint); stroke: var(--accent); }
-.node.cycle rect { fill: var(--danger-tint); stroke: var(--danger); }
-.edge { fill: none; stroke: var(--muted); stroke-width: var(--stroke-width); }
-.edge.cycle { stroke: var(--danger); stroke-width: calc(2 * var(--stroke-width)); }
-marker.arrow path { fill: var(--muted); }
-marker.cycle path { fill: var(--danger); }
 """
 
+# Without script, everything is shown one below the other and the controls stay hidden.
 _SCRIPT = """
 (function () {
   var root = document.documentElement;
@@ -571,72 +360,298 @@ _SCRIPT = """
   label();
   toggle.hidden = false;
 
-  var tabs = document.querySelectorAll('[role=tab]');
+  var tablist = document.querySelector('[role=tablist]');
+  var tabs = Array.from(tablist.querySelectorAll('[role=tab]'));
   function select(chosen) {
     tabs.forEach(function (tab) {
       var active = tab === chosen;
       tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
       document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
     });
   }
-  tabs.forEach(function (tab) {
+  tabs.forEach(function (tab, index) {
     tab.addEventListener('click', function () { select(tab); });
+    tab.addEventListener('keydown', function (event) {
+      var step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) { return; }
+      var other = tabs[(index + step + tabs.length) % tabs.length];
+      select(other);
+      other.focus();
+    });
   });
-  document.querySelector('[role=tablist]').hidden = false;
-  select(tabs[0]);
+  tablist.hidden = false;
+  select(document.getElementById(tablist.getAttribute('data-start')));
+
+  var areaSelect = document.getElementById('area-select');
+  var regions = Array.from(document.querySelectorAll('[data-region]'));
+  function showArea(name) {
+    regions.forEach(function (region) {
+      region.hidden = region.getAttribute('data-region') !== name;
+    });
+  }
+  function openArea(name) {
+    var tab = document.getElementById('tab-areas');
+    areaSelect.value = name;
+    showArea(name);
+    select(tab);
+    tab.focus({ preventScroll: true });
+    tablist.scrollIntoView({ block: 'nearest' });
+  }
+  if (areaSelect) {
+    areaSelect.addEventListener('change', function () { showArea(areaSelect.value); });
+    document.getElementById('area-controls').hidden = false;
+    showArea(areaSelect.value);
+  }
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest('[data-area], [data-goto]');
+    if (link) { openArea(link.getAttribute('data-area') || link.getAttribute('data-goto')); }
+  });
+  document.addEventListener('keydown', function (event) {
+    var card = event.target.closest('[data-area]');
+    if (card && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      openArea(card.getAttribute('data-area'));
+    }
+  });
+
+  var search = document.getElementById('index-search');
+  if (search) {
+    var others = document.getElementById('index-tests');
+    var rows = Array.from(document.querySelectorAll('#index-table [data-search]'));
+    var update = function () {
+      var words = search.value.toLowerCase().split(/\\s+/);
+      var shown = 0;
+      rows.forEach(function (row) {
+        var text = row.getAttribute('data-search').toLowerCase();
+        row.hidden = (row.hasAttribute('data-test') && !others.checked)
+          || !words.every(function (word) { return text.includes(word); });
+        if (!row.hidden) { shown += 1; }
+      });
+      document.getElementById('index-count').textContent =
+        shown + ' of ' + rows.length + ' files shown';
+    };
+    search.addEventListener('input', update);
+    others.addEventListener('change', update);
+    document.getElementById('index-controls').hidden = false;
+    update();
+  }
 })();
 """
 
 
-def _table(headings: tuple[str, ...], rows: list[tuple[str, ...]], empty: str) -> str:
-    if not rows:
-        return f"<p>{html.escape(empty)}</p>"
-    head = "".join(f"<th>{html.escape(h)}</th>" for h in headings)
+def _esc(text: str) -> str:
+    return html.escape(_clean(text))
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number:,} {noun}" + ("" if number == 1 else "s")
+
+
+def _jump(area: str) -> str:
+    """A link to ``area`` in the Areas tab."""
+    return (f'<button type="button" class="jump" data-goto="{html.escape(area)}">'
+            f"{_esc(area)}</button>")
+
+
+def _path(path: str) -> str:
+    return f'<span class="path">{_esc(path)}</span>'
+
+
+def _table(headings: tuple[str, ...], rows: Iterable[tuple[str, ...]]) -> str:
+    """A table whose ``rows`` are HTML already."""
+    head = "".join(f'<th scope="col">{html.escape(heading)}</th>' for heading in headings)
     body = "\n".join(
-        "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>"
-        for row in rows)
-    return f"<table>\n<tr>{head}</tr>\n{body}\n</table>"
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
+    return f'<div class="scroll"><table>\n<tr>{head}</tr>\n{body}\n</table></div>'
 
 
-def _details(graph: RepoGraph) -> str:
+def _fact_line(facts: FactsSummary, left_out: int) -> str:
+    parts = [_count(facts.areas, "area"), _count(facts.files, "file"),
+             _count(facts.lines, "line"), _count(facts.tangles, "tangle"),
+             f"scope: {_esc(facts.scope)}"]
+    if facts.scope == "full-repo" and left_out:
+        parts.append(f"{_count(left_out, 'more file')} outside the map")
+    return f'<p class="facts" id="facts">{" · ".join(parts)}</p>'
+
+
+def _route_panel(route: MainRouteView, hints: Mapping[str, str], audience: str) -> str:
+    parts = ["<h2>What happens when it runs</h2>"]
+    if route.selected:
+        parts.append(f"<p>Starts at {_path(route.selected)}</p>")
+    items = []
+    for step in route.steps:
+        # Only automatic steps are areas; a story may call its steps anything.
+        automatic = route.source == "automatic"
+        lines = [_jump(step.label) if automatic else f"<strong>{_esc(step.label)}</strong>"]
+        detail = step.detail or (hints.get(step.label, "") if automatic else "")
+        if detail:
+            lines.append(f"<p>{_esc(detail)}</p>")
+        if step.stop_reason:
+            lines.append(f'<p class="stop">Can stop here: {_esc(step.stop_reason)}</p>')
+        if step.loop_to:
+            lines.append(f'<p class="loop">Can go back to: {_esc(step.loop_to)}</p>')
+        items.append(f"<li>{''.join(lines)}</li>")
+    if items:
+        parts.append('<ol class="route">\n' + "\n".join(items) + "\n</ol>")
+    parts.append(f'<p class="note">{_esc(route.note)}</p>')
+    if len(route.entrypoints) > 1 or (route.entrypoints and not route.selected):
+        opened = " open" if audience == "maintainer" else ""
+        listed = "".join(f"<li>{_path(name)}</li>" for name in route.entrypoints)
+        parts.append(f"<details{opened}><summary>All entrypoints "
+                     f"({len(route.entrypoints):,})</summary>\n<ul>{listed}</ul></details>")
+    return "\n".join(parts)
+
+
+def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
+    if not areas:
+        return f'<p class="note">{empty}</p>'
+    return "<ul>" + "".join(
+        f'<li>{_jump(name)} <span class="count">{_count(imports, "import")}</span></li>'
+        for name, imports in areas) + "</ul>"
+
+
+def _region(area: AreaDetailView, hint: str, audience: str) -> str:
+    files = []
+    for file in area.files:
+        lines = ("" if audience == "executive" else
+                 f' <span class="count">{_count(file["lines"], "line")}</span>')
+        doc = f'<span class="doc">{_esc(file["doc"])}</span>' if _clean(file["doc"]) else ""
+        files.append(f"<li>{_path(file['path'])}{lines}{doc}</li>")
+    about = _esc(area.role or hint)
     return "\n".join([
-        "<h2>Entrypoints</h2>",
-        _table(("Kind", "Label", "Handler", "Calls"),
-               [(f.kind, f.label, f.entrypoint, " → ".join(f.steps)) for f in graph.flows],
-               "No routes or CLI entrypoints detected."),
-        "<h2>Cycles</h2>",
-        _table(("Modules",), [(", ".join(c),) for c in graph.cycles], "No cycles detected."),
-        "<h2>Parse errors</h2>",
-        _table(("Path", "Error"), [(e.path, e.error) for e in graph.parse_errors],
-               "No parse errors."),
+        f'<article data-region="{html.escape(area.name)}">',
+        f"<h2>{_esc(area.name)}</h2>",
+        *([f"<p>{about}</p>"] if about else []),
+        f'<p class="count">{_count(area.file_count, "file")} · '
+        f'{_count(area.line_count, "line")}</p>',
+        '<div class="region">',
+        f"<div><h3>Who uses it</h3>{_neighbours(area.callers, 'No other area imports it.')}"
+        "</div>",
+        f'<div class="inside"><h3>Files</h3><ul>{"".join(files)}</ul></div>',
+        "<div><h3>What it needs</h3>"
+        f"{_neighbours(area.dependencies, 'It imports no other area.')}</div>",
+        "</div>", "</article>"])
+
+
+def _areas_panel(areas: tuple[AreaDetailView, ...], hints: Mapping[str, str], audience: str,
+                 chosen: str | None) -> str:
+    if not areas:
+        return '<p class="note">There are no areas to show.</p>'
+    options = "".join(
+        f'<option value="{html.escape(area.name)}"{" selected" if area.name == chosen else ""}>'
+        f"{_esc(area.name)}</option>" for area in areas)
+    return "\n".join([
+        '<p class="controls" id="area-controls" hidden><label for="area-select">Area</label>'
+        f'<select id="area-select" autocomplete="off">{options}</select></p>',
+        *(_region(area, hints.get(area.name, ""), audience) for area in areas)])
+
+
+def _health_panel(health: HealthView) -> str:
+    def section(title: str, count: int, about: str, content: str, empty: str) -> str:
+        shown = f'<p class="note">{about}</p>\n{content}' if count else (
+            f'<p class="note">{empty}</p>')
+        return f"<h2>{title} ({count:,})</h2>\n{shown}"
+
+    def files(entries: tuple[dict, ...]) -> str:
+        return _table(("File", "Area", "Lines"), (
+            (_path(entry["path"]), _jump(entry["area"]), f"{entry['lines']:,}")
+            for entry in entries))
+
+    tangles = []
+    if health.area_tangles:
+        tangles.append("<h3>Between areas</h3>")
+        tangles += [f'<p class="tangled">{", ".join(map(_jump, tangle))}</p>'
+                    for tangle in health.area_tangles]
+    if health.file_cycles:
+        tangles.append("<h3>Between files</h3>")
+        tangles += [f'<p class="tangled">{", ".join(map(_path, cycle))}</p>'
+                    for cycle in health.file_cycles]
+    return "\n".join([
+        section("Tangles", len(health.area_tangles) + len(health.file_cycles),
+                "Each box holds parts that depend on each other, so a change to one can "
+                "break the others.", "\n".join(tangles),
+                "No areas or files depend on each other in a circle."),
+        section("Unreadable files", len(health.unreadable),
+                "These could not be parsed, so what they import and call is missing here.",
+                _table(("File", "Error"), ((_path(entry["path"]), _esc(entry["error"]))
+                                           for entry in health.unreadable)),
+                "No unreadable files in this scope."),
+        section("Large files", len(health.large_files),
+                "Long files take more time to understand and to change safely.",
+                files(health.large_files), "No file is unusually long."),
+        section("Apparently unused", len(health.apparently_unused),
+                _esc(health.unused_note), files(health.apparently_unused),
+                "Every file is imported somewhere or starts something."),
     ])
 
 
+def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
+    full = audience == "maintainer"
+
+    def modules(names: tuple[str, ...]) -> str:
+        if not full or not names:
+            return f"{len(names):,}"
+        return f"{len(names):,}: {', '.join(map(_path, names))}"
+
+    rows = []
+    for row in index:
+        doc = f'<span class="doc">{_esc(row.doc)}</span>' if _clean(row.doc) else ""
+        name = f'<span class="doc">{_esc(row.name)}</span>' if full else ""
+        cells = (_path(row.path) + name + doc, _jump(row.area) if row.area else "–",
+                 f"{row.lines:,}", modules(row.imports), modules(row.imported_by))
+        words = _esc(f"{row.path} {row.name} {row.area} {row.doc}")
+        test = " data-test" if row.is_test_or_doc else ""
+        rows.append(f'<tr data-search="{words}"{test}>'
+                    + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
+    checked = " checked" if scope == "full-repo" else ""
+    head = "".join(f'<th scope="col">{heading}</th>'
+                   for heading in ("File", "Area", "Lines", "Imports", "Imported by"))
+    return "\n".join([
+        '<div class="controls" id="index-controls" hidden>',
+        '<input type="search" id="index-search" aria-label="Search files" autocomplete="off" '
+        'placeholder="Search path, area or description">',
+        '<label><input type="checkbox" id="index-tests" autocomplete="off"'
+        f"{checked}> Include tests &amp; docs</label>",
+        '<span class="count" id="index-count" role="status"></span>',
+        "</div>",
+        f'<div class="scroll"><table id="index-table">\n<thead><tr>{head}</tr></thead>\n<tbody>',
+        *rows, "</tbody>\n</table></div>"])
+
+
 def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
-                system_map: SystemMap | None = None) -> str:
-    """A single-file tabbed viewer for the system map, the diagrams and analysis details.
+                system_map: SystemMap | None = None, brief: AtlasBrief | None = None,
+                views: AtlasViews | None = None) -> str:
+    """A single-file viewer with a tab for each question of a reader.
 
     ``profile`` sets its design; the default is the default preset. ``system_map`` is
     the map of ``graph``; the default is the one without an areas or a story file.
+    ``brief`` says who it is for: an executive gets no index and no line counts of
+    files, and a maintainer gets every name. If its scope is an area, the viewer opens
+    there. ``views`` are what the tabs say; the default is worked out from the rest.
     """
     if profile is None:
         profile = load_profile()
-    grid = _Grid(profile.layout.grid_unit)
-    title = html.escape(_title(graph))
+    if brief is None:
+        brief = AtlasBrief()
     if system_map is None:
         system_map = build_map(graph)
-    panels = [("map", "System map", render_map(system_map))]
-    drawings = {"flow": _flow_svg, "dependencies": _dependency_svg}
-    for key, heading, source in _diagrams(graph):
-        if key not in drawings:  # the map takes the place of the architecture diagram
-            continue
-        note = f"<p>{html.escape(_DIAGRAM_NOTES[key])}</p>\n" if key in _DIAGRAM_NOTES else ""
-        panels.append((key, heading, (
-            f"{note}<div class=\"diagram\">\n{drawings[key](graph, grid)}\n</div>\n"
-            "<details class=\"source\"><summary>Mermaid source</summary>\n"
-            f"<pre>{html.escape(source)}</pre>\n</details>")))
-    panels.append(("details", "Details", _details(graph)))
+    if views is None:
+        views = build_atlas_views(graph, system_map, brief=brief)
+    hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
+    chosen = _scoped_area(brief)
+    if chosen not in {area.name for area in views.areas}:
+        chosen = None
 
+    panels = [
+        ("map", "Map", render_map(system_map, hints)),
+        ("route", "Main route", _route_panel(views.main_route, hints, brief.audience)),
+        ("areas", "Areas", _areas_panel(views.areas, hints, brief.audience, chosen)),
+        ("health", "Health", _health_panel(views.health)),
+    ]
+    if brief.audience != "executive":
+        panels.append(("index", "Index",
+                       _index_panel(views.index, brief.scope, brief.audience)))
     tabs = "\n".join(
         f'<button type="button" role="tab" id="tab-{key}" aria-controls="panel-{key}">'
         f"{heading}</button>"
@@ -645,12 +660,11 @@ def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
         f'<section role="tabpanel" id="panel-{key}" aria-labelledby="tab-{key}">\n'
         f"{content}\n</section>"
         for key, _, content in panels)
-    metrics = "\n".join(
-        f"<li><strong>{count}</strong>{name}</li>" for name, count in _metrics(graph))
-    badge = html.escape(_clean(profile.name))
+    title = html.escape(_title(graph))
+    badge = _esc(profile.name)
     if profile.brand.label.strip():
-        badge = f"<strong>{html.escape(_clean(profile.brand.label))}</strong> · {badge}"
-    footer = (f"<footer>{html.escape(_clean(profile.brand.footer))}</footer>\n"
+        badge = f"<strong>{_esc(profile.brand.label)}</strong> · {badge}"
+    footer = (f"<footer>{_esc(profile.brand.footer)}</footer>\n"
               if profile.brand.footer.strip() else "")
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -663,16 +677,12 @@ def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
 </head>
 <body>
 <header class="masthead">
-<div>
-<p class="badge">{badge}</p>
 <h1>{title}</h1>
-</div>
+<p class="badge">{badge}</p>
 <button type="button" class="theme-toggle" id="theme-toggle" hidden>Switch theme</button>
 </header>
-<ul class="metrics">
-{metrics}
-</ul>
-<div role="tablist" hidden>
+{_fact_line(views.facts, system_map.left_out_files)}
+<div role="tablist" aria-label="Views" data-start="tab-{"areas" if chosen else "map"}" hidden>
 {tabs}
 </div>
 {sections}
@@ -680,3 +690,207 @@ def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
 </body>
 </html>
 """
+
+
+# -- The whole atlas -------------------------------------------------------
+
+_AREA_PREFIX = "area:"
+
+
+def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
+                profile: DesignProfile | None = None, max_depth: int = 4,
+                detail: str = "overview", expand: Sequence[str] = (),
+                session: AtlasSession | None = None) -> dict[str, str]:
+    """Analyze a repository and return its ``graph.json``, ``report.md`` and ``report.html``.
+
+    Nothing is written. The brief is ``brief``, else that of ``session``, else the
+    repository's own. The design is ``profile``, else the one that the brief names, else
+    the repository's own. The overrides of ``session`` apply to all reports: excluded
+    paths are left out as if they did not exist. An area may be called by its own name or
+    by the one that the session gives it. Raises ``ValueError`` for invalid settings and
+    ``OSError`` if the repository cannot be read.
+    """
+    return render_atlas(repo_root, brief=brief, profile=profile, max_depth=max_depth,
+                        detail=detail, expand=expand, session=session)[1]
+
+
+def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
+                 profile: DesignProfile | None = None, max_depth: int = 4,
+                 detail: str = "overview", expand: Sequence[str] = (),
+                 session: AtlasSession | None = None) -> tuple[RepoGraph, dict[str, str]]:
+    """Like ``build_atlas``, but also returns the graph, for reports of other formats."""
+    repo = Path(repo_root)
+    if brief is None:
+        brief = load_brief(repo_root=repo) if session is None else session.brief
+    if profile is None:
+        profile = atlas_profile(repo, brief)
+    overrides = SessionOverrides() if session is None else session.overrides
+    areas, story = load_map_files(repo)
+    graph = analyze_repo(repo, max_depth=max_depth)
+
+    # The map does not know the main route, which only the views use.
+    story = _story(overrides, story or {})
+    steps = _main_route_steps(story)
+    story.pop("main_route", None)
+    if overrides.exclude_paths:
+        build_map(graph, areas=areas, story=story)  # check the files before changing them
+        graph = _without(graph, overrides.exclude_paths)
+        areas, story = _pruned(graph, areas, story)
+
+    renames = dict(overrides.rename_areas)
+    originals = {new: old for old, new in renames.items()}
+    system_map = build_map(
+        graph, areas=areas, story=story, detail=detail,
+        expand=[originals.get(name, name)
+                for name in ((expand,) if isinstance(expand, str) else expand)])
+    system_map = _renamed(system_map, renames)
+    names = [area.name for area in system_map.areas]
+
+    def known(name: str, what: str) -> str:
+        name = name if name in names else renames.get(name, name)
+        if name not in names:
+            raise ValueError(f"{what} is an unknown area: {name!r}; "
+                             f"valid: {', '.join(names) or 'none'}")
+        return name
+
+    if overrides.focus_area is not None:
+        system_map = replace(system_map, focus=known(overrides.focus_area, "focus"))
+    scoped = _scoped_area(brief)
+    if scoped is not None:
+        brief = replace(brief, scope=_AREA_PREFIX + known(scoped, "scope"))
+    views = build_atlas_views(graph, system_map, brief=brief, story={"main_route": steps})
+    return graph, {
+        "graph.json": json.dumps(graph.to_dict(), indent=2) + "\n",
+        "report.md": render_markdown(graph),
+        "report.html": render_html(graph, profile=profile, system_map=system_map,
+                                   brief=brief, views=views),
+    }
+
+
+def atlas_profile(repo: Path, brief: AtlasBrief) -> DesignProfile:
+    """The design of ``brief``, whose path is relative to ``repo``, else that of ``repo``."""
+    if brief.design in BUILTIN_PRESETS:
+        return load_profile(brief.design)
+    if brief.design is not None:
+        return load_profile(repo / brief.design)
+    # Only a repository with a profile needs the loader's stricter path checks,
+    # which reject network locations.
+    if os.path.lexists(repo / PROFILE_FILENAME):
+        return load_profile(repo_root=repo)
+    return load_profile()
+
+
+def _scoped_area(brief: AtlasBrief) -> str | None:
+    """The area that is the brief's scope, if one is."""
+    if brief.scope.startswith(_AREA_PREFIX):
+        return brief.scope.removeprefix(_AREA_PREFIX)
+    return None
+
+
+def _main_route_steps(story: dict) -> object:
+    """The steps of the main route, as ``build_atlas_views`` reads them.
+
+    They are the story's ``main_route``, else they come from its ``routes``: the one
+    with the title "Main route", which a session exports, else the first one.
+    """
+    if story.get("main_route"):
+        return story["main_route"]
+    where = f"routes in {STORY_FILENAME}"
+    routes = [_object(route, f"route of {where}")
+              for route in _list(story.get("routes", []), where)]
+    if not routes:
+        return None
+    route = next((r for r in routes if r.get("title") == _MAIN_ROUTE), routes[0])
+    back = {item.get("from"): item.get("to") for item in (
+        _object(item, f"goes_back of {where}")
+        for item in _list(route.get("goes_back", []), f"goes_back of {where}"))
+        if isinstance(item.get("from"), str)}
+    steps = []
+    for step in _list(route.get("steps", []), f"steps of {where}"):
+        step = _object(step, f"step of {where}")
+        label = step.get("label", step.get("name"))
+        steps.append({
+            "label": label,
+            "detail": step.get("detail", step.get("role", "")),
+            "stop": step.get("stop", step.get("can_end_as", "")),
+            "loop": step.get("loop", back.get(label, "") if isinstance(label, str) else ""),
+        })
+    return steps
+
+
+def _without(graph: RepoGraph, paths: Iterable[str]) -> RepoGraph:
+    """``graph`` as it would be without the files and folders at ``paths``."""
+    everything = {m.path for m in graph.modules} | {e.path for e in graph.parse_errors}
+    excluded: set[str] = set()
+    for path in paths:
+        wanted = PurePosixPath(path.replace("\\", "/")).as_posix()
+        found = {p for p in everything if p == wanted or p.startswith(f"{wanted}/")}
+        if not found:
+            raise ValueError(f"excluded path matches no Python file: {path!r}")
+        excluded |= found
+
+    modules = tuple(m for m in graph.modules if m.path not in excluded)
+    gone = {m.name for m in graph.modules if m.path in excluded}
+    dependencies = tuple(d for d in graph.dependencies if not gone & {d.source, d.target})
+    return replace(
+        graph, modules=modules, dependencies=dependencies,
+        cycles=_cycles({m.name: m for m in modules},
+                       {(d.source, d.target) for d in dependencies}),
+        flows=tuple(
+            replace(flow, steps=tuple(
+                step for step in flow.steps if step.rpartition(":")[0] not in gone))
+            for flow in graph.flows if flow.module not in gone),
+        parse_errors=tuple(e for e in graph.parse_errors if e.path not in excluded))
+
+
+def _pruned(graph: RepoGraph, areas: dict | None, story: dict) -> tuple[dict | None, dict]:
+    """``areas`` and ``story``, which are valid, without what ``graph`` lacks."""
+    if areas is None:
+        files = {file.path for file in _automatic_scope(graph)[1]}
+    else:
+        files = {file.path for file in _named_scope(graph, areas["scope"])[1]}
+        # A file belongs to the longest path that matches it.
+        listed = [path for area in areas["areas"] for path in area["paths"]]
+        used = {max((p for p in listed if _matches(p, file)), key=len, default="")
+                for file in files}
+        areas = {**areas, "areas": [
+            {**area, "paths": [p for p in area["paths"]
+                               if any(_matches(p, file) for file in files)]}
+            for area in areas["areas"] if used.intersection(area["paths"])]}
+    names = {area.name for area in build_map(graph, areas=areas).areas}
+    story = dict(story)
+    if "areas" in story:
+        story["areas"] = [area for area in story["areas"] if area["name"] in names]
+    if story.get("focus") not in names:
+        story.pop("focus", None)
+    if "show" in story:
+        story["show"] = [path for path in story["show"] if path in files]
+    return areas, story
+
+
+def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
+    """``system_map`` with other names for its areas."""
+    names = [area.name for area in system_map.areas]
+    for old in renames:
+        if old not in names:
+            raise ValueError(f"cannot rename unknown area {old!r}; "
+                             f"valid: {', '.join(names) or 'none'}")
+
+    def new(name: str) -> str:
+        return renames.get(name, name)
+
+    def each(group: Iterable[str]) -> tuple[str, ...]:
+        return tuple(map(new, group))
+
+    if len(set(each(names))) < len(names):
+        raise ValueError(f"renamed areas must have different names: {', '.join(each(names))}")
+    return replace(
+        system_map,
+        focus=None if system_map.focus is None else new(system_map.focus),
+        tangles=tuple(map(each, system_map.tangles)),
+        bands=tuple(Band(band.name, band.note, tuple(map(each, band.rows)))
+                    for band in system_map.bands),
+        foundations=each(system_map.foundations),
+        areas=tuple(replace(area, name=new(area.name)) for area in system_map.areas),
+        connections=tuple(replace(c, source=new(c.source), target=new(c.target))
+                          for c in system_map.connections))

@@ -15,8 +15,9 @@ the channel, or into the gap between two cards.
 from __future__ import annotations
 
 import html
+import re
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from repo_atlas.assets import icon_html
@@ -52,6 +53,7 @@ _HEADS = {1: (8, 4), 2: (12, 6), 3: (16, 8)}
 
 _ELLIPSIS = "…"
 _MONO_EM = 0.6
+_HINT_CHARS = 72  # about two lines of a card
 
 
 # -- Text ------------------------------------------------------------------
@@ -272,8 +274,9 @@ def _up(value: float) -> int:
     return -_snap(-value)
 
 
-def layout_map(system_map: SystemMap) -> MapLayout:
-    """Place the cards and lines of ``system_map``."""
+def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) -> MapLayout:
+    """Place the cards and lines of ``system_map``. For ``hints``, see ``render_map``."""
+    hints = hints or {}
     areas = {area.name: area for area in system_map.areas}
     connections = [c for c in system_map.connections if c.drawn]
     tangle_of = {name: tangle for tangle in system_map.tangles for name in tangle}
@@ -301,7 +304,7 @@ def layout_map(system_map: SystemMap) -> MapLayout:
                 framed = any(name in node.names and len(node.names) > 1 for node in nodes)
                 contents.append(_card_content(
                     areas[name], system_map, width, foundation,
-                    tangled=name in tangle_of and not framed))
+                    tangled=name in tangle_of and not framed, hint=hints.get(name, "")))
             height = max(_MIN_CARD_HEIGHT, *(needed for _, needed in contents))
             for name, (content, _) in zip(row, contents):
                 kind = " focus" if name == system_map.focus else ""
@@ -328,7 +331,7 @@ def layout_map(system_map: SystemMap) -> MapLayout:
 
     footer_y = bottom + (40 if bands else 72)  # an empty map has a line of text instead
     footer = sum(20 * _line_count(_clean(f"{heading} {text}"), _TEXT_WIDTH, 13)
-                 for heading, text in _footer(system_map))
+                 for heading, text in _footer(system_map, hints))
     return MapLayout(_WIDTH, _up(footer_y + footer + 48), tuple(cards), tuple(lines),
                      tuple(bands), tuple(frames), title, title_lines, sentence_y, footer_y)
 
@@ -536,7 +539,7 @@ def _titled(tag: str, kind: str, full: str, shown: str, before: str = "") -> str
 
 
 def _card_content(area: Area, system_map: SystemMap, width: int, foundation: bool,
-                  tangled: bool) -> tuple[str, int]:
+                  tangled: bool, hint: str = "") -> tuple[str, int]:
     """The HTML inside a card, and the height that the card needs for it."""
     inner = width - 2 * _CARD_PADDING - 2 * _CARD_BORDER
     reach_beside = foundation and width == _FOUNDATION_WIDTH
@@ -548,9 +551,10 @@ def _card_content(area: Area, system_map: SystemMap, width: int, foundation: boo
     room = inner - (21 if focus else 0)
     name = _shorten(_clean(area.name), lambda text: _text_width(text, 20) <= room)
     parts = [_titled("h4", "name", area.name, name, icon_html("focus", 16) if focus else "")]
-    if area.role:
-        role = _shorten(_clean(area.role), lambda text: _line_count(text, inner, 14) <= 2)
-        parts.append(_titled("p", "role", area.role, role))
+    if area.role or hint:
+        text, kind = (area.role, "role") if area.role else (hint, "role hint")
+        role = _shorten(_clean(text), lambda text: _line_count(text, inner, 14) <= 2)
+        parts.append(_titled("p", kind, text, role))
         height += 20 * _line_count(role, inner, 14)
 
     path = area.paths[0] if len(area.paths) == 1 else _number(len(area.paths), "path")
@@ -619,8 +623,13 @@ _CSS = """
   border: var(--stroke-width) solid var(--rule-solid); border-radius: var(--radius); }
 .system-map .card.foundation { background: var(--paper-alt); border-color: var(--structure); }
 .system-map .card.focus { background: var(--focus); border-color: var(--focus-edge); }
+.system-map .card[data-area] { cursor: pointer; }
+.system-map .card[data-area]:hover { border-color: var(--accent); }
+.system-map .card[data-area]:focus-visible { outline: 2px solid var(--accent);
+  outline-offset: 2px; }
 .system-map .card .name { font-size: 20px; line-height: 28px; font-weight: 600; }
 .system-map .role { max-height: 40px; overflow: hidden; }
+.system-map .hint { color: var(--muted); }
 .system-map .name, .system-map .evidence, .system-map .files .path { overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .system-map .evidence, .system-map .files { font: 12px/20px var(--font-mono);
@@ -634,7 +643,8 @@ _CSS = """
 .system-map .reach.beside { position: absolute; right: 20px; top: 16px; text-align: right; }
 .system-map .reach.beside span { display: block; }
 .system-map .card.wide { padding-right: 164px; }
-.system-map .focus .evidence, .system-map .focus .files { color: var(--on-focus-muted); }
+.system-map .focus .evidence, .system-map .focus .hint, .system-map .focus .files {
+  color: var(--on-focus-muted); }
 .system-map .focus .files { border-color: var(--focus-edge); }
 .system-map .focus .reach, .system-map .focus .tangle { color: var(--ink); }
 .system-map .icon { display: inline-block; vertical-align: -2px; margin-right: 5px; }
@@ -654,12 +664,48 @@ _CSS = """
 """
 
 
-def render_map(system_map: SystemMap) -> str:
+def docstring_hints(system_map: SystemMap,
+                    files: Mapping[str, Iterable[Mapping]]) -> dict[str, str]:
+    """A line for each area without a role, taken from the docstrings in its files.
+
+    ``files`` has the files of each area by its name, as in ``AreaDetailView``: each
+    with a ``path``, ``lines`` and a ``doc``. An area without docstrings has no hint.
+    """
+    hints = {}
+    for area in system_map.areas:
+        told = [file for file in files.get(area.name, ()) if _clean(file["doc"])]
+        if area.role or not told:
+            continue
+        folder = area.paths[0] if len(area.paths) == 1 and area.paths[0].endswith("/") else None
+        package = [file["doc"] for file in told if folder
+                   and f"/{file['path']}".endswith(f"/{folder}__init__.py")]
+        if package or area.file_count == 1:
+            hint = package[0] if package else told[0]["doc"]
+        else:
+            # The docstring of one file does not speak for the others, so it is named.
+            largest = min(told, key=lambda file: (-file["lines"], file["path"]))
+            hint = f"{largest['path'].rpartition('/')[2]}: {largest['doc']}"
+        # Markup such as :class:`Name` means nothing to a reader of the map.
+        hints[area.name] = _cut(re.sub(r"(?::[\w:]+:)?`+([^`]*)`+", r"\1", _clean(hint)))
+    return hints
+
+
+def _cut(text: str) -> str:
+    """``text``, ended at a word if it is too long for a hint."""
+    if len(text) <= _HINT_CHARS:
+        return text
+    return text[:_HINT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + _ELLIPSIS
+
+
+def render_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) -> str:
     """``system_map`` as an HTML fragment with its own style sheet.
 
-    It needs the CSS variables of a profile, see ``design.render_tokens_css``.
+    It needs the CSS variables of a profile, see ``design.render_tokens_css``. ``hints``
+    are shown for the areas without a role, see ``docstring_hints``. Each card has the
+    name of its area in ``data-area``, so that the page around the map can react to it.
     """
-    layout = layout_map(system_map)
+    hints = hints or {}
+    layout = layout_map(system_map, hints)
     files = sum(area.file_count for area in system_map.areas)
     lines = sum(area.line_count for area in system_map.areas)
     parts = [
@@ -690,10 +736,11 @@ def render_map(system_map: SystemMap) -> str:
         parts.append(f'<div class="at rule{kind}" style="top:{band.rule_y}px"></div>')
         parts.append(f'<div class="at band" style="top:{band.y}px">'
                      f"<h3>{_escape(band.name)}</h3>{note}</div>")
-        parts += [f'<div class="at card{card.kind}" style="{_box(card)}">{card.content}</div>'
+        parts += [f'<div class="at card{card.kind}" data-area="{html.escape(card.area)}" '
+                  f'tabindex="0" role="button" style="{_box(card)}">{card.content}</div>'
                   for card in map(cards.__getitem__, content.areas)]
     parts += [f'<p class="legend"><b>{heading}</b> {html.escape(text)}</p>'
-              for heading, text in _footer(system_map)]
+              for heading, text in _footer(system_map, hints)]
     return "\n".join([
         f"<style>{_CSS}</style>",
         '<div class="system-map" role="region" aria-label="System map" tabindex="0">',
@@ -727,7 +774,7 @@ def _line_svg(line: MapLine) -> str:
             f"{line.imports}</text></g>")
 
 
-def _footer(system_map: SystemMap) -> list[tuple[str, str]]:
+def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, str]]:
     """How to read the map, and what is not on it: a heading and a text for each."""
     connections = system_map.connections
     listed = any(area.files or area.more for area in system_map.areas)
@@ -737,6 +784,8 @@ def _footer(system_map: SystemMap) -> list[tuple[str, str]]:
          "An arrow points at what an area depends on. The number beside it counts the "
          "imports, and a thicker line means more of them."),
         (system_map.focus is not None, "The card with the flag is where to start."),
+        (any(not area.role and hints.get(area.name) for area in system_map.areas),
+         "An area that nobody has described shows the first line of a docstring in it."),
         (bool(system_map.tangles),
          "Tangled areas depend on each other, so a change to one can break the others. If "
          "they stand side by side, a dashed frame holds them, and its arrows count for all "

@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -10,12 +11,13 @@ import unittest
 from dataclasses import fields, replace
 from html.parser import HTMLParser
 from pathlib import Path
-from xml.etree import ElementTree
+from unittest import mock
 
 _SRC = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
+from repo_atlas.brief import AtlasBrief, load_brief  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.design import (  # noqa: E402
     BUILTIN_PRESETS,
@@ -26,12 +28,19 @@ from repo_atlas.design import (  # noqa: E402
 from repo_atlas.map_view import render_map  # noqa: E402
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
 from repo_atlas.render import (  # noqa: E402
+    build_atlas,
     render_architecture_mermaid,
     render_dependency_mermaid,
     render_flow_mermaid,
     render_html,
     render_markdown,
 )
+from repo_atlas.session import (  # noqa: E402
+    AtlasSession,
+    SessionOverrides,
+    load_session,
+)
+from repo_atlas.style_lint import lint_artifact  # noqa: E402
 from repo_atlas.system_map import build_map  # noqa: E402
 
 HOSTILE = '<script>alert("x")</script> `%%{init}%%`\n```'
@@ -79,6 +88,15 @@ class Tags(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.tags.append((tag, dict(attrs)))
+
+
+def tab_names(document):
+    return re.findall(r'role="tab" [^>]*>([^<]*)<', document)
+
+
+def panel(document, key):
+    return re.search(rf'<section role="tabpanel" id="panel-{key}".*?</section>',
+                     document, re.DOTALL)[0]
 
 
 class TestMermaid(unittest.TestCase):
@@ -148,36 +166,19 @@ class TestReports(unittest.TestCase):
         self.assertIn("&lt;script&gt;alert", document)
         parsed = Tags(document)
         self.assertEqual(sum(tag == "script" for tag, _ in parsed.tags), 1)
-        self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 4)
-        self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 4)
-        self.assertEqual(sum(tag == "pre" for tag, _ in parsed.tags), 2)
+        self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 5)
+        self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 5)
 
     def test_the_map_is_the_first_tab(self):
         document = render_html(sample_graph())
-        self.assertEqual(re.findall(r'role="tab" [^>]*>([^<]*)<', document),
-                         ["System map", "Request Flow", "Module Dependencies", "Details"])
+        self.assertEqual(tab_names(document), ["Map", "Main route", "Areas", "Health", "Index"])
         self.assertIn(render_map(build_map(sample_graph())), document)
         opened = build_map(sample_graph(), detail="standard")
         self.assertIn(render_map(opened), render_html(sample_graph(), system_map=opened))
         self.assertIn("## Architecture", render_markdown(sample_graph()))
 
 
-def drawings(document):
-    """The report's SVG diagrams, parsed: flow, dependencies."""
-    return [ElementTree.fromstring(svg)
-            for svg in re.findall(r'<div class="diagram">\s*(<svg.*?</svg>)', document, re.DOTALL)]
-
-
-def drawn_nodes(svg):
-    return {g.get("data-id"): g.find("text").text for g in svg.iter("g")}
-
-
-def drawn_edges(svg):
-    return {(p.get("data-from"), p.get("data-to")): p.get("class")
-            for p in svg.iter("path") if p.get("data-from")}
-
-
-class TestDiagramDrawings(unittest.TestCase):
+class TestStandalone(unittest.TestCase):
     def test_report_needs_no_external_resources(self):
         for graph in (sample_graph(), RepoGraph(repo_root="/tmp/empty")):
             document = render_html(graph)
@@ -185,53 +186,6 @@ class TestDiagramDrawings(unittest.TestCase):
                 self.assertNotIn(tag, ("link", "img", "iframe", "object"))
                 self.assertFalse({"src", "href"} & set(attrs), (tag, attrs))
             self.assertNotRegex(document, r"https?:|@import|url\((?!#)")
-
-    def test_diagrams_are_drawn_without_script(self):
-        flow, dependencies = drawings(render_html(sample_graph()))
-        self.assertEqual(list(drawn_nodes(flow).values()),
-                         ["GET /u/<id>", "app.api:get", "app.end:load"])
-        self.assertEqual(set(drawn_edges(flow)), {("f0", "f0_0"), ("f0_0", "f0_1")})
-        self.assertEqual(drawn_edges(dependencies), {
-            ("m_app_api", "m_app_end"): "edge cycle",
-            ("m_app_end", "m_app_api"): "edge cycle",
-            ("m_app_end_2", "m_app_api"): "edge"})
-        cyclic = {g.get("data-id") for g in dependencies.iter("g")
-                  if g.get("class") == "node cycle"}
-        self.assertEqual(cyclic, {"m_app_api", "m_app_end"})
-
-    def test_dependency_boxes_do_not_overlap_and_edges_avoid_them(self):
-        names = [f"m{i}" for i in range(8)]
-        pairs = list(zip(names, names[1:])) + [
-            ("m0", "m3"), ("m0", "m7"), ("m7", "m0"), ("m5", "m2"), ("m4", "m4")]
-        graph = RepoGraph(
-            repo_root="/tmp/x",
-            modules=tuple(Module(n, f"{n}.py", "", "other") for n in [*names, "alone"]),
-            dependencies=tuple(Dependency(s, t) for s, t in pairs))
-        svg = drawings(render_html(graph))[1]
-        self.assertEqual(len(drawn_edges(svg)), len(pairs))
-        boxes = [[float(r.get(k)) for k in ("x", "y", "width", "height")]
-                 for r in svg.iter("rect")]
-        for i, (x, y, w, h) in enumerate(boxes):
-            for x2, y2, w2, h2 in boxes[i + 1:]:
-                self.assertFalse(x < x2 + w2 and x2 < x + w and y < y2 + h2 and y2 < y + h)
-        # The straight runs of long edges cross columns without entering a box.
-        for path in svg.iter("path"):
-            for x, y in re.findall(r"L([\d.]+) ([\d.]+)", path.get("d") or ""):
-                if path.get("data-from"):
-                    self.assertFalse(any(top <= float(y) <= top + h
-                                         and left < float(x) < left + w
-                                         for left, top, w, h in boxes))
-
-    def test_long_import_chain(self):
-        names = [f"m{i:04}" for i in range(1500)]
-        graph = RepoGraph(
-            repo_root="/tmp/x",
-            dependencies=tuple(map(Dependency, names, names[1:] + names[:1])))
-        self.assertEqual(len(drawn_edges(drawings(render_html(graph))[1])), 1500)
-
-    def test_hostile_and_empty_drawings_are_well_formed(self):
-        for graph in (hostile_graph(), RepoGraph(repo_root="/tmp/empty")):
-            self.assertEqual(len(drawings(render_html(graph))), 2)
 
 
 def dense_graph():
@@ -246,6 +200,237 @@ def dense_graph():
         cycles=(tuple(names[:4]),),
         flows=tuple(Flow("http_route", "GET /" + "x" * i, n, n, (n, n))
                     for i, n in enumerate(names)))
+
+
+DEMO = {
+    "pkg/__init__.py": "",
+    "pkg/cli.py": (
+        '"""Command line."""\nfrom pkg.core import run\n'
+        "def main():\n    run.go()\nif __name__ == '__main__':\n    main()\n"),
+    "pkg/core/__init__.py": '"""Does the <b>work</b>."""\n',
+    "pkg/core/run.py": "from pkg.store import disk\ndef go():\n    disk.save()\n",
+    "pkg/core/extra.py": "VALUE = 1\n",
+    "pkg/store/disk.py": '"""Writes files."""\ndef save():\n    pass\n' + "\n" * 400,
+    "pkg/store/broken.py": "def oops(:\n",
+    "tests/test_run.py": "from pkg.core import run\n",
+}
+
+
+class DemoCase(unittest.TestCase):
+    """A small repository in ``self.repo``."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = self.root / "repo"
+        for name, text in DEMO.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def write(self, name, data):
+        (self.repo / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def html(self, **options):
+        return build_atlas(self.repo, **options)["report.html"]
+
+    def session(self, brief=None, **overrides):
+        return AtlasSession("s", str(self.repo), brief or AtlasBrief(),
+                            SessionOverrides(**overrides))
+
+
+class TestViewer(DemoCase):
+    def test_one_fact_line_above_the_tabs(self):
+        document = self.html()
+        self.assertEqual(re.findall(r'<p class="facts"[^>]*>(.*?)</p>', document), [
+            "3 areas · 6 files · 415 lines · 0 tangles · scope: package"])
+        self.assertLess(document.index('id="facts"'), document.index('role="tablist"'))
+        self.assertNotIn("metrics", document)
+        self.assertIn("scope: full-repo · 2 more files outside the map",
+                      self.html(brief=AtlasBrief(scope="full-repo")))
+
+    def test_every_card_opens_an_area(self):
+        tags = Tags(self.html()).tags
+        cards = [a for _, a in tags if "data-area" in a]
+        names = {"Entry points", "core", "store"}
+        self.assertEqual({a["data-area"] for a in cards}, names)
+        self.assertEqual({(a["tabindex"], a["role"]) for a in cards}, {("0", "button")})
+        self.assertEqual({a["data-region"] for _, a in tags if "data-region" in a}, names)
+        self.assertEqual({a["value"] for tag, a in tags if tag == "option"}, names)
+        self.assertLessEqual({a["data-goto"] for _, a in tags if "data-goto" in a}, names)
+
+    def test_hints_only_for_areas_without_a_role(self):
+        cards = panel(self.html(), "map")
+        self.assertEqual(re.findall(r'<p class="role hint" title="([^"]*)"', cards), [
+            "Command line.", "Does the &lt;b&gt;work&lt;/b&gt;.", "disk.py: Writes files."])
+        self.write(".atlas-story.json", {"areas": [{"name": "core", "role": "Thinks"}]})
+        cards = panel(self.html(), "map")
+        self.assertIn('<p class="role" title="Thinks">', cards)
+        self.assertNotIn("Does the", cards)
+
+    def test_hints_are_short_and_plain(self):
+        for doc, hint in (("Draws a :class:`Map` with ``ast``.", "Draws a Map with ast."),
+                          ("word " * 20, "word " * 13 + "word…")):
+            graph = RepoGraph("/tmp/x", modules=(Module("a", "a.py", "", "other", doc=doc),))
+            self.assertIn(f'<p class="role hint" title="{hint}">{hint}</p>', render_html(graph))
+
+    def test_main_route(self):
+        route = panel(self.html(), "route")
+        self.assertEqual(re.findall(r'data-goto="([^"]*)"', route),
+                         ["Entry points", "core", "store"])
+        self.write(".atlas-story.json", {"main_route": [
+            {"label": "Check <it>", "detail": "Valid?", "stop": "Refused"},
+            {"label": "Build", "loop": "Check"}]})
+        route = panel(self.html(), "route")
+        for text in ("Check &lt;it&gt;", "Valid?", "Can stop here: Refused",
+                     "Can go back to: Check"):
+            self.assertIn(text, route)
+        self.assertNotIn("data-goto", route)
+
+    def test_a_story_route_is_the_main_route(self):
+        self.write(".atlas-story.json", {"routes": [{"title": "A run", "steps": [
+            {"name": "Check", "role": "Valid?", "evidence": ["x"], "can_end_as": "Refused"},
+            {"name": "Build"}], "goes_back": [{"from": "Build", "to": "Check"}]}]})
+        route = panel(self.html(), "route")
+        for text in ("Valid?", "Can stop here: Refused", "Can go back to: Check"):
+            self.assertIn(text, route)
+
+    def test_region(self):
+        region = re.search(r'<article data-region="core">.*?</article>', self.html(), re.DOTALL)[0]
+        uses, files, needs = (region.partition(f"<h3>{name}</h3>")[2].partition("</div>")[0]
+                              for name in ("Who uses it", "Files", "What it needs"))
+        self.assertIn('data-goto="Entry points"', uses)
+        self.assertIn("pkg/core/run.py", files)
+        self.assertIn("3 lines", files)
+        self.assertIn('data-goto="store"', needs)
+
+    def test_health(self):
+        health = panel(self.html(), "health")
+        self.assertEqual(re.findall(r"<h2>([^<]*)</h2>", health), [
+            "Tangles (0)", "Unreadable files (1)", "Large files (1)", "Apparently unused (3)"])
+        for path in ("pkg/store/broken.py", "pkg/store/disk.py", "pkg/core/extra.py"):
+            self.assertIn(path, health)
+        health = panel(render_html(sample_graph()), "health")
+        self.assertIn("Tangles (2)", health)  # of areas and of files
+
+    def test_index(self):
+        for scope, checked in (("package", False), ("area:core", False), ("full-repo", True)):
+            document = self.html(brief=AtlasBrief(scope=scope))
+            tags = Tags(panel(document, "index")).tags
+            box, = (a for _, a in tags if a.get("type") == "checkbox")
+            self.assertEqual("checked" in box, checked)
+            self.assertEqual(sum(a.get("type") == "search" for _, a in tags), 1)
+            rows = {a["data-search"].split()[0]: "data-test" in a
+                    for _, a in tags if "data-search" in a}
+            self.assertEqual(rows, {path: path.startswith("tests/") for path in DEMO})
+
+    def test_audiences(self):
+        pages = {name: self.html(brief=AtlasBrief(audience=name))
+                 for name in ("executive", "architect", "maintainer")}
+        self.assertEqual(pages["architect"], self.html())
+        self.assertEqual(tab_names(pages["executive"]), ["Map", "Main route", "Areas", "Health"])
+        self.assertNotIn('id="panel-index"', pages["executive"])
+        self.assertNotIn('id="index-search"', pages["executive"])
+        for name in ("architect", "maintainer"):
+            self.assertEqual(len(tab_names(pages[name])), 5)
+        listed = '<span class="path">pkg/core/run.py</span> <span class="count">3 lines</span>'
+        self.assertNotIn(listed, panel(pages["executive"], "areas"))
+        self.assertIn(listed, panel(pages["architect"], "areas"))
+        importer = '1: <span class="path">pkg.core.run</span>'
+        self.assertNotIn(importer, panel(pages["architect"], "index"))
+        self.assertIn(importer, panel(pages["maintainer"], "index"))
+
+    def test_the_scope_can_be_an_area(self):
+        self.assertIn('data-start="tab-map"', self.html())
+        document = self.html(brief=AtlasBrief(scope="area:store"))
+        self.assertIn('data-start="tab-areas"', document)
+        self.assertIn('<option value="store" selected>', document)
+        with self.assertRaisesRegex(ValueError, "'nope'.*core, store"):
+            self.html(brief=AtlasBrief(scope="area:nope"))
+
+    def test_no_style_violations(self):
+        base = load_profile()
+        custom = replace(base, name="custom", light=replace(base.light, accent="#123456"))
+        for profile in (*BUILTIN_PRESETS.values(), custom):
+            for audience in ("executive", "architect", "maintainer"):
+                document = self.html(profile=profile, brief=AtlasBrief(audience=audience))
+                self.assertEqual(lint_artifact(document, profile), [])
+                hostile = render_html(hostile_graph(), profile=profile,
+                                      brief=AtlasBrief(audience=audience))
+                self.assertEqual(lint_artifact(hostile, profile), [])
+
+
+class TestBuildAtlas(DemoCase):
+    def test_returns_the_files_and_touches_nothing(self):
+        before = {p: p.stat().st_mtime_ns for p in self.root.rglob("*")}
+        with mock.patch("builtins.print") as printed, mock.patch("builtins.input") as asked, \
+                mock.patch("sys.exit") as left:
+            files = build_atlas(self.repo)
+        self.assertFalse(printed.called or asked.called or left.called)
+        self.assertEqual({p: p.stat().st_mtime_ns for p in self.root.rglob("*")}, before)
+        self.assertEqual(list(files), ["graph.json", "report.md", "report.html"])
+        self.assertEqual(len(json.loads(files["graph.json"])["modules"]), len(DEMO))
+        self.assertNotIn("%%", files["report.md"])
+        self.assertEqual(files["report.md"].count("```mermaid"), 3)
+        self.assertEqual(build_atlas(self.repo), files)
+
+    def test_same_as_the_cli(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main([str(self.repo), "--out", str(self.root / "out")]), 0)
+        for name, content in build_atlas(self.repo).items():
+            self.assertEqual((self.root / "out" / name).read_bytes(), content.encode())
+
+    def test_brief_and_design_come_from_the_repository(self):
+        self.write(".atlas-brief.json", {"audience": "executive", "design": "looks/brand.json"})
+        (self.repo / "looks").mkdir()
+        self.write("looks/brand.json", {"light": {"accent": "#123456"}})
+        document = self.html()
+        self.assertEqual(len(tab_names(document)), 4)
+        self.assertIn("--accent: #123456;", document)
+        document = self.html(brief=AtlasBrief(design="cool-editorial"))
+        self.assertEqual(len(tab_names(document)), 5)
+        self.assertIn("--accent: #bf4520;", document)
+        self.assertIn("--accent: #123456;", self.html(profile=load_profile(
+            self.repo / "looks/brand.json"), brief=AtlasBrief(design="cool-editorial")))
+
+    def test_invalid_input(self):
+        with self.assertRaises(OSError):
+            build_atlas(self.root / "missing")
+        for options in ({"detail": "x"}, {"expand": ["x"]}, {"max_depth": -1},
+                        {"session": self.session(focus_area="x")},
+                        {"session": self.session(rename_areas={"x": "y"})},
+                        {"session": self.session(rename_areas={"core": "store"})},
+                        {"session": self.session(exclude_paths=("x",))}):
+            with self.subTest(options), self.assertRaises(ValueError):
+                build_atlas(self.repo, **options)
+
+    def test_session_overrides(self):
+        document = self.html(expand=["Brain"], session=self.session(
+            AtlasBrief(audience="executive", scope="area:Brain"),
+            rename_areas={"core": "Brain"}, focus_area="core", title="My title",
+            sentence="It works.", main_route_steps=({"name": "Go", "can_end_as": "Done"},)))
+        self.assertEqual(len(tab_names(document)), 4)
+        self.assertRegex(document, 'class="at card focus" data-area="Brain"')
+        self.assertNotIn('data-area="core"', document)
+        self.assertIn('<option value="Brain" selected>', document)
+        for text in ("My title", "It works.", "Can stop here: Done"):
+            self.assertIn(text, document)
+
+    def test_excluded_paths_leave_no_trace(self):
+        self.write(".atlas-areas.json", {"scope": "pkg", "areas": [
+            {"name": "Start", "paths": ["cli.py"]}, {"name": "Work", "paths": ["core/"]},
+            {"name": "Keep", "paths": ["store/"]}]})
+        self.write(".atlas-story.json", {"focus": "Keep", "show": ["store/disk.py"],
+                                         "areas": [{"name": "Keep", "role": "Stores"}]})
+        self.assertIn("store/", self.html())
+        files = build_atlas(self.repo, session=self.session(
+            exclude_paths=("pkg/store/", "tests")))
+        for name, content in files.items():
+            self.assertNotIn("pkg.store", content, name)
+            self.assertNotIn("test_run", content, name)
+        self.assertEqual(json.loads(files["graph.json"])["parse_errors"], [])
+        self.assertIn("2 areas", files["report.html"])
 
 
 class TestDesign(unittest.TestCase):
@@ -274,31 +459,6 @@ class TestDesign(unittest.TestCase):
         toggles = [a for t, a in Tags(document).tags if a.get("id") == "theme-toggle"]
         self.assertEqual(len(toggles), 1)
         self.assertIn("setAttribute('data-theme'", document)
-
-    def test_geometry_is_on_the_grid(self):
-        base = load_profile()
-        for unit in (1, 4, 5, 8, 24, 40):
-            profile = replace(base, layout=replace(base.layout, grid_unit=unit))
-            for graph in (sample_graph(), dense_graph(), RepoGraph(repo_root="/tmp/x")):
-                for svg in drawings(render_html(graph, profile=profile)):
-                    for element in svg.iter():
-                        for key in ("x", "y", "width", "height", "rx", "d", "viewBox",
-                                    "refX", "refY", "markerWidth", "markerHeight"):
-                            for number in re.findall(r"[-\d.e+]+", element.get(key, "")):
-                                self.assertEqual(int(number) % unit, 0, (key, number))
-                                self.assertGreaterEqual(int(number), 0)
-
-    def test_focal_and_cycle_nodes(self):
-        flow, dependencies = drawings(render_html(dense_graph()))
-
-        def classes(svg):
-            return [g.get("class") for g in svg.iter("g")]
-
-        self.assertEqual(classes(flow).count("node focal"), 12)
-        self.assertEqual(classes(flow).count("node"), 24)
-        self.assertEqual(classes(dependencies).count("node cycle"), 4)
-        empty = render_html(RepoGraph(repo_root="/tmp/empty"))
-        self.assertNotIn('class="node focal"', empty)
 
     def test_brand_text_is_escaped(self):
         base = load_profile()
@@ -551,6 +711,120 @@ class TestCli(unittest.TestCase):
         self.assertEqual(run(self.repo).returncode, 0)
         for name in ("graph.json", "report.md", "report.html"):
             self.assertTrue((self.out / name).is_file(), name)
+
+
+class TestSessionCli(DemoCase):
+    def setUp(self):
+        super().setUp()
+        self.out = self.root / "out"
+        self.file = self.root / "my.json"
+
+    def run_main(self, *argv, status=0):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            self.assertEqual(main(list(map(str, argv))), status, stderr.getvalue())
+        return stderr.getvalue() if status else stdout.getvalue()
+
+    def report(self):
+        return (self.out / "report.html").read_text(encoding="utf-8")
+
+    def start(self, *options):
+        return self.run_main("session", "start", self.repo, "--out", self.out,
+                             "--session-file", self.file, *options)
+
+    def refine(self, *options, **expected):
+        return self.run_main("session", "refine", self.file, "--feedback", "Better",
+                             "--out", self.out, *options, **expected)
+
+    def test_brief_options_of_the_main_command(self):
+        base = [self.repo, "--out", self.out]
+        self.run_main(*base, "--audience", "executive", "--target", "slides",
+                      "--scope", "area:core")
+        self.assertEqual(len(tab_names(self.report())), 4)
+        self.assertIn("scope: area:core", self.report())
+        brief = self.root / "brief.json"
+        brief.write_text('{"audience": "maintainer", "scope": "full-repo"}', encoding="utf-8")
+        self.run_main(*base, "--brief", brief, "--scope", "package")
+        self.assertIn("scope: package", self.report())
+        self.assertIn("1: <span", panel(self.report(), "index"))
+        before = self.report()
+        for options in (["--audience", "x"], ["--target", "x"], ["--scope", "x"],
+                        ["--scope", "area:x"], ["--brief", self.root / "none.json"]):
+            self.assertIn("error", self.run_main(*base, *options, status=1))
+        self.assertEqual(self.report(), before)
+
+    def test_start(self):
+        self.write(".atlas-brief.json", {"audience": "maintainer", "target": "slides"})
+        self.start("--audience", "executive", "--design", "parchment")
+        session = load_session(self.file)
+        self.assertEqual(session.brief, AtlasBrief("executive", "slides", design="parchment"))
+        self.assertEqual((Path(session.repo_root), session.revisions), (self.repo, ()))
+        self.assertEqual(self.report(), build_atlas(self.repo, session=session)["report.html"])
+        self.run_main("session", "start", self.repo, "--out", self.out)
+        self.assertTrue((self.out / "atlas-session.json").is_file())
+
+    def test_start_keeps_an_existing_session(self):
+        self.start()
+        before = self.file.read_bytes()
+        self.assertIn("already exists", self.run_main(
+            "session", "start", self.repo, "--out", self.out, "--session-file", self.file,
+            status=1))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_refine(self):
+        self.start()
+        self.refine("--rename", "core=Brain", "--focus", "Brain", "--exclude", "tests")
+        self.assertIn('class="at card focus" data-area="Brain"', self.report())
+        self.refine("--rename", "Brain=Mind", "--exclude", "pkg/core/extra.py",
+                    "--audience", "executive", "--focus", "store")
+        session = load_session(self.file)
+        self.assertEqual(session.overrides, SessionOverrides(
+            exclude_paths=("tests", "pkg/core/extra.py"), rename_areas={"core": "Mind"},
+            focus_area="store"))
+        self.assertEqual(session.brief.audience, "executive")
+        self.assertEqual([r.feedback for r in session.revisions], ["Better", "Better"])
+        self.assertEqual(session.revisions[-1].artifact_hashes, {
+            name: hashlib.sha256((self.out / name).read_bytes()).hexdigest()
+            for name in ("graph.json", "report.md", "report.html")})
+
+    def test_a_failed_refinement_changes_nothing(self):
+        self.start()
+        before = self.file.read_bytes(), self.report()
+        for options in (["--focus", "x"], ["--rename", "x=y"], ["--exclude", "x"],
+                        ["--audience", "x"], ["--design", "x"], ["--design", ""]):
+            with self.subTest(options):
+                self.assertIn("error", self.refine(*options, status=1))
+        self.assertIn("OLD=NEW", self.refine("--rename", "x", status=2))
+        self.assertEqual((self.file.read_bytes(), self.report()), before)
+
+    def test_a_design_file_is_found_from_the_repository(self):
+        design = self.root / "brand.json"
+        design.write_text('{"light": {"accent": "#123456"}}', encoding="utf-8")
+        self.write("inside.json", {"light": {"accent": "#654321"}})
+        self.start("--design", design)
+        self.assertIn("--accent: #123456;", self.report())
+        self.refine("--design", self.repo / "inside.json")
+        self.assertIn("--accent: #654321;", self.report())
+        self.assertEqual(load_session(self.file).brief.design, "inside.json")
+
+    def test_export(self):
+        self.start()
+        self.refine("--rename", "core=Brain", "--scope", "area:Brain")
+        output = self.run_main("session", "export", self.file, "--repo", self.repo)
+        self.assertIn("renamed areas", output)
+        self.assertEqual(load_brief(repo_root=self.repo).scope, "area:core")
+        self.run_main(self.repo, "--out", self.out)
+        self.assertIn('<option value="core" selected>', self.report())
+
+    def test_usage_errors(self):
+        for argv in ([], ["start"], ["refine", self.file], ["export", self.file], ["stop"]):
+            self.assertIn("usage", self.run_main("session", *argv, status=2))
+        for argv in (["start", self.root / "none", "--out", self.out],
+                     ["refine", self.file, "--feedback", "x", "--out", self.out],
+                     ["export", self.file, "--repo", self.repo],
+                     ["export", self.file, "--repo", self.root / "none"]):
+            self.assertIn("error", self.run_main("session", *argv, status=1))
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":
