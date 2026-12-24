@@ -34,8 +34,8 @@ If the user has not already chosen these, ask them concisely with defaults pre-s
    - `full-repo` — Includes `tests/` and `docs/` in Health, entrypoints, and Index
    - `area:<name>` — Focus on one specific area
 4. **Design Profile (`--design`):**
-   - Auto *(default: repo's `.atlas-design.json`, else built-in default preset)*
-   - Or a named preset (`claude-editorial`, `cool-editorial`, `yggdrasil`) or path to a company profile JSON.
+   - Auto *(default: repo's `.atlas-design.json`, else `yggdrasil`)*
+   - Or a named preset (`yggdrasil`, `parchment`, `claude-editorial`, `cool-editorial`) or path to a company profile JSON.
 
 ---
 
