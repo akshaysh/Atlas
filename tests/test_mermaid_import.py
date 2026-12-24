@@ -1,27 +1,18 @@
-import contextlib
-import io
 import json
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import calypso  # noqa: E402
-from repo_atlas.arch_view import (  # noqa: E402
+from repo_atlas import calypso
+from repo_atlas.arch_view import (
     ARCH_FILENAME,
     build_architecture_diagram,
     load_arch_spec,
     render_architecture_panel,
 )
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel  # noqa: E402
-from repo_atlas.mermaid_import import import_mermaid  # noqa: E402
-from repo_atlas.models import Dependency, Flow, RepoGraph  # noqa: E402
-from repo_atlas.render import render_dependency_mermaid, render_flow_mermaid  # noqa: E402
+from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.mermaid_import import import_mermaid
+from repo_atlas.models import Dependency, Flow, RepoGraph
+from repo_atlas.render import render_dependency_mermaid, render_flow_mermaid
+from tests.helpers import TempDirCase, run_cli
 
 ARCH = """\
 ---
@@ -333,23 +324,20 @@ class TestSyntax(unittest.TestCase):
         self.assertIs(calypso.import_mermaid, import_mermaid)
 
 
-class TestCli(unittest.TestCase):
+class TestCli(TempDirCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = Path(folder.name).resolve()
-        self.source = self.folder / "chart.mmd"
+        super().setUp()
+        self.source = self.root / "chart.mmd"
 
     def run_main(self, *argv, status=0):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(main(["import-mermaid", *map(str, argv)]), status, err.getvalue())
-        return out.getvalue(), err.getvalue()
+        found, out, err = run_cli("import-mermaid", *argv)
+        self.assertEqual(found, status, err)
+        return out, err
 
     def test_out(self):
         for text in (ARCH, FLOW):
             self.source.write_text("\ufeff" + text, encoding="utf-8")
-            path = self.folder / "new" / ARCH_FILENAME
+            path = self.root / "new" / ARCH_FILENAME
             out, err = self.run_main(self.source, "--out", path)
             self.assertIn("Wrote blueprint", out)
             self.assertEqual(err, "")
@@ -363,7 +351,7 @@ class TestCli(unittest.TestCase):
         self.run_main(self.source, "--mode", "other", status=2)
 
     def test_errors(self):
-        path = self.folder / "out.json"
+        path = self.root / "out.json"
 
         def fails(message, *argv):
             out, err = self.run_main(*argv, status=1)
@@ -373,7 +361,7 @@ class TestCli(unittest.TestCase):
             self.assertFalse(path.exists())
 
         fails("not a file", self.source, "--out", path)
-        fails("not a file", self.folder, "--out", path)
+        fails("not a file", self.root, "--out", path)
         self.source.write_text("pie\n", encoding="utf-8")
         fails("line 1: expected 'flowchart'", self.source, "--out", path)
         self.source.write_bytes(b"graph LR\na[\xff]")

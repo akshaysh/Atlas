@@ -4,20 +4,14 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-_ROOT = Path(__file__).resolve().parents[1]
-_SRC = str(_ROOT / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import hesperia  # noqa: E402
-from repo_atlas.arch_view import ARCH_FILENAME  # noqa: E402
-from repo_atlas.hesperia import (  # noqa: E402
+from repo_atlas import hesperia
+from repo_atlas.arch_view import ARCH_FILENAME
+from repo_atlas.hesperia import (
     BACKENDS,
     CONFIG_FILENAME,
     AgentConfig,
@@ -26,8 +20,9 @@ from repo_atlas.hesperia import (  # noqa: E402
     read_repo_file,
     redact_secrets,
 )
-from repo_atlas.models import RepoGraph  # noqa: E402
-from repo_atlas.session import create_session, refine_session  # noqa: E402
+from repo_atlas.models import RepoGraph
+from repo_atlas.session import create_session, refine_session
+from tests.helpers import TempDirCase, make_reparse_point
 
 # Put together here, so that no scanner takes them for real ones.
 AWS_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
@@ -53,11 +48,10 @@ def link(path, target):
         _winapi.CreateJunction(str(target if target.is_dir() else target.parent), str(path))
 
 
-class RepoTestCase(unittest.TestCase):
+class RepoTestCase(TempDirCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name)
+        super().setUp()
+        self.base = self.root
         self.root = self.base / "repo"
         self.root.mkdir()
 
@@ -380,7 +374,6 @@ class ReadTests(RepoTestCase):
 
     @unittest.skipUnless(os.name == "nt", "only Windows has reparse points")
     def test_refuses_reparse_points_that_are_no_links(self):
-        from tests.test_arch_flow_views import make_reparse_point
 
         make_reparse_point(self.write("cloud.txt", "a"), 0x9000001A)
         self.assert_refused("cloud.txt", "reparse point")

@@ -1,17 +1,11 @@
 import json
-import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-# `unittest discover -s tests` does not import tests/__init__.py, so the src
-# layout has to be put on the path here too.
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.analyzer import analyze_repo  # noqa: E402
+from repo_atlas.analyzer import analyze_repo
+from tests.helpers import write_files
 
 
 class AnalyzerTestCase(unittest.TestCase):
@@ -19,10 +13,7 @@ class AnalyzerTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        for relative, text in files.items():
-            path = root / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(textwrap.dedent(text), encoding="utf-8")
+        write_files(root, {name: textwrap.dedent(text) for name, text in files.items()})
         self.root = root
         return analyze_repo(root, **kwargs).to_dict()
 

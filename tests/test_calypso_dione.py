@@ -2,23 +2,15 @@ import contextlib
 import copy
 import io
 import json
-import sys
-import tempfile
 import tomllib
 import unittest
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 from unittest import mock
 
-_ROOT = Path(__file__).resolve().parents[1]
-_SRC = str(_ROOT / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import calypso, dione, flow_view, maia  # noqa: E402
-from repo_atlas.arch_view import ARCH_FILENAME, arch_schema, load_arch_spec  # noqa: E402
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.session import create_session, refine_session  # noqa: E402
+from repo_atlas import calypso, dione, flow_view, maia
+from repo_atlas.arch_view import ARCH_FILENAME, arch_schema, load_arch_spec
+from repo_atlas.session import create_session, refine_session
+from tests.helpers import ROOT, TempDirCase, run_cli
 
 FILES = {
     "pyproject.toml": '[project]\nname = "shop"\ndescription = "Sells things."\n',
@@ -76,11 +68,10 @@ SPEC = {
 }
 
 
-class RepoCase(unittest.TestCase):
+class RepoCase(TempDirCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.repo = Path(folder.name).resolve() / "work"
+        super().setUp()
+        self.repo = self.root / "work"
         for path, text in FILES.items():
             self.write(path, text)
         self.spec = copy.deepcopy(SPEC)
@@ -92,15 +83,14 @@ class RepoCase(unittest.TestCase):
         return path
 
     def run_main(self, *argv, status=0):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(main([str(arg) for arg in argv]), status, err.getvalue())
-        return out.getvalue(), err.getvalue()
+        found, out, err = run_cli(*argv)
+        self.assertEqual(found, status, err)
+        return out, err
 
 
 class TestFacades(unittest.TestCase):
     def test_scripts(self):
-        project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual(
             project["scripts"],
             {"atlas": "repo_atlas.cli:main", "repo-atlas": "repo_atlas.cli:main"},
@@ -637,7 +627,7 @@ class TestCommands(RepoCase):
         self.assertFalse(result.valid)
 
     def test_skill(self):
-        skill = (_ROOT / ".agents/skills/atlas/SKILL.md").read_text(encoding="utf-8")
+        skill = (ROOT / ".agents/skills/atlas/SKILL.md").read_text(encoding="utf-8")
         for text in (
             "atlas context",
             "atlas validate-arch",

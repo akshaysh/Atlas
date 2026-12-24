@@ -1,18 +1,12 @@
 import json
 import os
 import pickle
-import sys
-import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.design import (  # noqa: E402
+from repo_atlas.design import (
     BUILTIN_PRESETS,
     create_profile_template,
     load_profile,
@@ -20,14 +14,10 @@ from repo_atlas.design import (  # noqa: E402
     render_tokens_css,
     weak_contrast,
 )
+from tests.helpers import TempDirCase
 
 
-class _TempDirTest(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-
+class _TempDirTest(TempDirCase):
     def write(self, name, data):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)

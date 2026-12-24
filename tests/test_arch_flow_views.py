@@ -1,24 +1,16 @@
-import ctypes
 import html
 import json
 import os
 import random
 import re
-import struct
-import sys
 import tempfile
 import unittest
 from dataclasses import FrozenInstanceError, replace
-from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import arch_view, flow_view  # noqa: E402
-from repo_atlas.arch_view import (  # noqa: E402
+from repo_atlas import arch_view, flow_view
+from repo_atlas.arch_view import (
     ARCH_FILENAME,
     ArchEdge,
     ArchitectureDiagram,
@@ -28,19 +20,20 @@ from repo_atlas.arch_view import (  # noqa: E402
     load_arch_spec,
     render_architecture_panel,
 )
-from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile  # noqa: E402
-from repo_atlas.flow_view import (  # noqa: E402
+from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile
+from repo_atlas.flow_view import (
     FlowchartDiagram,
     FlowEdge,
     FlowNode,
     build_flowchart,
     render_flowchart_panel,
 )
-from repo_atlas.map_view import _text_width  # noqa: E402
-from repo_atlas.models import Dependency, Flow, Module, RepoGraph  # noqa: E402
-from repo_atlas.style_lint import lint_artifact  # noqa: E402
-from repo_atlas.system_map import build_map  # noqa: E402
-from repo_atlas.views import MainRouteView, RouteStep, build_atlas_views  # noqa: E402
+from repo_atlas.map_view import _text_width
+from repo_atlas.models import Dependency, Flow, Module, RepoGraph
+from repo_atlas.style_lint import lint_artifact
+from repo_atlas.system_map import build_map
+from repo_atlas.views import MainRouteView, RouteStep, build_atlas_views
+from tests.helpers import Page, TempDirCase, make_reparse_point
 
 EVIL = "<script>alert('x')</script>\"&"
 VARIABLES = {
@@ -146,32 +139,11 @@ def blueprint(**changes):
     return {**json.loads(json.dumps(BLUEPRINT)), **changes}
 
 
-class _Tags(HTMLParser):
-    def __init__(self, text):
-        super().__init__()
-        self.tags, self.open = [], []
-        self.feed(text)
-        self.close()
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
-        self.open.append(tag)
-
-    def handle_startendtag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
-
-    def handle_endtag(self, tag):
-        assert self.open.pop() == tag, tag
-
-    def having(self, key):
-        return [attrs for _, attrs in self.tags if key in attrs]
-
-
 class PanelTestCase(unittest.TestCase):
     def check_panel(self, panel):
         """What holds for every panel, whatever it shows."""
         self.assertTrue(panel.startswith('<div class="canvas-card">'))
-        parsed = _Tags(panel)
+        parsed = Page(panel)
         self.assertEqual(parsed.open, [])
         diagrams = [a for tag, a in parsed.tags if a.get("class") == "diagram-svg"]
         self.assertEqual(len(diagrams), 1)
@@ -208,29 +180,9 @@ class BrandSubtitleTests(unittest.TestCase):
                 BrandMeta("a", "b", value)
 
 
-def make_reparse_point(path, tag):
-    """Turn a file into a reparse point that, unlike a link, stands for no other file."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.restype = ctypes.c_void_p
-    # GENERIC_WRITE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS
-    handle = ctypes.c_void_p(
-        kernel.CreateFileW(str(path), 0x40000000, 0, None, 3, 0x02200000, None)
-    )
-    data = struct.pack("<IHH4s", tag, 4, 0, b"test")
-    try:
-        if not kernel.DeviceIoControl(  # FSCTL_SET_REPARSE_POINT
-            handle, 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None
-        ):
-            raise ctypes.WinError(ctypes.get_last_error())
-    finally:
-        kernel.CloseHandle(handle)
-
-
-class LoadTests(unittest.TestCase):
+class LoadTests(TempDirCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        super().setUp()
         self.path = self.root / ARCH_FILENAME
 
     def test_missing_and_valid(self):
@@ -738,7 +690,7 @@ class FlowchartTests(PanelTestCase):
         panel = render_flowchart_panel(build_flowchart(ROUTE, arch_spec=BLUEPRINT))
         parsed = self.check_panel(panel)
         self.assertIn("Legend · Shape carries type", panel)
-        drawing = _Tags(panel[panel.index("<svg") : panel.index('<p class="f-note">')])
+        drawing = Page(panel[panel.index("<svg") : panel.index('<p class="f-note">')])
         boxes = [(tag, a) for tag, a in drawing.tags if a.get("class") == "d-box"]
         self.assertEqual([tag for tag, _ in boxes], ["rect", "polygon", "rect", "rect", "rect"])
         ovals = [a for tag, a in boxes if "rx" in a]
@@ -751,7 +703,7 @@ class FlowchartTests(PanelTestCase):
         self.assertEqual([a["data-area"] for a in parsed.having("data-area")], ["core"])
         automatic = render_flowchart_panel(build_flowchart(ROUTE))
         self.check_panel(automatic)
-        drawing = _Tags(automatic[automatic.index("<svg") : automatic.index('<p class="f-note">')])
+        drawing = Page(automatic[automatic.index("<svg") : automatic.index('<p class="f-note">')])
         self.assertEqual(
             [tag for tag, a in drawing.tags if a.get("class") == "d-box"],
             ["rect", "polygon", "rect", "polygon", "rect", "rect"],

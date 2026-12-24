@@ -2,20 +2,15 @@ import ast
 import copy
 import json
 import re
-import sys
 import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import brief as brief_module  # noqa: E402
-from repo_atlas import session as session_module  # noqa: E402
-from repo_atlas.brief import (  # noqa: E402
+from repo_atlas import brief as brief_module
+from repo_atlas import session as session_module
+from repo_atlas.brief import (
     AUDIENCES,
     BRIEF_FILENAME,
     SCOPES,
@@ -23,8 +18,8 @@ from repo_atlas.brief import (  # noqa: E402
     AtlasBrief,
     load_brief,
 )
-from repo_atlas.models import Module, RepoGraph  # noqa: E402
-from repo_atlas.session import (  # noqa: E402
+from repo_atlas.models import Module, RepoGraph
+from repo_atlas.session import (
     AtlasSession,
     SessionOverrides,
     SessionRevision,
@@ -34,17 +29,11 @@ from repo_atlas.session import (  # noqa: E402
     refine_session,
     save_session,
 )
-from repo_atlas.system_map import build_map, load_map_files  # noqa: E402
+from repo_atlas.system_map import build_map, load_map_files
+from tests.helpers import TempDirCase
 
 STORY = ".atlas-story.json"
 DEFAULTS = {"audience": "architect", "target": "web", "scope": "package", "design": None}
-
-
-class _TempDir(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
 
 
 class TestAtlasBrief(unittest.TestCase):
@@ -107,7 +96,7 @@ class TestAtlasBrief(unittest.TestCase):
         self.assertTrue(AtlasBrief.json_schema()["properties"])
 
 
-class TestLoadBrief(_TempDir):
+class TestLoadBrief(TempDirCase):
     def test_order_of_sources(self):
         self.assertEqual(load_brief(), AtlasBrief())
         self.assertEqual(load_brief(repo_root=self.root), AtlasBrief())
@@ -147,7 +136,7 @@ class TestLoadBrief(_TempDir):
                 load_brief(**args)
 
 
-class TestSession(_TempDir):
+class TestSession(TempDirCase):
     def session(self):
         return create_session(self.root, session_id="s1")
 
@@ -296,7 +285,7 @@ class TestSession(_TempDir):
                 SessionRevision("rev-1", "2026-12-23T10:00:00Z", "", {"brief": value}, {})
 
 
-class TestExport(_TempDir):
+class TestExport(TempDirCase):
     def session(self, **overrides):
         return AtlasSession(
             "s1",

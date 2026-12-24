@@ -1,119 +1,16 @@
 import io
 import json
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import system_map  # noqa: E402
-from repo_atlas.analyzer import analyze_repo  # noqa: E402
-from repo_atlas.models import Dependency, Flow, Module, RepoGraph  # noqa: E402
-from repo_atlas.system_map import DETAIL_LEVELS, build_map, load_map_files  # noqa: E402
-
-_EXAMPLES = Path(__file__).resolve().parent / "fixtures"
-
-# An invented online bookshop, as the analyzer would read it. Each line has a
-# file, "*" if a flow starts in it, its number of lines and the files it imports.
-BOOKSHOP = """
-__init__ 4:
-__main__* 12: app
-app* 380: catalog/search checkout/basket checkout/order payments/gateway mail/outbox
-    catalog/books db/orders tools/log
-catalog/__init__ 20: catalog/books catalog/search
-catalog/books 310: db/session tools/money
-catalog/reviews 140: catalog/books db/session tools/text
-catalog/search 260: catalog/books db/session tools/text
-checkout/__init__ 25: checkout/basket checkout/order
-checkout/basket 220: catalog/books catalog/search checkout/coupons db/session settings tools/money
-checkout/coupons 90: catalog/books tools/money
-checkout/order 480: catalog/books checkout/basket checkout/totals db/orders mail/outbox
-    payments/gateway settings shipping/parcels shipping/rates tools/log
-checkout/totals 185: catalog/books checkout/basket checkout/coupons shipping/rates
-    tools/money
-db/__init__ 15: db/orders db/session
-db/orders 205: db/session tools/clock
-db/session 130: settings
-mail/__init__ 10: mail/outbox
-mail/outbox* 175: db/session mail/templates settings tools/log
-mail/templates 95: tools/money tools/text
-payments/__init__ 18: payments/gateway payments/refunds
-payments/cards 240: settings tools/log
-payments/gateway 350: db/orders payments/cards settings tools/log tools/money
-payments/invoices 160: catalog/books checkout/totals mail/templates shipping/parcels tools/money
-payments/refunds 210: catalog/books checkout/order checkout/totals db/orders mail/outbox
-    payments/cards payments/gateway shipping/parcels tools/log
-settings 60:
-shipping/__init__ 12: shipping/parcels shipping/rates
-shipping/labels* 150: mail/templates shipping/parcels tools/text
-shipping/parcels 230: db/orders shipping/rates
-shipping/rates 115: settings tools/money
-tools/__init__ 5:
-tools/clock 30:
-tools/log 55: tools/clock
-tools/money 85:
-tools/text 70:
-"""
-
-
-def make_graph(files, *, root="src/pkg/", package="pkg", flows=(), lines=None, extra=()):
-    """A graph from {path: imported paths}, with the paths relative to ``root``."""
-
-    def name(path):
-        return (root.removeprefix("src/") + path).removesuffix(".py").replace("/", ".")
-
-    return RepoGraph(
-        "C:/work/demo",
-        modules=(
-            *(
-                Module(name(p), root + p, package, "other", lines=(lines or {}).get(p, 10))
-                for p in files
-            ),
-            *extra,
-        ),
-        dependencies=tuple(
-            sorted(Dependency(name(s), name(t)) for s, targets in files.items() for t in targets)
-        ),
-        flows=tuple(Flow("cli_entrypoint", p, name(p), f"{name(p)}:main") for p in flows),
-    )
-
-
-def bookshop():
-    files, flows, lines = {}, [], {}
-    for line in BOOKSHOP.strip().replace("\n    ", " ").splitlines():
-        head, _, targets = line.partition(":")
-        path, count = head.split()
-        if path.endswith("*"):
-            path = path[:-1]
-            flows.append(f"{path}.py")
-        files[f"{path}.py"] = [f"{target}.py" for target in targets.split()]
-        lines[f"{path}.py"] = int(count)
-    return make_graph(
-        files,
-        root="src/bookshop/",
-        package="bookshop",
-        flows=flows,
-        lines=lines,
-        extra=(Module("tests.test_x", "tests/test_x.py", "tests", "other"),),
-    )
-
-
-def example(name):
-    return json.loads((_EXAMPLES / name).read_text(encoding="utf-8"))
-
-
-def spec(*areas, **extra):
-    """An areas file: each area is (name, paths) or (name, paths, foundation)."""
-    return {
-        "scope": "pkg",
-        "areas": [dict(zip(("name", "paths", "foundation"), area, strict=False)) for area in areas],
-        **extra,
-    }
+from repo_atlas import system_map
+from repo_atlas.analyzer import analyze_repo
+from repo_atlas.models import Module, RepoGraph
+from repo_atlas.system_map import DETAIL_LEVELS, build_map, load_map_files
+from tests.helpers import TempDirCase, bookshop, example, make_graph, spec, write_files
 
 
 def by_name(data):
@@ -268,10 +165,7 @@ class TestAutomaticGrouping(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp, "demo")
             root.mkdir()
-            for relative, text in files.items():
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text, encoding="utf-8")
+            write_files(root, files)
             return build_map(analyze_repo(root), **kwargs).to_dict()
 
     def test_package_with_subfolders(self):
@@ -691,11 +585,10 @@ class TestInvalidFiles(unittest.TestCase):
                     build_map(self.graph, areas=self.areas, story=story(field, longest + "é"))
 
 
-class TestLoadMapFiles(unittest.TestCase):
+class TestLoadMapFiles(TempDirCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name, "repo")
+        super().setUp()
+        self.root = self.root / "repo"
         self.root.mkdir()
 
     def test_missing_and_present(self):

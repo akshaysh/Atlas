@@ -55,7 +55,7 @@ black --check src tests
 mypy src
 
 # Full unit test suite
-python -B -m unittest discover -s tests
+python -B -m unittest discover -s tests -t .
 
 # Check the blueprint of this repository against its code
 atlas validate-arch . --strict
@@ -74,7 +74,7 @@ black src tests
 
 ## Pull request checklist
 
-- [ ] Tests added or updated for any new behavior or bug fix (`python -B -m unittest discover -s tests` passes).
+- [ ] Tests added or updated for any new behavior or bug fix (`python -B -m unittest discover -s tests -t .` passes).
 - [ ] `ruff check`, `black --check`, and `mypy src` pass with zero errors.
 - [ ] New top-level modules are listed in `.atlas-areas.json`, and `atlas validate-arch . --strict` passes. If the diagrams change, `examples/atlas/` is made again.
 - [ ] Documentation updated when CLI flags, configuration files, or public APIs change.

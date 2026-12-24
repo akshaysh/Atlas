@@ -1,21 +1,13 @@
-import contextlib
-import io
 import json
-import sys
-import tempfile
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css  # noqa: E402
-from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
-from repo_atlas.render import render_html  # noqa: E402
-from repo_atlas.style_lint import StyleViolation, lint_artifact, lint_file  # noqa: E402
+from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css
+from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
+from repo_atlas.render import render_html
+from repo_atlas.style_lint import StyleViolation, lint_artifact, lint_file
+from tests.helpers import TempDirCase, run_cli
 
 CLAUDE = BUILTIN_PRESETS["claude-editorial"]
 SHADOWS = replace(CLAUDE, layout=replace(CLAUDE.layout, allow_shadows=True))
@@ -300,38 +292,27 @@ class TestReports(LintCase):
         self.assertEqual({v.rule for v in lint_artifact(report, CLAUDE)}, {"palette-compliance"})
 
 
-class TestCheckStyle(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
-
+class TestCheckStyle(TempDirCase):
     def write(self, content, name="a.html"):
         path = self.root / name
         path.write_text(content, encoding="utf-8")
         return str(path)
 
-    def run_main(self, *argv):
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            status = main(["check-style", *argv])
-        return status, stdout.getvalue(), stderr.getvalue()
-
     def test_clean(self):
         path = self.write(render_html(sample_graph()))
-        status, output, errors = self.run_main(path)
+        status, output, errors = run_cli("check-style", path)
         self.assertEqual((status, errors), (0, ""))
         self.assertIn("No style violation(s)", output)
-        status, output, _ = self.run_main(path, "--json")
+        status, output, _ = run_cli("check-style", path, "--json")
         self.assertEqual((status, json.loads(output)), (0, []))
 
     def test_violations(self):
         path = self.write('<p>\n<b style="color:#123456;x:\x1b\u2192">')
-        status, output, errors = self.run_main(path)
+        status, output, errors = run_cli("check-style", path)
         self.assertEqual((status, errors), (1, ""))
         self.assertIn(":2: [palette-compliance] color #123456", output)
         self.assertTrue(output.replace("\n", "").isprintable() and output.isascii())
-        status, output, _ = self.run_main(path, "--json")
+        status, output, _ = run_cli("check-style", path, "--json")
         self.assertEqual(status, 1)
         self.assertEqual(
             json.loads(output), [v.to_dict() for v in lint_file(Path(path), load_profile())]
@@ -339,7 +320,7 @@ class TestCheckStyle(unittest.TestCase):
 
     def test_text_shadow(self):
         path = self.write("<style>h1{text-shadow:1px 1px 2px}</style>")
-        status, output, _ = self.run_main(path)
+        status, output, _ = run_cli("check-style", path)
         self.assertEqual(status, 1)
         self.assertIn(":1: [no-shadows] text-shadow", output)
 
@@ -347,8 +328,8 @@ class TestCheckStyle(unittest.TestCase):
         design = self.write(json.dumps({"light": {"accent": "#123456"}}), "p.json")
         self.assertIn("#123456", render_tokens_css(load_profile(design)))
         path = self.write('<b style="color:#123456">')
-        self.assertEqual(self.run_main(path, "--design", design)[0], 0)
-        self.assertEqual(self.run_main(path, "--design", "cool-editorial")[0], 1)
+        self.assertEqual(run_cli("check-style", path, "--design", design)[0], 0)
+        self.assertEqual(run_cli("check-style", path, "--design", "cool-editorial")[0], 1)
 
     def test_invalid_input(self):
         path = self.write("<p>")
@@ -363,7 +344,7 @@ class TestCheckStyle(unittest.TestCase):
             [path, "--design", ""],
         ):
             with self.subTest(argv=argv):
-                status, output, errors = self.run_main(*argv, "--json")
+                status, output, errors = run_cli("check-style", *argv, "--json")
                 self.assertEqual((status, output), (1, ""))
                 self.assertIn("atlas: error:", errors)
 

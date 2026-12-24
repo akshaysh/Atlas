@@ -1,3 +1,5 @@
+"""The tests. Run them as a package, so that this puts the code of this checkout first."""
+
 import sys
 from pathlib import Path
 

@@ -6,29 +6,24 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import unittest
 from dataclasses import fields, replace
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import __version__  # noqa: E402
-from repo_atlas.brief import AtlasBrief, load_brief  # noqa: E402
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.design import (  # noqa: E402
+from repo_atlas import __version__
+from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.cli import main
+from repo_atlas.design import (
     BUILTIN_PRESETS,
     ColorTokens,
     load_profile,
     render_tokens_css,
 )
-from repo_atlas.map_view import render_map  # noqa: E402
-from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
-from repo_atlas.render import (  # noqa: E402
+from repo_atlas.map_view import render_map
+from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
+from repo_atlas.render import (
     build_atlas,
     render_architecture_mermaid,
     render_dependency_mermaid,
@@ -36,13 +31,14 @@ from repo_atlas.render import (  # noqa: E402
     render_html,
     render_markdown,
 )
-from repo_atlas.session import (  # noqa: E402
+from repo_atlas.session import (
     AtlasSession,
     SessionOverrides,
     load_session,
 )
-from repo_atlas.style_lint import lint_artifact  # noqa: E402
-from repo_atlas.system_map import build_map  # noqa: E402
+from repo_atlas.style_lint import lint_artifact
+from repo_atlas.system_map import build_map
+from tests.helpers import ROOT, TempDirCase, run_cli, write_files
 
 HOSTILE = '<script>alert("x")</script> `%%{init}%%`\n```'
 
@@ -288,18 +284,13 @@ def make_layers():
     )
 
 
-class DemoCase(unittest.TestCase):
+class DemoCase(TempDirCase):
     """A small repository in ``self.repo``."""
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        super().setUp()
         self.repo = self.root / "repo"
-        for name, text in DEMO.items():
-            path = self.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+        write_files(self.repo, DEMO)
 
     def write(self, name, data):
         (self.repo / name).write_text(json.dumps(data), encoding="utf-8")
@@ -815,11 +806,9 @@ class TestDesign(unittest.TestCase):
         self.assertNotIn("%%", render_markdown(sample_graph()))
 
 
-class TestCli(unittest.TestCase):
+class TestCli(TempDirCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        super().setUp()
         self.repo = self.root / "repo"
         self.repo.mkdir()
         (self.repo / "main.py").write_text(
@@ -828,10 +817,8 @@ class TestCli(unittest.TestCase):
         self.out = self.root / "out" / "nested"
 
     def run_main(self, *argv):
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            status = main(list(argv))
-        return status, stderr.getvalue()
+        status, _, stderr = run_cli(*argv)
+        return status, stderr
 
     def test_writes_all_reports(self):
         status, errors = self.run_main(str(self.repo), "--out", str(self.out))
@@ -1064,7 +1051,7 @@ class TestCli(unittest.TestCase):
         self.assertEqual(self.run_main("export-style")[0], 2)
 
     def test_python_dash_m(self):
-        env = {**os.environ, "PYTHONPATH": _SRC}
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
 
         def run(target):
             return subprocess.run(
@@ -1084,14 +1071,8 @@ class TestCli(unittest.TestCase):
 
 
 class TestMessages(DemoCase):
-    def run_main(self, *argv):
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            status = main(list(map(str, argv)))
-        return status, stdout.getvalue(), stderr.getvalue()
-
     def test_version(self):
-        self.assertEqual(self.run_main("--version"), (0, f"atlas {__version__}\n", ""))
+        self.assertEqual(run_cli("--version"), (0, f"atlas {__version__}\n", ""))
 
     def test_errors_never_reach_the_terminal_unescaped(self):
         profile = self.root / "bad.json"
@@ -1105,7 +1086,7 @@ class TestMessages(DemoCase):
             (self.repo, "--out", self.root / "out", "--design", profile),
         ):
             with self.subTest(command=argv[0]):
-                status, _, stderr = self.run_main(*argv)
+                status, _, stderr = run_cli(*argv)
                 self.assertEqual(status, 1)
                 self.assertIn(r"\x1b[31mred", stderr)
                 self.assertNotIn("\x1b", stderr)
@@ -1121,10 +1102,9 @@ class TestSessionCli(DemoCase):
         self.addCleanup(patch.stop)
 
     def run_main(self, *argv, status=0):
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            self.assertEqual(main(list(map(str, argv))), status, stderr.getvalue())
-        return stderr.getvalue() if status else stdout.getvalue()
+        found, stdout, stderr = run_cli(*argv)
+        self.assertEqual(found, status, stderr)
+        return stderr if status else stdout
 
     def report(self):
         return (self.out / "report.html").read_text(encoding="utf-8")

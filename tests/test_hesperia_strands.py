@@ -11,23 +11,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-_ROOT = Path(__file__).resolve().parents[1]
-_SRC = str(_ROOT / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.brief import AtlasBrief  # noqa: E402
-from repo_atlas.hesperia import (  # noqa: E402
+from repo_atlas.brief import AtlasBrief
+from repo_atlas.hesperia import (
     AgentConfig,
     AgentRunError,
     AtlasToolset,
     run_atlas_agent,
 )
-from repo_atlas.hesperia.strands_backend import (  # noqa: E402
+from repo_atlas.hesperia.strands_backend import (
     StrandsBedrockBackend,
     agentcore_handler,
 )
-from tests.test_hesperia_runner import (  # noqa: E402
+from tests.helpers import ROOT
+from tests.test_hesperia_runner import (
     BROKEN,
     REPORTS,
     SECRET,
@@ -120,7 +116,7 @@ class StrandsCase(RepoCase):
 
 class PackagingTests(unittest.TestCase):
     def test_strands_is_optional(self):
-        project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual(project["dependencies"], [])
         self.assertEqual(project["optional-dependencies"]["strands"], ["strands-agents>=0.1"])
 
@@ -131,7 +127,10 @@ class PackagingTests(unittest.TestCase):
             "import repo_atlas, repo_atlas.hesperia.strands_backend"
         )
         done = subprocess.run(
-            [sys.executable, "-B", "-c", code, _SRC], capture_output=True, text=True, check=False
+            [sys.executable, "-B", "-c", code, str(ROOT / "src")],
+            capture_output=True,
+            text=True,
+            check=False,
         )
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
@@ -342,7 +341,7 @@ class HandlerTests(StrandsCase):
         result = self.handle(SPEC, brief={"audience": "maintainer"}, design="own.json")
         self.assertEqual(result["summary"]["brief"]["design"], "own.json")
         self.assertEqual(result["summary"]["brief"]["audience"], "maintainer")
-        outside = self.base / "outside.json"
+        outside = self.root / "outside.json"
         outside.write_text('{"name": "outside"}', encoding="utf-8")
         for payload in (
             {"design": "../outside.json"},
@@ -357,7 +356,7 @@ class HandlerTests(StrandsCase):
         for payload, message in (
             ({"repo_path": None}, "repo_path"),
             ({"repo_path": 1}, "repo_path"),
-            ({"repo_path": str(self.base / "none")}, "not a directory"),
+            ({"repo_path": str(self.root / "none")}, "not a directory"),
             ({"api_key": "x"}, "unknown keys"),
             ({"feedback": 1}, "feedback"),
             ({"brief": "x"}, "brief"),

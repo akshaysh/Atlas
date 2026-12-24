@@ -1,19 +1,15 @@
 import json
-import sys
 import tempfile
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.analyzer import analyze_repo  # noqa: E402
-from repo_atlas.brief import AtlasBrief  # noqa: E402
-from repo_atlas.models import Flow, Module, RepoGraph  # noqa: E402
-from repo_atlas.system_map import build_map  # noqa: E402
-from repo_atlas.views import RouteStep, build_atlas_views  # noqa: E402
+from repo_atlas.analyzer import analyze_repo
+from repo_atlas.brief import AtlasBrief
+from repo_atlas.models import Flow, Module, RepoGraph
+from repo_atlas.system_map import build_map
+from repo_atlas.views import RouteStep, build_atlas_views
+from tests.helpers import write_files
 
 FULL = AtlasBrief(scope="full-repo")
 
@@ -49,10 +45,7 @@ DEMO = {
 def analyze(test, files):
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
-    for relative, text in files.items():
-        path = Path(tmp.name, relative)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+    write_files(Path(tmp.name), files)
     return analyze_repo(Path(tmp.name))
 
 

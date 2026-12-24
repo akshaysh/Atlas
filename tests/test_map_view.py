@@ -1,31 +1,24 @@
 import json
 import random
 import re
-import sys
 import tempfile
 import unittest
-from html.parser import HTMLParser
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[1]
-for _path in (str(_ROOT / "src"), str(_ROOT)):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-from repo_atlas.analyzer import analyze_repo  # noqa: E402
-from repo_atlas.design import load_profile, render_tokens_css  # noqa: E402
-from repo_atlas.map_view import (  # noqa: E402
+from repo_atlas.analyzer import analyze_repo
+from repo_atlas.design import load_profile, render_tokens_css
+from repo_atlas.map_view import (
     _shorten,
     _shorten_path,
     _weight,
     layout_map,
     render_map,
 )
-from repo_atlas.models import Module, RepoGraph  # noqa: E402
-from repo_atlas.render import render_html  # noqa: E402
-from repo_atlas.style_lint import lint_artifact  # noqa: E402
-from repo_atlas.system_map import build_map  # noqa: E402
-from tests.test_system_map import bookshop, example, make_graph, spec  # noqa: E402
+from repo_atlas.models import Module, RepoGraph
+from repo_atlas.render import render_html
+from repo_atlas.style_lint import lint_artifact
+from repo_atlas.system_map import build_map
+from tests.helpers import ROOT, Page, bookshop, example, make_graph, spec
 
 HOSTILE = '<img src=x onerror="alert(1)">&\''
 
@@ -69,29 +62,6 @@ def segments(line):
 
 def footer(text):
     return re.search(r"<b>Left out\.</b> (.*?)</p>", text)[1]
-
-
-class Page(HTMLParser):
-    """Checks that tags are balanced, and collects text and attributes."""
-
-    def __init__(self, text):
-        super().__init__()
-        self.open, self.tags, self.text = [], [], []
-        self.feed(text)
-        self.close()
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
-        self.open.append(tag)
-
-    def handle_startendtag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
-
-    def handle_endtag(self, tag):
-        assert self.open.pop() == tag, tag
-
-    def handle_data(self, data):
-        self.text.append(data)
 
 
 class TestLayout(unittest.TestCase):
@@ -178,7 +148,7 @@ class TestLayout(unittest.TestCase):
         for options in ({}, {"detail": "standard"}, {"expand": ["Checkout"]}):
             self.check(bookshop_map(**options))
         self.check(build_map(bookshop(), detail="standard"))
-        self.check(build_map(analyze_repo(_ROOT), detail="standard"))
+        self.check(build_map(analyze_repo(ROOT), detail="standard"))
 
     def test_nine_areas_with_five_files_each(self):
         for seed in range(60):

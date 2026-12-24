@@ -13,15 +13,11 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas.arch_view import ARCH_FILENAME  # noqa: E402
-from repo_atlas.brief import AtlasBrief  # noqa: E402
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.export import ExportError  # noqa: E402
-from repo_atlas.hesperia import (  # noqa: E402
+from repo_atlas.arch_view import ARCH_FILENAME
+from repo_atlas.brief import AtlasBrief
+from repo_atlas.cli import main
+from repo_atlas.export import ExportError
+from repo_atlas.hesperia import (
     AgentAnswerError,
     AgentConfig,
     AgentRunError,
@@ -31,14 +27,15 @@ from repo_atlas.hesperia import (  # noqa: E402
     LocalDirPublisher,
     run_atlas_agent,
 )
-from repo_atlas.render import build_atlas  # noqa: E402
-from repo_atlas.session import (  # noqa: E402
+from repo_atlas.render import build_atlas
+from repo_atlas.session import (
     create_session,
     load_session,
     refine_session,
     save_session,
 )
-from repo_atlas.style_lint import StyleViolation  # noqa: E402
+from repo_atlas.style_lint import StyleViolation
+from tests.helpers import TempDirCase, write_files
 
 FILES = {
     "pyproject.toml": '[project]\nname = "shop"\n',
@@ -121,16 +118,11 @@ def link_folder(path, target):
         _winapi.CreateJunction(str(target), str(path))
 
 
-class RepoCase(unittest.TestCase):
+class RepoCase(TempDirCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.base = Path(folder.name).resolve()
-        self.repo, self.out = self.base / "shop", self.base / "out"
-        for name, text in FILES.items():
-            path = self.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+        super().setUp()
+        self.repo, self.out = self.root / "shop", self.root / "out"
+        write_files(self.repo, FILES)
         for patch in (
             mock.patch("repo_atlas.export.find_headless_browser", return_value=None),
             # No setting of whoever runs the tests, and no program of theirs.
@@ -215,7 +207,7 @@ class LocalBackendTests(RepoCase):
         self.assertIn("OPENAI_API_KEY", env)
 
     def test_profile(self):
-        folder = str(self.base / "login")
+        folder = str(self.root / "login")
         for provider, variable in (
             ("claude-cli", "CLAUDE_CONFIG_DIR"),
             ("codex-cli", "CODEX_HOME"),
@@ -224,7 +216,7 @@ class LocalBackendTests(RepoCase):
                 run = FakeRun("{}")
                 self.generate(run, provider, profile=folder, env={variable: "other"})
                 self.assertEqual(run.calls[0][1]["env"], {variable: folder})
-        with contextlib.chdir(self.base):  # the program runs in another directory
+        with contextlib.chdir(self.root):  # the program runs in another directory
             self.generate(run, "codex-cli", profile="login")
         self.assertEqual(run.calls[-1][1]["env"], {"CODEX_HOME": folder})
 
@@ -395,13 +387,11 @@ class FindProgramTests(unittest.TestCase):
                         )
 
 
-class PublisherTests(unittest.TestCase):
+class PublisherTests(TempDirCase):
     ARTIFACTS = {"report.html": "<p>ä\ud800</p>\n", "figures/a.svg": b"\x89\r\n\x00"}
 
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.base = Path(folder.name).resolve()
+        super().setUp()
 
     def test_memory(self):
         self.assertEqual(
@@ -414,7 +404,7 @@ class PublisherTests(unittest.TestCase):
         )
 
     def test_local_dir(self):
-        out = self.base / "deep" / "out"
+        out = self.root / "deep" / "out"
         for _ in range(2):  # existing files are replaced
             self.assertEqual(
                 LocalDirPublisher(out).publish(self.ARTIFACTS),
@@ -428,7 +418,7 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual((out / "figures/a.svg").read_bytes(), b"\x89\r\n\x00")
 
     def test_refuses_to_write_outside(self):
-        out = self.base / "out"
+        out = self.root / "out"
         for name in (
             "../x",
             "a/../../x",
@@ -444,10 +434,10 @@ class PublisherTests(unittest.TestCase):
         ):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "unsafe"):
                 LocalDirPublisher(out).publish({"good": "", name: ""})
-        self.assertEqual(list(self.base.iterdir()), [])
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_refuses_a_link_out_of_the_directory(self):
-        out, other = self.base / "out", self.base / "other"
+        out, other = self.root / "out", self.root / "other"
         out.mkdir()
         other.mkdir()
         link_folder(out / "sub", other)
@@ -458,35 +448,35 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse((out / "good").exists())
 
     def test_refuses_a_linked_output_directory(self):
-        other = self.base / "other"
+        other = self.root / "other"
         other.mkdir()
-        link_folder(self.base / "out", other)
+        link_folder(self.root / "out", other)
         with self.assertRaisesRegex(ValueError, "output directory.*is a link"):
-            LocalDirPublisher(self.base / "out").publish({"good": ""})
+            LocalDirPublisher(self.root / "out").publish({"good": ""})
         with (
-            contextlib.chdir(self.base),
+            contextlib.chdir(self.root),
             self.assertRaisesRegex(ValueError, "output directory.*is a link"),
         ):
             LocalDirPublisher(Path("out")).publish({"good": ""})
         self.assertEqual(list(other.iterdir()), [])
         # A folder above it may be a link, as the temporary folder of some systems is.
-        LocalDirPublisher(self.base / "out" / "sub").publish({"good": ""})
+        LocalDirPublisher(self.root / "out" / "sub").publish({"good": ""})
         self.assertTrue((other / "sub" / "good").is_file())
-        other.rename(self.base / "moved")  # now the link leads nowhere
+        other.rename(self.root / "moved")  # now the link leads nowhere
         with self.assertRaisesRegex(ValueError, "output directory.*is a link"):
-            LocalDirPublisher(self.base / "out").publish({"good": ""})
+            LocalDirPublisher(self.root / "out").publish({"good": ""})
         self.assertFalse(other.exists())
 
     def test_refuses_an_output_directory_that_is_a_file(self):
-        (self.base / "out").write_bytes(b"keep")
+        (self.root / "out").write_bytes(b"keep")
         with self.assertRaisesRegex(ValueError, "output directory.*not a directory"):
-            LocalDirPublisher(self.base / "out").publish({"good": ""})
-        self.assertEqual((self.base / "out").read_bytes(), b"keep")
+            LocalDirPublisher(self.root / "out").publish({"good": ""})
+        self.assertEqual((self.root / "out").read_bytes(), b"keep")
 
     def test_refuses_hard_links(self):
-        out = self.base / "out"
+        out = self.root / "out"
         out.mkdir()
-        for target in (self.base / "other", out / "other"):
+        for target in (self.root / "other", out / "other"):
             with self.subTest(target):
                 target.write_text("keep", encoding="utf-8")
                 os.link(target, out / "x")
@@ -498,15 +488,15 @@ class PublisherTests(unittest.TestCase):
                 target.unlink()
 
     def test_refuses_what_is_no_file(self):
-        (self.base / "folder").mkdir()
-        (self.base / "file").write_bytes(b"")
+        (self.root / "folder").mkdir()
+        (self.root / "file").write_bytes(b"")
         for names in (("folder",), ("file/x",), ("A", "a"), ("a/b", "a\\b")):
             with self.subTest(names), self.assertRaises(ValueError):
-                LocalDirPublisher(self.base).publish({"good": "", **dict.fromkeys(names, "")})
-        self.assertFalse((self.base / "good").exists())
+                LocalDirPublisher(self.root).publish({"good": "", **dict.fromkeys(names, "")})
+        self.assertFalse((self.root / "good").exists())
 
     def test_a_failure_keeps_the_old_files(self):
-        publisher = LocalDirPublisher(self.base)
+        publisher = LocalDirPublisher(self.root)
         publisher.publish({"a": "old", "b": "old"})
         with (
             mock.patch(
@@ -517,7 +507,7 @@ class PublisherTests(unittest.TestCase):
         ):
             publisher.publish({"a": "new", "b": "new"})
         self.assertEqual(
-            {path.name: path.read_bytes() for path in self.base.iterdir()},
+            {path.name: path.read_bytes() for path in self.root.iterdir()},
             {"a": b"old", "b": b"old"},
         )
 
@@ -579,7 +569,7 @@ class RunnerTests(RepoCase):
         self.assertEqual([call["user_feedback"] for call in self.backend.calls], ["simpler"] * 2)
 
     def test_fails_closed(self):
-        publisher, session = mock.Mock(), self.base / "session.json"
+        publisher, session = mock.Mock(), self.root / "session.json"
         before = self.files()
         options = {
             "publisher": publisher,
@@ -655,7 +645,7 @@ class RunnerTests(RepoCase):
     def test_figures(self):
         for target, width in (("design-doc", "1200"), ("slides", "1600")):
             with self.subTest(target):
-                out = self.base / target
+                out = self.root / target
                 result = self.run_agent(
                     SPEC, brief=AtlasBrief(target=target), publisher=LocalDirPublisher(out)
                 )
@@ -719,7 +709,7 @@ class RunnerTests(RepoCase):
             self.assertFalse(self.out.exists() or (self.repo / ARCH_FILENAME).exists())
 
     def test_linked_output_directory_does_not_reach_the_backend(self):
-        other, session = self.base / "other", self.base / "session.json"
+        other, session = self.root / "other", self.root / "session.json"
         other.mkdir()
         link_folder(self.out, other)
         with self.assertRaisesRegex(ValueError, "is a link"):
@@ -730,7 +720,7 @@ class RunnerTests(RepoCase):
 
     def test_refused_destination_leaves_the_session_alone(self):
         self.out.mkdir()
-        other, session = self.base / "other", self.base / "session.json"
+        other, session = self.root / "other", self.root / "session.json"
         other.write_text("keep", encoding="utf-8")
 
         class Linking(ScriptedBackend):
@@ -777,7 +767,7 @@ class RunnerTests(RepoCase):
                 self.assertNotIn(SECRET, content if isinstance(content, str) else content.decode())
 
     def test_session_overrides(self):
-        path = self.base / "session.json"
+        path = self.root / "session.json"
         save_session(
             refine_session(
                 create_session(self.repo),
@@ -792,7 +782,7 @@ class RunnerTests(RepoCase):
         self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
 
     def refined(self, **overrides):
-        path = self.base / "session.json"
+        path = self.root / "session.json"
         save_session(
             refine_session(create_session(self.repo), feedback="", overrides_patch=overrides), path
         )
@@ -837,7 +827,7 @@ class RunnerTests(RepoCase):
         self.assertNotIn("shop/db", result.artifacts["graph.json"])
 
     def test_a_failed_publication_is_not_recorded(self):
-        session, blueprint = self.base / "session.json", self.repo / ARCH_FILENAME
+        session, blueprint = self.root / "session.json", self.repo / ARCH_FILENAME
         publisher = mock.Mock()
         publisher.publish.side_effect = OSError("disk full")
         with self.assertRaisesRegex(OSError, "disk full"):
@@ -866,8 +856,8 @@ class RunnerTests(RepoCase):
         self.assertEqual(calls, 1)
 
     def test_session_of_another_repository(self):
-        path = self.base / "session.json"
-        save_session(create_session(self.base), path)
+        path = self.root / "session.json"
+        save_session(create_session(self.root), path)
         with self.assertRaisesRegex(ValueError, "another repository"):
             self.run_agent(SPEC, session_path=path)
         self.assertEqual(self.backend.calls, [])
@@ -889,10 +879,10 @@ class RunnerTests(RepoCase):
             spec,
             brief=AtlasBrief(target="design-doc"),
             feedback=SECRET,
-            session_path=self.base / "session.json",
+            session_path=self.root / "session.json",
         )
         self.assertEqual(self.backend.calls[0]["user_feedback"], "[REDACTED]")
-        self.assertNotIn(SECRET, (self.base / "session.json").read_text(encoding="utf-8"))
+        self.assertNotIn(SECRET, (self.root / "session.json").read_text(encoding="utf-8"))
         for name, content in result.artifacts.items():
             with self.subTest(name):
                 self.assertNotIn(SECRET, content if isinstance(content, str) else content.decode())
@@ -924,7 +914,7 @@ class CommandTests(RepoCase):
         self.backend.answers = list(answers)
         out, err = io.StringIO(), io.StringIO()
         with (
-            contextlib.chdir(self.base),
+            contextlib.chdir(self.root),
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
@@ -984,7 +974,7 @@ class CommandTests(RepoCase):
         )
 
     def test_config_file(self):
-        (self.base / ".atlas-agent.json").write_text(
+        (self.root / ".atlas-agent.json").write_text(
             '{"backend": "codex-cli", "max_repair_rounds": 1}', encoding="utf-8"
         )
         _, err = self.agent(answers=(WARNED, WARNED))
@@ -1009,7 +999,7 @@ class CommandTests(RepoCase):
         self.assertEqual(out, "")
         self.assertIn("unknown-area", err)
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(main(["agent", str(self.base / "none"), "--out", "x"]), 1)
+            self.assertEqual(main(["agent", str(self.root / "none"), "--out", "x"]), 1)
             self.assertEqual(main(["agent", str(self.repo)]), 2)
         self.assertFalse(self.out.exists())
 

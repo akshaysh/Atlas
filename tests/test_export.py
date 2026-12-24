@@ -3,36 +3,31 @@ import io
 import os
 import re
 import subprocess
-import sys
-import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree
 
-_SRC = str(Path(__file__).resolve().parents[1] / "src")
-if _SRC not in sys.path:
-    sys.path.insert(0, _SRC)
-
-from repo_atlas import export, maia  # noqa: E402
-from repo_atlas.arch_view import (  # noqa: E402
+from repo_atlas import export, maia
+from repo_atlas.arch_view import (
     ArchitectureDiagram,
     ArchNode,
     render_architecture_panel,
 )
-from repo_atlas.brief import AtlasBrief  # noqa: E402
-from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.design import BUILTIN_PRESETS, load_profile  # noqa: E402
-from repo_atlas.export import (  # noqa: E402
+from repo_atlas.brief import AtlasBrief
+from repo_atlas.cli import main
+from repo_atlas.design import BUILTIN_PRESETS, load_profile
+from repo_atlas.export import (
     ExportError,
     export_static_artifacts,
     find_headless_browser,
     rasterize_svg_bytes,
     resolve_svg_standalone,
 )
-from repo_atlas.render import load_content  # noqa: E402
-from repo_atlas.style_lint import lint_artifact  # noqa: E402
+from repo_atlas.render import load_content
+from repo_atlas.style_lint import lint_artifact
+from tests.helpers import TempDirCase, write_files
 
 SVG = "{http://www.w3.org/2000/svg}"
 PNG = b"\x89PNG\r\n\x1a\nimage"
@@ -165,12 +160,7 @@ class TestStandalone(unittest.TestCase):
                 resolve_svg_standalone(panel_of("Core"), profile, **options)
 
 
-class TestBrowser(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-
+class TestBrowser(TempDirCase):
     def program(self, name):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -305,26 +295,24 @@ class TestRasterize(unittest.TestCase):
                 rasterize_svg_bytes("<svg/>", browser=BROWSER, **options)
 
 
-class RepoCase(unittest.TestCase):
+class RepoCase(TempDirCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        super().setUp()
         self.repo, self.out = self.root / "shop", self.root / "out"
-        for name, text in {
-            "shop/__init__.py": "",
-            "shop/core/__init__.py": "",
-            "shop/db/__init__.py": "",
-            "shop/cli.py": (
-                "from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
-                "if __name__ == '__main__':\n    main()\n"
-            ),
-            "shop/core/run.py": "from shop.db import disk\n\n\ndef go():\n    disk.save()\n",
-            "shop/db/disk.py": "def save():\n    pass\n",
-        }.items():
-            path = self.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+        write_files(
+            self.repo,
+            {
+                "shop/__init__.py": "",
+                "shop/core/__init__.py": "",
+                "shop/db/__init__.py": "",
+                "shop/cli.py": (
+                    "from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
+                    "if __name__ == '__main__':\n    main()\n"
+                ),
+                "shop/core/run.py": "from shop.db import disk\n\n\ndef go():\n    disk.save()\n",
+                "shop/db/disk.py": "def save():\n    pass\n",
+            },
+        )
 
 
 class TestArtifacts(RepoCase):
