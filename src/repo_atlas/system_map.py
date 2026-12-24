@@ -34,6 +34,7 @@ _MAX_FILE_BYTES = 256 * 1024
 # Windows sets this bit in the tag of everything that stands for another file.
 _NAME_SURROGATE = 0x20000000
 _MIN_AREAS_FOR_FOUNDATIONS = 4
+_MAX_FOUNDATIONS = 3  # that are worked out here; an areas file may name more
 
 _ENTRY_STEMS = {"__main__", "main", "cli", "app"}
 _TEST_FOLDERS = {"test", "tests"}
@@ -211,8 +212,9 @@ def build_map(graph: RepoGraph, *, areas: dict | None = None, story: dict | None
     imports = _count_imports(graph, groups)
     users = {name: {s for s, t in imports if t == name} for name in names}
     if areas is None and len(groups) >= _MIN_AREAS_FOR_FOUNDATIONS:
+        found = _automatic_foundations(groups, imports, users)
         for group in groups:
-            group.foundation = 3 * len(users[group.name]) >= 2 * (len(groups) - 1)
+            group.foundation = group.name in found
     foundations = [group.name for group in groups if group.foundation]
     # Foundations stand below everything, so they take no part in the order.
     ranked = [name for name in names if name not in foundations]
@@ -557,6 +559,24 @@ def _count_imports(graph: RepoGraph, groups: list[_Group]) -> dict[tuple[str, st
                 imports[user, used] += 1
                 file.importers.add(user)
     return dict(imports)
+
+
+def _automatic_foundations(groups: list[_Group], imports: Collection[tuple[str, str]],
+                           users: dict[str, set[str]]) -> list[str]:
+    """The few areas that most others use and that use few others themselves.
+
+    Where everything imports everything, wide use alone would make nearly every area a
+    foundation, and no connection between them would be drawn.
+    """
+    names = [group.name for group in groups if group.name != _ENTRY_POINTS]
+    others = len(groups) - 1
+    uses = Counter(source for source, _ in imports)
+    # The area that brings the others together, the one that is used least on a tie.
+    lead = max(names, key=lambda name: (uses[name], -len(users[name])))
+    found = [name for name in names if name != lead
+             and 3 * len(users[name]) >= 2 * others and 2 * uses[name] <= others]
+    found.sort(key=lambda name: (uses[name] - len(users[name]), uses[name], name))
+    return found[:min(_MAX_FOUNDATIONS, len(names) // 3)]
 
 
 def _clusters(names: list[str], imports: Collection[tuple[str, str]]) -> list[list[str]]:

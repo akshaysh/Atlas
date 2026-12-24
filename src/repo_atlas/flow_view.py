@@ -37,7 +37,7 @@ from repo_atlas.arch_view import (
     _pill_width,
     _shape_swatch,
 )
-from repo_atlas.map_view import _clean, _text_width
+from repo_atlas.map_view import _clean, _most, _text_width
 from repo_atlas.system_map import _SENTENCE_CHARS, _object, _text
 from repo_atlas.views import MainRouteView
 
@@ -168,8 +168,8 @@ def _from_route(route: MainRouteView) -> FlowchartDiagram:
 # -- Layout ----------------------------------------------------------------
 
 _MARGIN = 32
-_WIDTH = 240
-_HEIGHT, _DECISION_HEIGHT = 72, 120
+_WIDTH = 320  # so that a subtitle of 36 characters fits on one line, also in a diamond
+_HEIGHT, _DECISION_HEIGHT = 80, 164  # each has room for two lines of label and of subtitle
 _MAX_COLUMNS = 4
 _SLOTS = (14, 26)  # offsets of lines from the middle of a node's side
 _LANE = 16
@@ -177,6 +177,8 @@ _TRACK = 12
 _SIDE = 20  # between a node and the nearest lane; an arrowhead fits into it
 _CHANNEL_TOP, _CHANNEL_BOTTOM = 32, 16  # of a channel: for labels, and for arrowheads
 _PILL_TEXT = 110
+_TITLE_LINE, _SUB_LINE = 18, 16
+_PADDING = 8  # between text and the outline, at the corners of the text
 
 Cell = tuple[int, int]  # row and column
 
@@ -195,14 +197,18 @@ class _Shape:
 
     def side(self, right: bool, offset: float) -> tuple[float, float]:
         """The point of the outline on one side, at ``offset`` from the middle."""
+        reach = self.reach(offset)
+        return self.x + (reach if right else -reach), self.y + offset
+
+    def reach(self, offset: float) -> float:
+        """How far the outline is from the vertical axis, at ``offset`` from the middle."""
         half = self.height / 2
         inset = 0.0
         if self.node.kind == "decision":
             inset = abs(offset) / half * _WIDTH / 2
-        elif self.node.kind != "step":
+        elif _node_kind(self.node) != "step":
             inset = half - math.sqrt(half ** 2 - offset ** 2)
-        reach = _WIDTH / 2 - inset
-        return self.x + (reach if right else -reach), self.y + offset
+        return _WIDTH / 2 - inset
 
 
 @dataclass(eq=False)
@@ -506,22 +512,71 @@ def _outline(kind: str, x: float, y: float, width: float, height: float) -> str:
             f'height="{_num(height)}"{rounded}/>')
 
 
-def _wrap(text: str, width: float, size: float) -> list[str]:
-    """``text`` as one or two lines of escaped markup, the second one shortened."""
-    first, words = "", _clean(text).split()
-    while words and _text_width(f"{first} {words[0]}".strip(), size) <= width:
-        first = f"{first} {words.pop(0)}".strip()
-    if not first:  # a word that is too long for any line
-        return [_fit(" ".join(words), width, size)]
-    return [html.escape(first), *([_fit(" ".join(words), width, size)] if words else [])]
+def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str], bool]:
+    """``text`` as up to ``at_most`` lines of escaped markup, and whether all of it fits.
+
+    A word that is too long for any line, as a file name can be, goes on in the next line.
+    """
+    def fits(line: str) -> bool:
+        return _text_width(line, size) <= width
+
+    lines, words = [], _clean(text).split()
+    while words and len(lines) < at_most - 1:
+        line = ""
+        while words and fits(f"{line} {words[0]}".strip()):
+            line = f"{line} {words.pop(0)}".strip()
+        if words and not fits(words[0]):
+            start = f"{line} " if line else ""
+            most = _most(len(words[0]) - 1, lambda count: fits(start + words[0][:count]))
+            count = _break_place(words[0], most)
+            # Not after a separator if only a later break leaves a rest that fits.
+            if not fits(" ".join(words)[count:]) and fits(" ".join(words)[most:]):
+                count = most
+            line = (start + words[0][:count]).strip()
+            words[0] = words[0][count:]
+        if not line:  # no room for a single character
+            break
+        lines.append(html.escape(line))
+    if not words:
+        return lines, True
+    rest = " ".join(words)
+    return [*lines, _fit(rest, width, size)], fits(rest)
+
+
+def _break_place(word: str, most: int) -> int:
+    """Where to break ``word``: after its last separator up to ``most``, or else there."""
+    return max((i for i in range(1, most + 1) if word[i - 1] in "/\\_-.:"), default=most)
+
+
+def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
+    """Class, height and markup of each line of text in a shape.
+
+    More lines leave less width in a diamond or an oval, so the fewest that hold all of
+    the text are taken. If the label is too long in any case, the subtitle is still whole
+    where it can be.
+    """
+    node = shape.node
+    counts = [(1, 1), (2, 1), (1, 2), (2, 2)] if node.subtitle else [(1, 0), (2, 0)]
+    best: list[tuple[str, int, str]] = []
+    best_rank = (False, 0, 0)
+    for titles, subtitles in counts:
+        width = 2 * (shape.reach((titles * _TITLE_LINE + subtitles * _SUB_LINE) / 2) - _PADDING)
+        label, label_whole = _wrap(node.label, width, 15, titles)
+        subtitle, subtitle_whole = (_wrap(node.subtitle, width, 12, subtitles) if subtitles
+                                    else ([], True))
+        lines = [("d-title", _TITLE_LINE, line) for line in label]
+        lines += [("d-sub", _SUB_LINE, line) for line in subtitle]
+        if label_whole and subtitle_whole:
+            return lines
+        rank = (subtitle_whole, titles, 0 if subtitle_whole else subtitles)
+        if rank > best_rank:
+            best, best_rank = lines, rank
+    return best
 
 
 def _shape_svg(shape: _Shape) -> str:
     node, kind = shape.node, _node_kind(shape.node)
-    width = {"step": 212, "decision": 136}.get(kind, 184)
-    lines = [("d-title", 18, line) for line in _wrap(node.label, width, 15)]
-    if node.subtitle:
-        lines.append(("d-sub", 16, _fit(node.subtitle, width, 12)))
+    lines = _text_lines(shape)
     name = ": ".join(text for text in (node.label, node.subtitle) if text)
     parts = [_open_node(_NODE_STYLES[kind], name, node.area),
              _outline(kind, shape.x, shape.y, _WIDTH, shape.height)]

@@ -15,6 +15,7 @@ the channel, or into the gap between two cards.
 from __future__ import annotations
 
 import html
+import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
@@ -116,20 +117,49 @@ def _line_count(text: str, width: float, size: float) -> int:
 
 
 def _shorten(text: str, fits: Callable[[str], bool], start: float = 0.5) -> str:
-    """``text``, with as much of its middle left out as it takes until it ``fits``.
+    """``text``, with as many words of its middle left out as it takes until it ``fits``.
 
-    ``start`` is the part of what is kept that comes from the start of the text.
+    ``start`` is the part of what is kept that comes from the start of the text; with 1,
+    only the end is left out. A word is cut only if there is no room for the first one;
+    if there is just room for that word, it stands without an ellipsis.
     """
     if fits(text):
         return text
-    low, high = 0, len(text) - 1  # characters to keep
+    words = text.split()
+    keep = _most(len(words) - 1, lambda count: fits(_without_words(words, count, start)))
+    if keep:
+        return _without_words(words, keep, start)
+    if len(words) > 1:
+        first = words[0].rstrip(" ,;:.") or words[0]
+        if fits(first):
+            return first
+    return _shorten_word(text, fits, start if len(words) == 1 else 1)
+
+
+def _shorten_word(text: str, fits: Callable[[str], bool], start: float) -> str:
+    """Like ``_shorten``, but by characters, for text that is one word or a path."""
+    if fits(text):
+        return text
+    keep = _most(len(text) - 1, lambda count: fits(_without_middle(text, count, start)))
+    return _without_middle(text, keep, start)
+
+
+def _most(high: int, fits: Callable[[int], bool]) -> int:
+    """The highest number up to ``high`` that ``fits``, or 0."""
+    low = 0
     while low < high:
-        keep = (low + high + 1) // 2
-        if fits(_without_middle(text, keep, start)):
-            low = keep
+        middle = (low + high + 1) // 2
+        if fits(middle):
+            low = middle
         else:
-            high = keep - 1
-    return _without_middle(text, low, start)
+            high = middle - 1
+    return low
+
+
+def _without_words(words: list[str], keep: int, start: float) -> str:
+    before = math.ceil(keep * start)
+    first, last = " ".join(words[:before]), " ".join(words[len(words) - (keep - before):])
+    return f"{first} {_ELLIPSIS} {last}" if last else first.rstrip(" ,;:.") + _ELLIPSIS
 
 
 def _without_middle(text: str, keep: int, start: float) -> str:
@@ -139,7 +169,7 @@ def _without_middle(text: str, keep: int, start: float) -> str:
 
 def _shorten_path(path: str, width: float) -> str:
     """A path for the mono font. Most of what is kept is its end, the file name."""
-    return _shorten(_clean(path), lambda text: _mono_width(text) <= width, start=0.3)
+    return _shorten_word(_clean(path), lambda text: _mono_width(text) <= width, start=0.3)
 
 
 def _number(count: int, noun: str) -> str:
@@ -553,7 +583,7 @@ def _card_content(area: Area, system_map: SystemMap, width: int, foundation: boo
     parts = [_titled("h4", "name", area.name, name, icon_html("focus", 16) if focus else "")]
     if area.role or hint:
         text, kind = (area.role, "role") if area.role else (hint, "role hint")
-        role = _shorten(_clean(text), lambda text: _line_count(text, inner, 14) <= 2)
+        role = _shorten(_clean(text), lambda text: _line_count(text, inner, 14) <= 2, start=1)
         parts.append(_titled("p", kind, text, role))
         height += 20 * _line_count(role, inner, 14)
 
