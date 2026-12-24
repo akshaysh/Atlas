@@ -618,15 +618,17 @@ class FlowchartTests(PanelTestCase):
         name = "check_workspace_permissions.py"
         # The label takes one line, two lines, and more than there is room for.
         for label in ("Pass?", "Do the independent checks pass?", "Do all the checks pass? " * 9):
-            for subtitle in (name, name.upper(), "W" * 30):
+            for subtitle in (name, name.upper(), "W" * 30, "W-" + "W" * 28):
                 for kind in flow_view.NODE_KINDS:
                     with self.subTest(label=label, subtitle=subtitle, kind=kind):
                         node = FlowNode("a", label, subtitle, kind)
-                        self.check_panel(render_flowchart_panel(FlowchartDiagram((node,), ())))
+                        panel = render_flowchart_panel(FlowchartDiagram((node,), ()))
+                        self.check_panel(panel)
+                        if len(label) < 40:
+                            self.assertNotIn("…", panel)
                         lines = flow_view._text_lines(flow_view._Shape(node, 0, 0))
                         shown = [line for style, _, line in lines if style == "d-sub"]
-                        if kind == "decision" or subtitle != "W" * 30:
-                            self.assertEqual("".join(shown), subtitle)
+                        self.assertEqual("".join(shown), subtitle)
                         if subtitle == name:
                             self.assertEqual(shown, [name])
                         if len(label) < 40:
@@ -677,7 +679,7 @@ class FlowchartTests(PanelTestCase):
                          for n in ((r.source.row, r.leaves), (r.target.row, r.arrives))]
                 if any(sides.count(side) > 4 for side in sides):
                     continue  # more lines than there is room for at one node
-                boxes = [(s.x - 160, s.y - 36, s.x + 160, s.y + 36) for s in shapes]
+                boxes = [(s.x - 160, s.y - 40, s.x + 160, s.y + 40) for s in shapes]
                 check_lines(self, boxes, [route.points for route in routes])
 
 

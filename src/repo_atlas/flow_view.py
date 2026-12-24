@@ -15,7 +15,6 @@ from __future__ import annotations
 import html
 import math
 from collections import defaultdict
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from repo_atlas.arch_view import (
@@ -170,7 +169,7 @@ def _from_route(route: MainRouteView) -> FlowchartDiagram:
 
 _MARGIN = 32
 _WIDTH = 320  # so that a subtitle of 36 characters fits on one line, also in a diamond
-_HEIGHT, _DECISION_HEIGHT = 72, 164  # a diamond has room for a file name below two lines
+_HEIGHT, _DECISION_HEIGHT = 80, 164  # each has room for two lines of label and of subtitle
 _MAX_COLUMNS = 4
 _SLOTS = (14, 26)  # offsets of lines from the middle of a node's side
 _LANE = 16
@@ -528,7 +527,11 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
             line = f"{line} {words.pop(0)}".strip()
         if words and not fits(words[0]):
             start = f"{line} " if line else ""
-            count = _break_place(words[0], lambda part: fits(start + part))
+            most = _most(len(words[0]) - 1, lambda count: fits(start + words[0][:count]))
+            count = _break_place(words[0], most)
+            # Not after a separator if only a later break leaves a rest that fits.
+            if not fits(" ".join(words)[count:]) and fits(" ".join(words)[most:]):
+                count = most
             line = (start + words[0][:count]).strip()
             words[0] = words[0][count:]
         if not line:  # no room for a single character
@@ -540,9 +543,8 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
     return [*lines, _fit(rest, width, size)], fits(rest)
 
 
-def _break_place(word: str, fits: Callable[[str], bool]) -> int:
-    """How many characters of ``word`` to keep on a line, up to a separator if it has one."""
-    most = _most(len(word) - 1, lambda count: fits(word[:count]))
+def _break_place(word: str, most: int) -> int:
+    """Where to break ``word``: after its last separator up to ``most``, or else there."""
     return max((i for i in range(1, most + 1) if word[i - 1] in "/\\_-.:"), default=most)
 
 
@@ -550,13 +552,11 @@ def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
     """Class, height and markup of each line of text in a shape.
 
     More lines leave less width in a diamond or an oval, so the fewest that hold all of
-    the text are taken. Only a diamond has the height for a subtitle of two lines. If the
-    label is too long in any case, the subtitle is still whole where it can be.
+    the text are taken. If the label is too long in any case, the subtitle is still whole
+    where it can be.
     """
     node = shape.node
-    counts = [(1, 1), (2, 1)] if node.subtitle else [(1, 0), (2, 0)]
-    if node.subtitle and node.kind == "decision":
-        counts += [(1, 2), (2, 2)]
+    counts = [(1, 1), (2, 1), (1, 2), (2, 2)] if node.subtitle else [(1, 0), (2, 0)]
     best: list[tuple[str, int, str]] = []
     best_rank = (False, 0, 0)
     for titles, subtitles in counts:
