@@ -220,10 +220,12 @@ class LayoutTokens:
 class BrandMeta:
     label: str
     footer: str
+    subtitle: str = ""
 
     def __post_init__(self) -> None:
         _check_text("label", self.label)
         _check_text("footer", self.footer)
+        _check_text("subtitle", self.subtitle)
 
 
 @dataclass(frozen=True)
