@@ -91,6 +91,7 @@ This prints one deterministic JSON object:
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
    - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
+   - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes** and **18 edges**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
    - Keep edge labels to 18 characters (16 in the flow) and the subtitle of a decision to 36.
 3. Go through the **Architecture Completeness Checklist**. Add only what the code backs up:
    - [ ] **Actors + return paths** — every person, CLI caller, or outside service that starts work is an `external` node, and an edge shows what it gets back (report, response, exit status).
