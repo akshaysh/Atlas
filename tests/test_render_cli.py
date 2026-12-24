@@ -90,13 +90,21 @@ class Tags(HTMLParser):
         self.tags.append((tag, dict(attrs)))
 
 
+ALL_TABS = ["Architecture", "Flow", "Code Map", "Areas", "Health", "Index"]
+EXECUTIVE_TABS = ["Architecture", "Flow", "Health"]
+
+
 def tab_names(document):
     return re.findall(r'role="tab" [^>]*>([^<]*)<', document)
 
 
 def panel(document, key):
-    return re.search(rf'<section role="tabpanel" id="panel-{key}".*?</section>',
-                     document, re.DOTALL)[0]
+    return re.search(rf'<section role="tabpanel" id="panel-{key}".*?'
+                     r'(?=<section role="tabpanel"|</main>)', document, re.DOTALL)[0]
+
+
+def title_of(document):
+    return re.search(r'<h1 title="[^"]*">([^<]*)</h1>', document)[1]
 
 
 class TestMermaid(unittest.TestCase):
@@ -166,15 +174,27 @@ class TestReports(unittest.TestCase):
         self.assertIn("&lt;script&gt;alert", document)
         parsed = Tags(document)
         self.assertEqual(sum(tag == "script" for tag, _ in parsed.tags), 1)
-        self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 5)
-        self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 5)
+        self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 6)
+        self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 6)
 
-    def test_the_map_is_the_first_tab(self):
+    def test_six_tabs_and_the_architecture_is_first(self):
         document = render_html(sample_graph())
-        self.assertEqual(tab_names(document), ["Map", "Main route", "Areas", "Health", "Index"])
-        self.assertIn(render_map(build_map(sample_graph())), document)
-        opened = build_map(sample_graph(), detail="standard")
-        self.assertIn(render_map(opened), render_html(sample_graph(), system_map=opened))
+        self.assertEqual(tab_names(document), ALL_TABS)
+        tabs = [a for _, a in Tags(document).tags if a.get("role") == "tab"]
+        self.assertEqual([(a["id"], a["aria-controls"]) for a in tabs], [
+            (f"tab-{key}", f"panel-{key}")
+            for key in ("arch", "route", "map", "areas", "health", "index")])
+        self.assertEqual([a["aria-selected"] for a in tabs], ["true"] + ["false"] * 5)
+        self.assertIn('data-start="tab-arch"', document)
+        # The separator stands between the overview and the pages for developers.
+        before, _, after = document.partition('<span class="tab-gap"')
+        self.assertEqual((before.count('role="tab" '), after.count('role="tab" ')), (2, 4))
+
+    def test_the_code_map_is_compact(self):
+        for detail in ("overview", "standard"):
+            system_map = build_map(sample_graph(), detail=detail)
+            document = render_html(sample_graph(), system_map=system_map)
+            self.assertIn(render_map(system_map, compact=True), panel(document, "map"))
         self.assertIn("## Architecture", render_markdown(sample_graph()))
 
 
@@ -216,6 +236,24 @@ DEMO = {
 }
 
 
+BLUEPRINT = {
+    "nodes": [{"id": "a", "title": "Front door", "area": "core"},
+              {"id": "b", "title": "Cellar", "area": "nowhere"}],
+    "edges": [{"source": "a", "target": "b"}],
+    "flow": {"nodes": [{"id": "x", "label": "Knock", "kind": "start", "area": "core"},
+                       {"id": "y", "label": "Enter", "kind": "end", "area": "nowhere"}],
+             "edges": [{"source": "x", "target": "y", "kind": "happy"}]},
+}
+
+
+def make_layers():
+    """Three files, of which the first also skips a level."""
+    return RepoGraph(
+        "/tmp/layers",
+        modules=tuple(Module(name, f"{name}.py", "", "other") for name in "abc"),
+        dependencies=(Dependency("a", "b"), Dependency("a", "c"), Dependency("b", "c")))
+
+
 class DemoCase(unittest.TestCase):
     """A small repository in ``self.repo``."""
 
@@ -241,21 +279,110 @@ class DemoCase(unittest.TestCase):
 
 
 class TestViewer(DemoCase):
-    def test_one_fact_line_above_the_tabs(self):
+    def test_quiet_top_bar(self):
+        document = self.html(profile=BUILTIN_PRESETS["parchment"])
+        bar = re.search(r'<header class="topbar">.*?</header>', document, re.DOTALL)[0]
+        self.assertIn('role="tablist"', bar)
+        self.assertIn('id="theme-toggle"', bar)
+        self.assertNotIn("Repo Atlas", document)
+        self.assertNotIn("parchment", document)
+        self.assertNotIn('class="badge', document)
+        self.assertNotIn('class="subtitle"', document)  # there is nothing to say
+        self.assertRegex(document, r"\.topbar \{[^}]*height: 52px;")
+
+    def test_title_and_subtitle(self):
+        self.assertEqual(title_of(self.html()), "pkg")  # of the map
+        (self.repo / "pyproject.toml").write_text('[project]\nname = "my <tool>"\n',
+                                                  encoding="utf-8")
+        self.write(".atlas-story.json", {"subject": "Told", "sentence": "What it is for."})
+        document = self.html()
+        self.assertEqual(title_of(document), "my &lt;tool&gt;")
+        self.assertIn("<title>my &lt;tool&gt;</title>", document)
+        self.assertIn('<p class="subtitle" title="What it is for.">What it is for.</p>', document)
+        base = load_profile()
+        brand = replace(base, brand=replace(base.brand, label="Acme", subtitle="Makes things"))
+        document = self.html(profile=brand)
+        self.assertEqual(title_of(document), "Acme")
+        self.assertIn(">Makes things</p>", document)
+
+    def test_an_unusable_pyproject_gives_no_title(self):
+        for content in (b"[project", b"\xff", b"project = 1", b"[project]\nname = 1",
+                        b"[project]\nname = ' '", b"[tool.x]\ny = 1", b"#" * 300_000):
+            with self.subTest(content[:20]):
+                (self.repo / "pyproject.toml").write_bytes(content)
+                self.assertEqual(title_of(self.html()), "pkg")
+
+    def test_a_source_folder_is_not_the_title(self):
+        graph = RepoGraph("/tmp/no-such-repo", modules=(
+            Module("src.a", "src/a.py", "src", "other"),))
+        self.assertEqual(build_map(graph).title, "src")
+        self.assertEqual(title_of(render_html(graph)), "no-such-repo")
+
+    def test_facts_and_scope(self):
         document = self.html()
         self.assertEqual(re.findall(r'<p class="facts"[^>]*>(.*?)</p>', document), [
-            "3 areas · 6 files · 415 lines · 0 tangles · scope: package"])
-        self.assertLess(document.index('id="facts"'), document.index('role="tablist"'))
-        self.assertNotIn("metrics", document)
+            "3 areas · 6 files · 415 lines · 0 tangles"])
+        self.assertIn('id="facts"', panel(document, "map"))
+        self.assertIn("scope: package<", panel(document, "health"))
         self.assertIn("scope: full-repo · 2 more files outside the map",
-                      self.html(brief=AtlasBrief(scope="full-repo")))
+                      panel(self.html(brief=AtlasBrief(scope="full-repo")), "health"))
+
+    def test_diagrams_fit_the_viewport(self):
+        document = self.html()
+        self.assertIn(".stage .diagram-svg { width: 100%; height: auto; max-height: 74vh; }",
+                      document)
+        for key in ("arch", "route"):
+            tags = [a.get("class") for _, a in Tags(panel(document, key)).tags]
+            self.assertEqual((tags.count("canvas-card"), tags.count("diagram-svg")), (1, 1))
+        for key in ("arch", "route", "map"):
+            content = panel(document, key)
+            self.assertIn('<div class="canvas-card">', content)
+            self.assertIn(f'<pattern id="dots-{key}"', content)
+
+    def test_the_map_shrinks_with_its_frame(self):
+        text = panel(self.html(), "map")
+        self.assertIn("container-type: inline-size", text)
+        steps = [(int(width), float(zoom)) for width, zoom in re.findall(
+            r"@container \(max-width: (\d+)px\) \{ \.map-frame \.canvas \{ zoom: ([\d.]+);", text)]
+        self.assertEqual(steps, sorted(steps, reverse=True))
+        self.assertEqual(steps[0][0], 1439)
+        # Each step fits down to where the next one takes over.
+        for (_, zoom), (narrower, _) in zip(steps, steps[1:]):
+            self.assertLessEqual(round(1440 * zoom), narrower + 1)
+
+    def test_the_map_has_a_short_legend(self):
+        document = render_html(sample_graph())
+        text = panel(document, "map")
+        for name in ("eyebrow", "totals", "title"):
+            self.assertRegex(text, rf"\.map-frame \.{name}\b[^{{}}]*\{{ display: none; \}}")
+        self.assertRegex(text, r"\.map-frame \.system-map \.legend \{ display: none; \}")
+        legend = re.search(r'<div class="map-legend">.*?</div>', text)[0]
+        self.assertEqual(re.sub(r"<[^>]*>", " ", legend).split(),
+                         "Legend Depends on More imports Tangled".split())
+        self.assertIn("<summary>Not drawn</summary>\n"
+                      "<ul><li>Outside the map: 1 file</li></ul>", text)
+        everything = RepoGraph("/tmp/two", modules=make_layers().modules[:2],
+                               dependencies=make_layers().dependencies[:1])
+        self.assertNotIn('<details class="undrawn">', panel(render_html(everything), "map"))
+        text = panel(render_html(make_layers()), "map")
+        self.assertIn('<details class="undrawn"><summary>Not drawn: 1 connection</summary>', text)
+        self.assertIn("<li>a.py to c.py (1)</li>", text)
+
+    def test_an_empty_map(self):
+        text = panel(render_html(RepoGraph("/tmp/empty")), "map")
+        self.assertIn('class="at sentence empty"', text)
+        self.assertNotIn('<div class="map-legend">', text)
 
     def test_every_card_opens_an_area(self):
-        tags = Tags(self.html()).tags
-        cards = [a for _, a in tags if "data-area" in a]
+        document = self.html()
+        tags = Tags(document).tags
         names = {"Entry points", "core", "store"}
-        self.assertEqual({a["data-area"] for a in cards}, names)
-        self.assertEqual({(a["tabindex"], a["role"]) for a in cards}, {("0", "button")})
+        for key in ("arch", "route", "map"):
+            cards = [a for _, a in Tags(panel(document, key)).tags if "data-area" in a]
+            self.assertEqual({a["data-area"] for a in cards}, names)
+            self.assertEqual({(a["tabindex"], a["role"]) for a in cards}, {("0", "button")})
+        self.assertIn("closest('[data-area], [data-goto]')", document)
+        self.assertIn("getElementById('tab-areas')", document)
         self.assertEqual({a["data-region"] for _, a in tags if "data-region" in a}, names)
         self.assertEqual({a["value"] for tag, a in tags if tag == "option"}, names)
         self.assertLessEqual({a["data-goto"] for _, a in tags if "data-goto" in a}, names)
@@ -277,23 +404,30 @@ class TestViewer(DemoCase):
 
     def test_main_route(self):
         route = panel(self.html(), "route")
-        self.assertEqual(re.findall(r'data-goto="([^"]*)"', route),
+        self.assertEqual(re.findall(r'data-area="([^"]*)"', route),
                          ["Entry points", "core", "store"])
+        self.assertIn("Does the &lt;b&gt;work&lt;/b&gt;.", route)  # a hint says what it is
         self.write(".atlas-story.json", {"main_route": [
             {"label": "Check <it>", "detail": "Valid?", "stop": "Refused"},
             {"label": "Build", "loop": "Check"}]})
         route = panel(self.html(), "route")
-        for text in ("Check &lt;it&gt;", "Valid?", "Can stop here: Refused",
-                     "Can go back to: Check"):
+        for text in ("Check &lt;it&gt;", "Valid?", ">Refused<", "can go back to “Check”"):
             self.assertIn(text, route)
-        self.assertNotIn("data-goto", route)
+        self.assertFalse(any("data-area" in a for _, a in Tags(route).tags))
+
+    def test_all_entrypoints_are_listed(self):
+        (self.repo / "pkg/web.py").write_text(
+            "@app.get('/x')\ndef x():\n    pass\n", encoding="utf-8")
+        for audience, opened in (("architect", ""), ("maintainer", " open")):
+            route = panel(self.html(brief=AtlasBrief(audience=audience)), "route")
+            self.assertIn(f'<details class="card-box"{opened}><summary>All entrypoints (2)<', route)
 
     def test_a_story_route_is_the_main_route(self):
         self.write(".atlas-story.json", {"routes": [{"title": "A run", "steps": [
             {"name": "Check", "role": "Valid?", "evidence": ["x"], "can_end_as": "Refused"},
             {"name": "Build"}], "goes_back": [{"from": "Build", "to": "Check"}]}]})
         route = panel(self.html(), "route")
-        for text in ("Valid?", "Can stop here: Refused", "Can go back to: Check"):
+        for text in ("Valid?", ">Refused<", "From Build to Check: Loop"):
             self.assertIn(text, route)
 
     def test_region(self):
@@ -304,6 +438,8 @@ class TestViewer(DemoCase):
         self.assertIn("pkg/core/run.py", files)
         self.assertIn("3 lines", files)
         self.assertIn('data-goto="store"', needs)
+        self.assertEqual(region.count('<div class="card-box"><h3>'), 3)
+        self.assertRegex(self.html(), r"\.card-box \{[^}]*background: var\(--surface\);")
 
     def test_health(self):
         health = panel(self.html(), "health")
@@ -311,8 +447,17 @@ class TestViewer(DemoCase):
             "Tangles (0)", "Unreadable files (1)", "Large files (1)", "Apparently unused (3)"])
         for path in ("pkg/store/broken.py", "pkg/store/disk.py", "pkg/core/extra.py"):
             self.assertIn(path, health)
+        def chips(text):
+            return re.findall(r'<li class="(chip[^"]*)"><strong>(\d+)</strong>([^<]*)</li>', text)
+
+        self.assertEqual(chips(health), [
+            ("chip", "0", "Tangles"), ("chip alert", "1", "Unreadable"),
+            ("chip", "1", "Large files"), ("chip", "3", "Apparently unused")])
+        self.assertEqual(health.count('<section class="card-box">'), 4)
+        self.assertIn('<td class="num">403</td>', health)
         health = panel(render_html(sample_graph()), "health")
         self.assertIn("Tangles (2)", health)  # of areas and of files
+        self.assertEqual(chips(health)[0], ("chip alert", "2", "Tangles"))
 
     def test_index(self):
         for scope, checked in (("package", False), ("area:core", False), ("full-repo", True)):
@@ -324,25 +469,37 @@ class TestViewer(DemoCase):
             rows = {a["data-search"].split()[0]: "data-test" in a
                     for _, a in tags if "data-search" in a}
             self.assertEqual(rows, {path: path.startswith("tests/") for path in DEMO})
+            index = panel(document, "index")
+            self.assertRegex(index, r'^<section[^>]*>\n<div class="card-box">')
+            self.assertIn('id="index-count" role="status"', index)
+            self.assertIn("Include tests &amp; docs", index)
+            self.assertEqual(index.count('<td class="num">'), 3 * len(DEMO))
+        self.assertIn("' files shown'", document)
+        self.assertIn("font-variant-numeric: tabular-nums", document)
 
     def test_audiences(self):
         pages = {name: self.html(brief=AtlasBrief(audience=name))
                  for name in ("executive", "architect", "maintainer")}
         self.assertEqual(pages["architect"], self.html())
-        self.assertEqual(tab_names(pages["executive"]), ["Map", "Main route", "Areas", "Health"])
-        self.assertNotIn('id="panel-index"', pages["executive"])
-        self.assertNotIn('id="index-search"', pages["executive"])
+        self.assertEqual(tab_names(pages["executive"]), EXECUTIVE_TABS)
+        for key in ("map", "areas", "index"):
+            self.assertNotIn(f'id="tab-{key}"', pages["executive"])
+            self.assertNotIn(f'id="panel-{key}"', pages["executive"])
+        # Nothing looks as if it led to a tab that is not there.
+        self.assertFalse(any({"data-area", "data-goto"} & set(a)
+                             for _, a in Tags(pages["executive"]).tags))
         for name in ("architect", "maintainer"):
-            self.assertEqual(len(tab_names(pages[name])), 5)
+            self.assertEqual(tab_names(pages[name]), ALL_TABS)
         listed = '<span class="path">pkg/core/run.py</span> <span class="count">3 lines</span>'
-        self.assertNotIn(listed, panel(pages["executive"], "areas"))
         self.assertIn(listed, panel(pages["architect"], "areas"))
         importer = '1: <span class="path">pkg.core.run</span>'
         self.assertNotIn(importer, panel(pages["architect"], "index"))
         self.assertIn(importer, panel(pages["maintainer"], "index"))
 
     def test_the_scope_can_be_an_area(self):
-        self.assertIn('data-start="tab-map"', self.html())
+        self.assertIn('data-start="tab-arch"', self.html())
+        self.assertIn('data-start="tab-arch"', self.html(
+            brief=AtlasBrief(audience="executive", scope="area:store")))
         document = self.html(brief=AtlasBrief(scope="area:store"))
         self.assertIn('data-start="tab-areas"', document)
         self.assertIn('<option value="store" selected>', document)
@@ -351,7 +508,11 @@ class TestViewer(DemoCase):
 
     def test_no_style_violations(self):
         base = load_profile()
-        custom = replace(base, name="custom", light=replace(base.light, accent="#123456"))
+        custom = replace(base, name="custom", light=replace(base.light, accent="#123456"),
+                         brand=replace(base.brand, label="Acme", subtitle="#abc", footer="x"))
+        self.assertEqual(set(BUILTIN_PRESETS), {
+            "yggdrasil", "parchment", "claude-editorial", "cool-editorial"})
+        self.write(".atlas-arch.json", BLUEPRINT)
         for profile in (*BUILTIN_PRESETS.values(), custom):
             for audience in ("executive", "architect", "maintainer"):
                 document = self.html(profile=profile, brief=AtlasBrief(audience=audience))
@@ -375,6 +536,21 @@ class TestBuildAtlas(DemoCase):
         self.assertEqual(files["report.md"].count("```mermaid"), 3)
         self.assertEqual(build_atlas(self.repo), files)
 
+    def test_a_blueprint_is_loaded_if_there_is_one(self):
+        self.assertNotIn("Front door", self.html())
+        self.write(".atlas-arch.json", BLUEPRINT)
+        document = self.html()
+        self.assertIn("Front door", panel(document, "arch"))
+        self.assertIn("Knock", panel(document, "route"))
+        for key in ("arch", "route"):  # an unknown area is no link
+            self.assertEqual(re.findall(r'data-area="([^"]*)"', panel(document, key)), ["core"])
+        document = self.html(session=self.session(rename_areas={"core": "Brain"}))
+        for key in ("arch", "route"):
+            self.assertEqual(re.findall(r'data-area="([^"]*)"', panel(document, key)), ["Brain"])
+        self.write(".atlas-arch.json", {"nodes": []})
+        with self.assertRaisesRegex(ValueError, "atlas-arch.json"):
+            self.html()
+
     def test_same_as_the_cli(self):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main([str(self.repo), "--out", str(self.root / "out")]), 0)
@@ -386,10 +562,10 @@ class TestBuildAtlas(DemoCase):
         (self.repo / "looks").mkdir()
         self.write("looks/brand.json", {"light": {"accent": "#123456"}})
         document = self.html()
-        self.assertEqual(len(tab_names(document)), 4)
+        self.assertEqual(tab_names(document), EXECUTIVE_TABS)
         self.assertIn("--accent: #123456;", document)
         document = self.html(brief=AtlasBrief(design="cool-editorial"))
-        self.assertEqual(len(tab_names(document)), 5)
+        self.assertEqual(tab_names(document), ALL_TABS)
         self.assertIn("--accent: #bf4520;", document)
         self.assertIn("--accent: #123456;", self.html(profile=load_profile(
             self.repo / "looks/brand.json"), brief=AtlasBrief(design="cool-editorial")))
@@ -407,14 +583,14 @@ class TestBuildAtlas(DemoCase):
 
     def test_session_overrides(self):
         document = self.html(expand=["Brain"], session=self.session(
-            AtlasBrief(audience="executive", scope="area:Brain"),
+            AtlasBrief(scope="area:Brain"),
             rename_areas={"core": "Brain"}, focus_area="core", title="My title",
             sentence="It works.", main_route_steps=({"name": "Go", "can_end_as": "Done"},)))
-        self.assertEqual(len(tab_names(document)), 4)
         self.assertRegex(document, 'class="at card focus" data-area="Brain"')
         self.assertNotIn('data-area="core"', document)
         self.assertIn('<option value="Brain" selected>', document)
-        for text in ("My title", "It works.", "Can stop here: Done"):
+        self.assertEqual(title_of(document), "My title")
+        for text in ("It works.", "Done"):
             self.assertIn(text, document)
 
     def test_excluded_paths_leave_no_trace(self):
@@ -462,10 +638,10 @@ class TestDesign(unittest.TestCase):
 
     def test_brand_text_is_escaped(self):
         base = load_profile()
-        profile = replace(base, name='n"&lt', brand=replace(
+        profile = replace(base, brand=replace(
             base.brand, label='A & B "x"', footer="&copy 'me'"))
         document = render_html(sample_graph(), profile=profile)
-        for text in ("n&quot;&amp;lt", "A &amp; B &quot;x&quot;", "&amp;copy &#x27;me&#x27;"):
+        for text in ("A &amp; B &quot;x&quot;", "&amp;copy &#x27;me&#x27;"):
             self.assertIn(text, document)
 
     def test_mermaid_has_no_directives(self):
@@ -661,7 +837,7 @@ class TestCli(unittest.TestCase):
     def test_init_profile_in_a_directory_is_discovered(self):
         self.assertEqual(self.run_main("init-profile", str(self.repo), "--name", "Acme")[0], 0)
         self.assertEqual(self.run_main(str(self.repo), "--out", str(self.out))[0], 0)
-        self.assertIn("<strong>Acme</strong>", self.report())
+        self.assertEqual(title_of(self.report()), "Acme")
 
     def test_init_profile_rejects_invalid_input(self):
         path = self.root / "bad" / "p.json"
@@ -740,7 +916,7 @@ class TestSessionCli(DemoCase):
         base = [self.repo, "--out", self.out]
         self.run_main(*base, "--audience", "executive", "--target", "slides",
                       "--scope", "area:core")
-        self.assertEqual(len(tab_names(self.report())), 4)
+        self.assertEqual(tab_names(self.report()), EXECUTIVE_TABS)
         self.assertIn("scope: area:core", self.report())
         brief = self.root / "brief.json"
         brief.write_text('{"audience": "maintainer", "scope": "full-repo"}', encoding="utf-8")

@@ -14,6 +14,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from repo_atlas.arch_view import ARCH_FILENAME
 from repo_atlas.brief import AUDIENCES, BRIEF_FILENAME, SCOPES, TARGETS, load_brief
 from repo_atlas.design import (
     BUILTIN_PRESETS,
@@ -85,7 +86,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("target_repo",
                         help="directory of the repository to analyze; its files "
                              f"{AREAS_FILENAME} and {STORY_FILENAME}, if any, set the areas "
-                             "and the words of the system map")
+                             "and the words of the system map, and "
+                             f"{ARCH_FILENAME} the architecture and flow diagrams")
     parser.add_argument("--out", required=True, metavar="DIR",
                         help="directory for graph.json, report.md and report.html")
     parser.add_argument("--max-depth", type=_depth, default=4, metavar="N",
