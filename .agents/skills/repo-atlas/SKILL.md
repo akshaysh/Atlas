@@ -1,6 +1,6 @@
 ---
 name: repo-atlas
-description: Generate and iteratively refine a question-driven repository architecture atlas (Map, Main route, Areas, Health, Index) using a closed 4-question deterministic intake and declarative AtlasSession refinements.
+description: Generate and iteratively refine a question-driven repository architecture atlas (Architecture, Flow, Code Map, Areas, Health, Index) using a closed 4-question deterministic intake and declarative AtlasSession refinements.
 ---
 
 # Repo Atlas — Local Agent Skill
@@ -21,8 +21,8 @@ Use this skill when the user wants to understand, map, document, or iteratively 
 If the user has not already chosen these, ask them concisely with defaults pre-selected:
 
 1. **Audience (`--audience`):**
-   - `architect` *(default)* — Balanced 5-tab atlas (`Map`, `Main route`, `Areas`, `Health`, `Index`)
-   - `executive` — High-level overview (`Map`, `Main route`, `Health`; hides `Index` and per-file line counts)
+   - `architect` *(default)* — Full 6-tab atlas (`Architecture`, `Flow` | `Code Map`, `Areas`, `Health`, `Index`)
+   - `executive` — High-level overview (`Architecture`, `Flow`, `Health`; hides `Code Map`, `Areas`, and `Index`)
    - `maintainer` — Full detail (module names, full import lists, health hotspots, searchable `Index`)
 2. **Target (`--target`):**
    - `web` *(default)* — Interactive offline single-file `report.html`
