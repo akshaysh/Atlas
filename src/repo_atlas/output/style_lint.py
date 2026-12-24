@@ -45,8 +45,9 @@ class StyleViolation:
 # Includes #rgba, which is as much a color as the longer forms. Anything may come
 # before the "#", as it always starts a new CSS token: "solid#123456" has a color.
 _HEX = re.compile(r"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])", re.IGNORECASE)
-# A URL without a scheme but with two slashes is fetched over the network too.
-_EXTERNAL = re.compile(r"(?:https?:)?//", re.IGNORECASE)
+# A URL without a scheme but with two slashes is fetched over the network too, and browsers
+# read a backslash as a slash and add slashes that are missing after a scheme.
+_EXTERNAL = re.compile(r"https?:|[/\\]{2}", re.IGNORECASE)
 _NUMBER = r"[+-]?(?:[0-9]++(?:\.[0-9]++)?|\.[0-9]++)(?:e[+-]?[0-9]++)?"
 _CHANNEL = re.compile(rf"({_NUMBER})(%?)", re.IGNORECASE)
 # Only plain numbers: a color with var() or calc() in it is not known here.
@@ -54,7 +55,15 @@ _RGB = re.compile(
     rf"(?<![\w-])rgba?\(\s*+{_NUMBER}%?(?:(?:\s*+[,/]\s*+|\s++){_NUMBER}%?){{2,3}}\s*+\)",
     re.IGNORECASE,
 )
-_COLOR_ATTRIBUTES = {"fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"}
+_COLOR_ATTRIBUTES = {
+    "fill",
+    "stroke",
+    "color",
+    "bgcolor",
+    "stop-color",
+    "flood-color",
+    "lighting-color",
+}
 _URL_ATTRIBUTES = {"mask", "clip-path", "marker-start", "marker-mid", "marker-end", "cursor"}
 _HREF = ("href", "xlink:href")
 _ASSET_ATTRIBUTES = {
@@ -171,6 +180,7 @@ _COMMENT = re.compile(rf"{_URL}|{_STRING}|(?P<comment>/\*.*?(?:\*/|\Z)|<!\[CDATA
 _OPAQUE = re.compile(rf"@import\s*+(?P<target>{_URL}|{_STRING})|{_URL}|{_STRING}|\\.", _FLAGS)
 _URLS = re.compile(_URL, _FLAGS)
 _NAMESPACE = re.compile(r"@namespace\s+(?:[\w-]+\s+)?\Z", re.IGNORECASE)  # a name, not loaded
+_IMAGE_SET = re.compile(r"image-set\((?:[^;{}()]|\([^()]*\))*\Z", re.IGNORECASE)  # up to a string
 _SEGMENT = re.compile(r"([^{};]*+)([{};]|\Z)")
 _DECLARATION = re.compile(r"\s*+([\w-]++)\s*+:")
 _EFFECT = re.compile(r"(?:-[a-z]+-)?(box-shadow|text-shadow|filter|backdrop-filter)", re.IGNORECASE)
@@ -253,14 +263,15 @@ class _Linter(HTMLParser):
                 found.append(
                     (match.start(), NO_EXTERNAL_ASSETS, "@import loads an external URL", match[0])
                 )
-            elif (
-                match[0][:4].lower() == "url("
-                and _is_external(_import_url(match[0]))
-                and not _NAMESPACE.search(css, max(0, match.start() - 100), match.start())
-            ):
-                found.append(
-                    (match.start(), NO_EXTERNAL_ASSETS, "url() loads an external URL", match[0])
-                )
+            elif not match["target"] and _is_external(_import_url(match[0])):
+                before = css[max(0, match.start() - 500) : match.start()]
+                if match[0][:4].lower() == "url(":
+                    loads = "" if _NAMESPACE.search(before) else "url()"
+                else:  # a string is a URL in an image-set(), and elsewhere only text
+                    loads = "image-set()" if _IMAGE_SET.search(before) else ""
+                if loads:
+                    message = f"{loads} loads an external URL"
+                    found.append((match.start(), NO_EXTERNAL_ASSETS, message, match[0]))
             return _blank(match[0])
 
         # Neither strings nor URLs, such as url(#fade), contain colors.

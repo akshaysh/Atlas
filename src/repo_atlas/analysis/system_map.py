@@ -76,6 +76,7 @@ class Area:
     files: tuple[MapFile, ...]
     more: int  # other files, not listed; 0 when the level lists none
     used_by: int  # number of other areas that import this one
+    modules: tuple[str, ...] = ()  # names in the graph, one for each file
 
 
 @dataclass(frozen=True)
@@ -271,7 +272,7 @@ def build_map(
 def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     """Check a story against the areas, and mark the files that it shows."""
     where = STORY_FILENAME
-    # "routes" is for the Flow tab, see _main_route_steps in render.py.
+    # "routes" is for the Flow tab, see _main_route_steps in project/content.py.
     data = as_object(
         data, where, ("subject", "sentence", "focus", "bands", "areas", "show", "routes")
     )
@@ -421,7 +422,7 @@ def _named_scope(graph: RepoGraph, scope: str) -> tuple[str, list[_File]]:
     files = _files_in(graph, folder) if folder else []
     if not files:
         raise ValueError(
-            f"scope {scope!r} in {AREAS_FILENAME} matches no package or folder " "with Python files"
+            f"scope {scope!r} in {AREAS_FILENAME} matches no package or folder with Python files"
         )
     return folder.rpartition("/")[2], files
 
@@ -745,4 +746,5 @@ def _area(group: _Group, role: str, used_by: int, level: _Level) -> Area:
         files=tuple(MapFile(file.path, file.lines) for file in listed),
         more=0 if level.at_most == 0 else len(listable) - len(listed),
         used_by=used_by,
+        modules=tuple(file.module for file in group.files),
     )

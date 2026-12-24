@@ -9,20 +9,13 @@ their names in the graph.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 
 from repo_atlas.analysis.models import Flow, Module, RepoGraph
 from repo_atlas.analysis.system_map import (
     STORY_FILENAME,
     SystemMap,
-    _automatic_scope,
-    _count_imports,
-    _File,
-    _files_in,
-    _Group,
     _is_test,
-    _matches,
 )
 from repo_atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
 from repo_atlas.project.brief import AtlasBrief
@@ -167,56 +160,12 @@ def _is_test_or_doc(path: str) -> bool:
 
 
 def _locate_areas(graph: RepoGraph, system_map: SystemMap) -> dict[str, str]:
-    """The area of each module on the map, by the module's name.
-
-    The map lists paths relative to its scope but does not say which folder that
-    is, so this looks for the folder whose files give the map's own numbers.
-    """
-    if not system_map.areas:
-        return {}
-    for files in _possible_scopes(graph, system_map):
-        groups = _grouped(files, system_map)
-        if groups and _is_same(graph, groups, system_map):
-            return {file.module: group.name for group in groups for file in group.files}
-    raise ValueError("the system map was not built from this graph")
-
-
-def _possible_scopes(graph: RepoGraph, system_map: SystemMap) -> Iterator[list[_File]]:
-    yield _automatic_scope(graph)[1]
-    # Whatever the scope is, the first path of the map is in it.
-    some_path = f"/{system_map.areas[0].paths[0]}"
-    folders = set()
-    for module in graph.modules:
-        path = f"/{module.path}"
-        start = path.find(some_path)
-        while start >= 0:
-            folders.add(path[1:start])
-            start = path.find(some_path, start + 1)
-    # The title is the name of the folder, unless a story gives another one.
-    for folder in sorted(folders, key=lambda f: (f.rpartition("/")[2] != system_map.title, f)):
-        yield _files_in(graph, folder)
-
-
-def _grouped(files: list[_File], system_map: SystemMap) -> list[_Group] | None:
-    """``files`` by area, or None if one is in no area."""
-    groups = [_Group(area.name, list(area.paths)) for area in system_map.areas]
-    owners = {path: group for group in groups for path in group.paths}
-    for file in files:
-        matching = [path for path in owners if _matches(path, file.path)]
-        if matching:
-            owners[max(matching, key=len)].files.append(file)
-        elif file.path != "__init__.py":
-            return None
-    return groups
-
-
-def _is_same(graph: RepoGraph, groups: list[_Group], system_map: SystemMap) -> bool:
-    return all(
-        (len(group.files), group.lines) == (area.file_count, area.line_count)
-        for group, area in zip(groups, system_map.areas, strict=False)
-    ) and _count_imports(graph, groups) == {
-        (c.source, c.target): c.imports for c in system_map.connections
-    }
+    """The area of each module on the map, by the module's name."""
+    area_of = {name: area.name for area in system_map.areas for name in area.modules}
+    files = sum(area.file_count for area in system_map.areas)
+    if len(area_of) != files or not area_of.keys() <= {module.name for module in graph.modules}:
+        raise ValueError("the system map was not built from this graph")
+    return area_of
 
 
 # -- main route ------------------------------------------------------------

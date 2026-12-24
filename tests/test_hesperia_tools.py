@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -239,6 +240,16 @@ class RedactTests(unittest.TestCase):
 
     def test_redacts_a_private_key_without_an_end(self):
         self.assertEqual(redact_secrets(f"a\n{KEY_BEGIN}\n{KEY_BODY}<b>"), "a\n[REDACTED]<b>")
+
+    def test_redacts_a_private_key_after_one_without_an_end(self):
+        self.assertEqual(
+            redact_secrets(f"{KEY_BEGIN}\n{KEY_BODY}(cut)\n{PEM}\nb"), "[REDACTED][REDACTED]\nb"
+        )
+
+    def test_many_private_keys_without_an_end(self):
+        start = time.perf_counter()
+        redact_secrets(f"{KEY_BEGIN}(" * 20_000)  # took half a minute when each searched the rest
+        self.assertLess(time.perf_counter() - start, 5)
 
     def test_keeps_other_text(self):
         for text in (

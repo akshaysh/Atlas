@@ -555,19 +555,20 @@ class _Analyzer:
         stack: list[ast.AST] = list(reversed(source.tree.body))
         while stack:
             node = stack.pop()
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
                 factory = _dotted(node.value.func)
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 if factory:
                     kind = factory[-1]
                     if kind in _ROUTER_FACTORIES:
                         prefix = _call_str_kwarg(node.value, ("prefix", "url_prefix"))
-                        for target in node.targets:
+                        for target in targets:
                             if isinstance(target, ast.Name):
                                 source.routers.add(target.id)
                                 if prefix:
                                     self._own_router_prefixes[(source.name, target.id)] = prefix
                     elif kind in _CLI_FACTORIES:
-                        for target in node.targets:
+                        for target in targets:
                             if isinstance(target, ast.Name):
                                 source.click_groups.add(target.id)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
@@ -672,7 +673,7 @@ class _Analyzer:
                             old
                             and old[0] == "instance"
                             and bound_val is not None
-                            and ast.dump(old[1]) == ast.dump(bound_val[1])
+                            and _dotted(old[1]) == _dotted(bound_val[1])
                         ):
                             bound_val = None
                         scope.bindings[target.id] = bound_val
@@ -1043,22 +1044,31 @@ class _Analyzer:
                 self._router_mounts.setdefault(target_ref, (parent_ref, mount_prefix))
 
     def _resolve_router_ref(self, source: _Source, expr: ast.expr) -> tuple[str, str] | None:
-        """Resolve a router/blueprint/Click group expression to ``(module_name, var_name)``."""
+        """Resolve a router/blueprint/Click group expression to ``(module_name, var_name)``.
+
+        Imports are followed to the module that defines the variable.
+        """
         names = _dotted(expr)
         if not names or source.scope is None:
             return None
-        if len(names) == 1:
-            binding, owner_scope = source.scope.lookup(names[0])
-            if binding and binding[0] == "import":
-                importer = self.sources[binding[1]]
-                found, is_sub = self._from_target(importer, binding[2], binding[3])
-                if found and not is_sub:
-                    return (found, binding[3])
-            return (owner_scope.module or source.name, names[0])
-        target = self._resolve(source.scope, names[:-1], set())
-        if target and target[0] == "module":
-            return (target[1], names[-1])
-        return None
+        module, name = source.name, names[-1]
+        if len(names) > 1:
+            target = self._resolve(source.scope, names[:-1], set())
+            if not target or target[0] != "module":
+                return None
+            module = target[1]
+        seen: set[tuple[str, str]] = set()
+        while (module, name) not in seen:
+            seen.add((module, name))
+            scope = self.sources[module].scope
+            binding = scope.bindings.get(name) if scope else None
+            if not binding or binding[0] != "import":
+                break
+            found, is_submodule = self._from_target(self.sources[module], *binding[2:])
+            if found is None or is_submodule:
+                break
+            module, name = found, binding[3]
+        return module, name
 
     def _full_router_prefix(self, module: str, var_name: str) -> str:
         """Full URL prefix for ``(module, var_name)`` including parent mounts."""
@@ -1093,9 +1103,12 @@ class _Analyzer:
                 mod_name, sep, attr = target.strip().partition(":")
                 if not sep or not attr:
                     continue
-                source = self.sources.get(mod_name.strip())
-                if source is not None and attr.strip() in source.functions:
-                    found.setdefault((source.name, attr.strip()), []).append(script_name)
+                if mod_name.strip() not in self.sources:
+                    continue
+                # A package often only imports the function from the module that has it.
+                function = self._symbol(mod_name.strip(), attr.strip().split("."), set())
+                if function and function[0] == "def":
+                    found.setdefault((function[1], function[2]), []).append(script_name)
         return found
 
     def _click_command_name(
@@ -1130,13 +1143,51 @@ class _Analyzer:
         found = self._resolve_router_ref(source, expression)
         return found is not None and found[1] in self.sources[found[0]].click_groups
 
+    def _route_label(self, source: _Source, decorator: ast.expr) -> str | None:
+        """Methods and path of a route, if ``decorator`` is one of a router's."""
+        if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
+            return None
+        verb = decorator.func.attr
+        receiver = _dotted(decorator.func.value)
+        if verb not in _HTTP_VERBS | _MULTI_METHOD or not receiver:
+            return None
+        name = receiver[-1]
+        router = self._resolve_router_ref(source, decorator.func.value)
+        if not (
+            name in _ROUTER_NAMES | source.routers
+            or name.endswith(("_app", "_router", "_bp", "_blueprint"))
+            or router is not None
+            and router[1] in self.sources[router[0]].routers
+        ):
+            return None
+        keywords = {k.arg: k.value for k in decorator.keywords}
+        path = decorator.args[0] if decorator.args else keywords.get("path", keywords.get("rule"))
+        if path is None:
+            return None
+        if isinstance(path, ast.Constant) and isinstance(path.value, str):
+            text = path.value
+        else:
+            text = f"<{_code(path)}>"
+        prefix = self._full_router_prefix(*router) if router else ""
+        if prefix:
+            text = _join_url_paths(prefix, text)
+        if verb not in _MULTI_METHOD:
+            return f"{verb.upper()} {text}"
+        methods = keywords.get("methods")
+        if methods is None:
+            return f"GET {text}"
+        listed = sorted(
+            {
+                e.value.upper()
+                for e in getattr(methods, "elts", ())
+                if isinstance(e, ast.Constant) and isinstance(e.value, str)
+            }
+        )
+        return f"{','.join(listed) or 'ROUTE'} {text}"
+
     def _route_flows(self, source: _Source) -> list[tuple[Flow, int, Flow]]:
         if source.tree is None or not source.has_route_decorators:
             return []
-        routers = _ROUTER_NAMES | source.routers
-        router_prefixes = {
-            var: prefix for var in routers if (prefix := self._full_router_prefix(source.name, var))
-        }
         flows: list[tuple[Flow, int, Flow]] = []
         # Walk with each function's scope so handlers in app factories resolve.
         if source.scope is None:
@@ -1155,7 +1206,7 @@ class _Analyzer:
                     inner = self._function_scope(function)
                     pending.append((node.body, inner, f"{function.qualname}.", None))
                     for decorator in node.decorator_list:
-                        label = _route_label(decorator, routers, router_prefixes)
+                        label = self._route_label(source, decorator)
                         if label:
                             flows.extend(
                                 self._flows(
@@ -1283,10 +1334,22 @@ def _walk(
         stack.extend((child, False) for child in reversed(children))
 
 
+def _without_not(test: ast.expr) -> tuple[ast.expr, bool]:
+    """``test`` without any ``not`` before it, and whether they negate it.
+
+    Without recursion, as a file can have more of them in a row than Python can recurse.
+    """
+    negated = False
+    while isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        test, negated = test.operand, not negated
+    return test, negated
+
+
 def _truth_as_main(test: ast.expr) -> bool | None:
     """Value of a condition on ``__name__`` in ``__main__``; None if unknown."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        inner = _truth_as_main(test.operand)
+    test, negated = _without_not(test)
+    if negated:
+        inner = _truth_as_main(test)
         return None if inner is None else not inner
     if isinstance(test, ast.BoolOp):
         values = [_truth_as_main(value) for value in test.values]
@@ -1463,12 +1526,10 @@ def _dotted(expression: ast.expr) -> list[str] | None:
 
 def _is_type_checking(test: ast.expr) -> bool | None:
     """Whether ``test`` is ``TYPE_CHECKING`` / ``typing.TYPE_CHECKING`` (or negated)."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        inner = _is_type_checking(test.operand)
-        return None if inner is None else not inner
+    test, negated = _without_not(test)
     names = _dotted(test)
     if names and names[-1] == "TYPE_CHECKING":
-        return True
+        return not negated
     return None
 
 
@@ -1511,42 +1572,11 @@ def _imports_click(source: _Source) -> bool:
     )
 
 
-def _route_label(
-    decorator: ast.expr, routers: set[str], router_prefixes: dict[str, str] | None = None
-) -> str | None:
-    if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
-        return None
-    verb = decorator.func.attr
-    receiver = _dotted(decorator.func.value)
-    if verb not in _HTTP_VERBS | _MULTI_METHOD or not receiver:
-        return None
-    name = receiver[-1]
-    if name not in routers and not name.endswith(("_app", "_router", "_bp", "_blueprint")):
-        return None
-    keywords = {k.arg: k.value for k in decorator.keywords}
-    path = decorator.args[0] if decorator.args else keywords.get("path", keywords.get("rule"))
-    if path is None:
-        return None
-    if isinstance(path, ast.Constant) and isinstance(path.value, str):
-        text = path.value
-    else:
-        text = f"<{ast.unparse(path)}>"
-    prefix = (router_prefixes or {}).get(name, "")
-    if prefix:
-        text = _join_url_paths(prefix, text)
-    if verb not in _MULTI_METHOD:
-        return f"{verb.upper()} {text}"
-    methods = keywords.get("methods")
-    if methods is None:
-        return f"GET {text}"
-    listed = sorted(
-        {
-            e.value.upper()
-            for e in getattr(methods, "elts", ())
-            if isinstance(e, ast.Constant) and isinstance(e.value, str)
-        }
-    )
-    return f"{','.join(listed) or 'ROUTE'} {text}"
+def _code(expression: ast.expr) -> str:
+    try:
+        return ast.unparse(expression)
+    except RecursionError:  # such as a sum of thousands of parts
+        return "…"
 
 
 def _is_main_guard(node: ast.AST) -> bool:

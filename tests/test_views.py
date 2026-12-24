@@ -273,6 +273,21 @@ class TestScope(ViewsTestCase):
         )
         self.assertEqual(self.located(), {"two/a.py", "two/b.py"})
 
+    def test_identical_twins(self):
+        twin = {"__init__.py": "", "a.py": "from . import b", "b.py": "x = 1"}
+        self.graph = analyze(
+            self,
+            {f"{top}/pkg/{name}": text for top in ("one", "two") for name, text in twin.items()},
+        )
+        self.map = build_map(
+            self.graph,
+            areas={
+                "scope": "two/pkg",
+                "areas": [{"name": "A", "paths": ["a.py"]}, {"name": "B", "paths": ["b.py"]}],
+            },
+        )
+        self.assertEqual(self.located(), {"two/pkg/a.py", "two/pkg/b.py"})
+
     def test_empty_graph(self):
         self.graph = RepoGraph("C:/work/demo")
         self.map = build_map(self.graph)

@@ -103,7 +103,7 @@ class StrandsBedrockBackend:
             answer = _within(self._config.timeout_seconds, lambda: str(agent(prompt)))
         except _OutOfTime:
             raise AgentRunError(
-                "the Strands agent took longer than " f"{self._config.timeout_seconds} seconds"
+                f"the Strands agent took longer than {self._config.timeout_seconds} seconds"
             ) from None
         # Whatever Strands, botocore or the model raise: their types are not known here.
         except Exception as error:

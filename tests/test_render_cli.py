@@ -989,6 +989,7 @@ class TestCli(TempDirCase):
         self.assertEqual((profile.name, profile.extends), ("Acme", "cool-editorial"))
         plain = self.root / "plain.json"
         self.assertEqual(self.run_main("init-profile", str(plain)), (0, ""))
+        self.assertNotIn(b"\r", plain.read_bytes())
         self.assertEqual(load_profile(plain).extends, "yggdrasil")
         before = path.read_bytes()
         status, errors = self.run_main("init-profile", str(path))

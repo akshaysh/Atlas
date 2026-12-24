@@ -71,6 +71,10 @@ class TestExternalAssets(LintCase):
             '<img src="https://cdn.test/a.png">',
             '<img srcset="a.png 1x, //cdn.test/b.png 2x">',
             '<iframe src="https://cdn.test"></iframe>',
+            '<img src="https:/cdn.test/a.png">',
+            r'<img src="\\cdn.test\a.png">',
+            r'<img src="/\cdn.test/a.png">',
+            '<style>a { background: image-set("https://cdn.test/a.png" 1x) }</style>',
             '<video poster="https://cdn.test/a.png"></video>',
             '<object data="https://cdn.test/a.svg"></object>',
             '<svg><image href="https://cdn.test/a.png"/></svg>',
@@ -138,6 +142,9 @@ class TestShadows(LintCase):
 
 
 class TestPalette(LintCase):
+    def test_bgcolor(self):
+        self.check('<td bgcolor="#123456">', "palette-compliance")
+
     def test_off_palette(self):
         for content in (
             "<style>a { color: #123456 }</style>",

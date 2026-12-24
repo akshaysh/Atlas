@@ -88,6 +88,19 @@ def is_reparse_point(root: Path, filename: str) -> bool:
         raise ValueError(f"cannot read {filename}: {error}") from error
 
 
+def read_repo_start(path: Path) -> bytes:
+    """The start of a file of a repository, which is not trusted: no link is followed.
+
+    It is one byte longer than ``MAX_FILE_BYTES`` if the file is larger than that.
+    """
+    if is_link(path):
+        raise ValueError("it is a link")
+    if not path.is_file():
+        raise ValueError("it is not a file")
+    with path.open("rb") as file:
+        return file.read(MAX_FILE_BYTES + 1)
+
+
 def read_repo_json(root: Path, filename: str) -> dict | None:
     """The JSON object in a file at the top of a repository, or None if there is no file.
 
@@ -97,11 +110,7 @@ def read_repo_json(root: Path, filename: str) -> dict | None:
         return None
     try:
         # The root may be reached through a link, but not one to a network share.
-        path = resolve_local(root) / filename
-        if is_link(path):
-            raise ValueError("it is a link")
-        with path.open("rb") as file:
-            content = file.read(MAX_FILE_BYTES + 1)
+        content = read_repo_start(resolve_local(root) / filename)
         if len(content) > MAX_FILE_BYTES:
             raise ValueError(f"it is larger than {MAX_FILE_BYTES} bytes")
         data = json.loads(content.decode("utf-8-sig"))
@@ -134,13 +143,8 @@ def write_json(path: Path, data: dict) -> None:
 
 def read_pyproject(root: Path) -> dict:
     """The ``[project]`` table of ``pyproject.toml``, or ``{}`` if missing or unreadable."""
-    path = root / "pyproject.toml"
     try:
-        # As for the other files of a repository, links are not followed out of it.
-        if is_link(path) or not path.is_file():
-            return {}
-        with path.open("rb") as file:
-            content = file.read(MAX_FILE_BYTES + 1)
+        content = read_repo_start(root / "pyproject.toml")
         if len(content) > MAX_FILE_BYTES:
             return {}
         project = tomllib.loads(content.decode("utf-8-sig")).get("project")

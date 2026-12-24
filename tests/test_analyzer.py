@@ -649,6 +649,59 @@ class TestFlows(AnalyzerTestCase):
         self.assertEqual(graph["flows"][0]["steps"], ["m:main"])
 
 
+class TestRouters(AnalyzerTestCase):
+    def test_annotated_router(self):
+        graph = self.analyze({"m.py": """
+                    from fastapi import APIRouter, FastAPI
+                    users: APIRouter = APIRouter(prefix="/users")
+                    @users.get("/x")
+                    def f(): pass
+                    api: FastAPI = FastAPI()
+                    @api.get("/y")
+                    def g(): pass
+                """})
+        self.assertEqual(set(self.flows(graph)), {"GET /users/x", "GET /y"})
+
+    def test_router_from_another_module(self):
+        graph = self.analyze(
+            {
+                "pkg/__init__.py": "from .routers import things",
+                "pkg/routers.py": """
+                    from fastapi import APIRouter
+                    users_router = APIRouter(prefix="/users")
+                    things = APIRouter(prefix="/things")
+                """,
+                "pkg/views.py": """
+                    from . import routers, things
+                    from .routers import users_router
+                    @users_router.get("/a")
+                    def f(): pass
+                    @things.get("/b")
+                    def g(): pass
+                    @routers.things.get("/c")
+                    def h(): pass
+                """,
+            }
+        )
+        self.assertEqual(set(self.flows(graph)), {"GET /users/a", "GET /things/b", "GET /things/c"})
+
+    def test_script_that_the_package_imports(self):
+        graph = self.analyze(
+            {
+                "pyproject.toml": """
+                    [project]
+                    name = "p"
+                    [project.scripts]
+                    tool = "pkg:run"
+                """,
+                "pkg/__init__.py": "from .commands import run",
+                "pkg/commands.py": "def run(): pass",
+            }
+        )
+        flow = self.flows(graph)["tool (pkg.commands)"]
+        self.assertEqual(flow["entrypoint"], "pkg.commands:run")
+
+
 class TestChosenCommands(AnalyzerTestCase):
     CLI = """
         def _parser(): pass
@@ -968,6 +1021,21 @@ class TestGitignore(AnalyzerTestCase):
 
 
 class TestRobustness(AnalyzerTestCase):
+    def test_code_nested_deeper_than_python_recurses(self):
+        nots, attributes = "not " * 3000, ".b" * 4000
+        graph = self.analyze(
+            {
+                "guard.py": f"def f(): pass\nif {nots}__name__ == '__main__':\n    f()\n",
+                "typing_only.py": f"if {nots}TYPE_CHECKING:\n    import guard\n",
+                "twice.py": f"x = a{attributes}()\nx = a{attributes}()\n",
+                "route.py": "@app.route(" + "+".join(["a"] * 4000) + ")\ndef f(): pass\n",
+            }
+        )
+        # Before Python 3.14, the parser itself refuses such files.
+        unreadable = {error["path"] for error in graph["parse_errors"]}
+        self.assertIn(unreadable, (set(), {m["path"] for m in graph["modules"]}))
+        self.assertEqual(set(self.flows(graph)), set() if unreadable else {"GET <…>"})
+
     def test_syntax_errors_are_recorded(self):
         graph = self.analyze({"bad.py": "def (:", "good.py": "import bad"})
         self.assertEqual([e["path"] for e in graph["parse_errors"]], ["bad.py"])

@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import json
+import time
 import tomllib
 import unittest
 from dataclasses import FrozenInstanceError
@@ -269,6 +270,12 @@ class TestContext(RepoCase):
             [(a["name"], a["is_foundation"]) for a in areas], [("All", False), ("Data", True)]
         )
         self.assertEqual(areas[0]["doc"], "Everything")
+
+    def test_readme_with_many_unclosed_comments(self):
+        (self.repo / "README.md").write_text("Shop.\n\n" + "<!--" * 60_000, encoding="utf-8")
+        start = time.perf_counter()
+        calypso.build_llm_context(self.repo)  # took 18 seconds when each searched the rest
+        self.assertLess(time.perf_counter() - start, 5)
 
 
 class TestValidation(RepoCase):

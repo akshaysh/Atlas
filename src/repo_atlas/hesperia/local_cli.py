@@ -153,6 +153,16 @@ def _end_tree(process: subprocess.Popen) -> None:
             process.kill()
 
 
+def _is_inside(path: Path, folder: Path) -> bool:
+    r"""Whether ``path`` is ``folder`` or in it, however the two are spelled.
+
+    Windows has several names for a place, such as a short one or one with a ``\\?\`` prefix.
+    """
+    return path.is_relative_to(folder) or any(
+        place.exists() and place.samefile(folder) for place in (path, *path.parents)
+    )
+
+
 class LocalCLIBackend:
     """Runs ``claude`` or ``codex`` once per blueprint, in the folder of the repository.
 
@@ -230,10 +240,7 @@ class LocalCLIBackend:
                 folder = resolve_local(Path(os.path.expanduser(self._config.profile)))
             except ValueError as error:
                 raise AgentRunError(f"invalid profile: {error}") from error
-            if folder.is_relative_to(root):  # its settings can run commands
+            if _is_inside(folder, root):  # its settings can run commands
                 raise AgentRunError("the profile must not be inside of the repository")
             environment[_PROFILE_VARIABLES[self.provider]] = str(folder)
         return environment
-
-
-# -- prompt and answer -----------------------------------------------------

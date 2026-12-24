@@ -29,7 +29,7 @@ from repo_atlas.analysis.views import (
 # Not in ``__all__``, whose list of names is fixed.
 from repo_atlas.blueprint.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.blueprint.spec import arch_schema
-from repo_atlas.common.files import MAX_FILE_BYTES, is_link, resolve_local
+from repo_atlas.common.files import MAX_FILE_BYTES, read_repo_start, resolve_local
 from repo_atlas.common.text import clean_text
 from repo_atlas.output.map_view import docstring_hints
 from repo_atlas.project.content import mapped_repo, pyproject_of
@@ -118,7 +118,7 @@ def build_llm_context(
     graph, system_map, _ = mapped_repo(root, raw, session)
     area_of = _locate_areas(graph, system_map)
     views = build_atlas_views(graph, system_map)
-    hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
+    hints = docstring_hints(system_map, views.areas)
     production = [module for module in graph.modules if not _is_test_or_doc(module.path)]
     paths = {module.name: module.path for module in production}
     connections = sorted(system_map.connections, key=lambda c: (-c.imports, c.source, c.target))
@@ -173,16 +173,9 @@ def _project(root: Path) -> dict[str, str]:
 
 
 def _read(root: Path, name: str) -> str:
-    """The start of a text file of the repository, or "" if it cannot be read.
-
-    As for the other files of a repository, links are not followed out of it.
-    """
+    """The start of a text file of the repository, or "" if it cannot be read."""
     try:
-        path = resolve_local(root) / name
-        if is_link(path) or not path.is_file():
-            return ""
-        with path.open("rb") as file:
-            content = file.read(MAX_FILE_BYTES)
+        content = read_repo_start(resolve_local(root) / name)[:MAX_FILE_BYTES]
     except (OSError, ValueError):
         return ""
     return content.decode("utf-8-sig", errors="replace")
@@ -195,7 +188,7 @@ def _readme(root: Path) -> str:
 
 def _first_paragraph(text: str) -> str:
     """The first paragraph of prose: no heading, badge, markup, list, table or code."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.DOTALL)
     text = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", text, flags=re.DOTALL | re.MULTILINE)
     for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
         lines: list[str] = []

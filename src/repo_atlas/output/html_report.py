@@ -631,7 +631,7 @@ def render_html(
         system_map = build_map(graph)
     if views is None:
         views = build_atlas_views(graph, system_map, brief=brief)
-    hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
+    hints = docstring_hints(system_map, views.areas)
     executive = brief.audience == "executive"
     names = {area.name for area in views.areas}
     chosen = scoped_area(brief)

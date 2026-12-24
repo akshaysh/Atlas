@@ -179,7 +179,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_brief(parser, "that of the brief")
     _add_design(
         parser,
-        "that of the brief, else the repository's " f"{PROFILE_FILENAME}, else {DEFAULT_PRESET}",
+        f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}",
     )
     return parser
 
@@ -275,7 +275,7 @@ def _context_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--json",
         action="store_true",
-        help="print everything as a JSON object, with the schema of " f"{ARCH_FILENAME}",
+        help=f"print everything as a JSON object, with the schema of {ARCH_FILENAME}",
     )
     return parser
 
@@ -341,7 +341,7 @@ def _session_parser() -> argparse.ArgumentParser:
     start.add_argument(
         "--session-file",
         metavar="PATH",
-        help="session file to create " f"(default: {SESSION_FILENAME} in the --out directory)",
+        help=f"session file to create (default: {SESSION_FILENAME} in the --out directory)",
     )
     start.set_defaults(run=_start_session)
 
@@ -417,7 +417,7 @@ def _agent_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--backend",
         choices=BACKENDS,
-        help="what runs the agent (default: that of the agent config, else " f"{BACKENDS[0]})",
+        help=f"what runs the agent (default: that of the agent config, else {BACKENDS[0]})",
     )
     parser.add_argument(
         "--profile",
@@ -572,7 +572,7 @@ def _init_profile(args: argparse.Namespace) -> int:
         load_profile(path.parent / args.extends)  # check it before writing
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with path.open("x", encoding="utf-8") as file:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
             file.write(content)
     except FileExistsError:
         return _fail(f"file already exists: {str(path)!r}")
@@ -892,3 +892,5 @@ def main(argv: list[str] | None = None) -> int:
         return run(args)
     except (OSError, ValueError, ExportError, AgentRunError) as error:
         return _fail(error)
+    except RecursionError:  # what an unusual file asks for must not end in a traceback
+        return _fail("something in the repository is nested too deeply")

@@ -350,7 +350,7 @@ def export_static_artifacts(
     if views is None:
         views = build_atlas_views(graph, system_map, brief=brief)
     # The same content as in the report.
-    hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
+    hints = docstring_hints(system_map, views.areas)
     panels = {
         "architecture": render_architecture_panel(
             build_architecture_diagram(graph, system_map, arch_spec=arch_spec)

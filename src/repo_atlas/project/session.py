@@ -330,6 +330,7 @@ def _story(overrides: SessionOverrides, story: dict) -> dict:
             for route in as_list(story.get("routes", []), f"routes in {STORY_FILENAME}")
             if not (isinstance(route, dict) and route.get("title") == MAIN_ROUTE)
         ]
+        story.pop("main_route", None)  # another way to give the steps, which would win
         steps = [dict(step) for step in overrides.main_route_steps]
         story["routes"] = [{"title": MAIN_ROUTE, "steps": steps}, *others]
     return story

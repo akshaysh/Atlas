@@ -20,7 +20,7 @@ _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
 # Characters Mermaid could read as syntax, markup, directives or math.
 _MERMAID_SPECIAL = frozenset('"#&<>`%$\\')
 _MERMAID_NAMED = {'"': "#quot;", "<": "#lt;", ">": "#gt;"}
-DIAGRAM_NOTES = {
+_DIAGRAM_NOTES = {
     "flow": "Arrows follow the order in which calls are first reached from each "
     "entrypoint; they do not always mean a direct call.",
     "dependencies": "An arrow points from a module to a module it imports. "
@@ -184,7 +184,7 @@ def render_dependency_mermaid(graph: RepoGraph) -> str:
     return "\n".join(lines)
 
 
-def mermaid_diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
+def _diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
     return [
         ("architecture", "Architecture", render_architecture_mermaid(graph)),
         ("flow", "Request Flow", render_flow_mermaid(graph)),
@@ -192,7 +192,7 @@ def mermaid_diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
     ]
 
 
-def report_metrics(graph: RepoGraph) -> list[tuple[str, int]]:
+def _metrics(graph: RepoGraph) -> list[tuple[str, int]]:
     return [
         ("modules", len(graph.modules)),
         ("deps", len(graph.dependencies)),
@@ -202,7 +202,7 @@ def report_metrics(graph: RepoGraph) -> list[tuple[str, int]]:
     ]
 
 
-def report_title(graph: RepoGraph) -> str:
+def _title(graph: RepoGraph) -> str:
     name = PurePosixPath(graph.repo_root).name or graph.repo_root
     return f"Repo Atlas: {clean_text(name)}"
 
@@ -218,18 +218,18 @@ def _md(text: str) -> str:
 def render_markdown(graph: RepoGraph) -> str:
     """A report with summary metrics and the three diagrams."""
     lines = [
-        f"# {_md(report_title(graph))}",
+        f"# {_md(_title(graph))}",
         "",
         "## Summary",
         "",
         "| Metric | Count |",
         "| --- | ---: |",
     ]
-    lines.extend(f"| {name} | {count} |" for name, count in report_metrics(graph))
-    for key, heading, source in mermaid_diagrams(graph):
+    lines.extend(f"| {name} | {count} |" for name, count in _metrics(graph))
+    for key, heading, source in _diagrams(graph):
         lines.extend(["", f"## {heading}", ""])
-        if key in DIAGRAM_NOTES:
-            lines.extend([DIAGRAM_NOTES[key], ""])
+        if key in _DIAGRAM_NOTES:
+            lines.extend([_DIAGRAM_NOTES[key], ""])
         lines.extend(["```mermaid", source, "```"])
     if graph.cycles:
         lines.extend(["", "## Cycles", ""])

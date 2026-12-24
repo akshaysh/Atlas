@@ -129,9 +129,7 @@ def _issues(
         if spec is None:
             path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)
             if is_reparse_point(path.parent, path.name):
-                raise ValueError(
-                    f"cannot read {path.name}: it is a link or another " "reparse point"
-                )
+                raise ValueError(f"cannot read {path.name}: it is a link or another reparse point")
             spec = read_repo_json(path.parent, path.name)
             if spec is None:
                 yield _error("missing-blueprint", f"there is no blueprint at {path}")
@@ -203,7 +201,7 @@ def _architecture_issues(
     focal = [node.id for node in diagram.nodes if node.kind == "focal"]
     if len(focal) > 1:
         yield _error(
-            "multiple-focal", "only one node may be focal, not " f"{len(focal)}: {_names(focal)}"
+            "multiple-focal", f"only one node may be focal, not {len(focal)}: {_names(focal)}"
         )
 
     outside = {node.id for node in diagram.nodes if node.kind == "external"}

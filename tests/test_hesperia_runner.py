@@ -227,6 +227,18 @@ class LocalBackendTests(RepoCase):
                 self.generate(run, profile=str(profile))
         self.assertEqual(run.calls, [])
 
+    @unittest.skipUnless(os.name == "nt", "Windows has other names for a path")
+    def test_refuses_a_profile_from_the_repository_by_another_name(self):
+        run = FakeRun("{}")
+        for profile in (
+            f"\\\\?\\{self.repo}",
+            f"\\\\?\\{self.repo}\\.claude",
+            str(self.repo).upper(),
+        ):
+            with self.subTest(profile), self.assertRaisesRegex(AgentRunError, "inside"):
+                self.generate(run, profile=profile)
+        self.assertEqual(run.calls, [])
+
     def test_prompt(self):
         run = FakeRun("{}")
         self.generate(

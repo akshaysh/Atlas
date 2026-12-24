@@ -347,6 +347,15 @@ class TestExport(TempDirCase):
             export_repo_config(session, self.root)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), expected)
 
+    def test_new_steps_replace_those_of_main_route(self):
+        path = self.root / STORY
+        path.write_text(json.dumps({"main_route": [{"label": "Old"}]}), encoding="utf-8")
+        export_repo_config(self.session(main_route_steps=({"name": "Start"},)), self.root)
+        self.assertEqual(
+            json.loads(path.read_text(encoding="utf-8")),
+            {"routes": [{"title": "Main route", "steps": [{"name": "Start"}]}]},
+        )
+
     def test_nothing_is_written_over_an_invalid_story(self):
         path = self.root / STORY
         for content in ("{", '{"routes": 1}'):

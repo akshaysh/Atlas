@@ -92,9 +92,7 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
     if not areas:
         return ArchitectureDiagram((), (), ())
     try:
-        area_of = (
-            _locate_areas(graph, system_map) if all(area.paths for area in system_map.areas) else {}
-        )
+        area_of = _locate_areas(graph, system_map)
     except ValueError:  # the map is of another graph, so only the map itself can be used
         area_of = {}
     modules: dict[str, list[Module]] = defaultdict(list)
@@ -212,7 +210,7 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
         externals = _externals(graph, modules)
         if externals:
             zones.append(ArchZone("external", "Third-party packages"))
-        for title, _names, users in externals:
+        for title, users in externals:
             node_id = f"package:{title}"
             told = f"Imported by {counted(users.total(), 'file')}"
             nodes.append(ArchNode(node_id, title, told, "EXT", "external", "external", column=3))
@@ -299,8 +297,8 @@ def _strongest(
 
 def _externals(
     graph: RepoGraph, modules: dict[str, list[Module]]
-) -> list[tuple[str, list[str], Counter[str]]]:
-    """Title, packages and the number of files in each area that import them."""
+) -> list[tuple[str, Counter[str]]]:
+    """Title of one or more packages, and the number of files in each area that import them."""
     own = {module.name.partition(".")[0] for module in graph.modules}
     users: dict[str, set[tuple[str, str]]] = defaultdict(set)  # package to area and file
     for area, members in modules.items():
@@ -319,7 +317,6 @@ def _externals(
     return [
         (
             title,
-            members,
             Counter(area for area, _ in set().union(*(users[name] for name in members))),
         )
         for title, members in groups

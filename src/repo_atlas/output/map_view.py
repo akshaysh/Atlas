@@ -21,6 +21,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from repo_atlas.analysis.system_map import Area, Band, Connection, SystemMap
+from repo_atlas.analysis.views import AreaDetailView
 from repo_atlas.common.text import (
     ELLIPSIS,
     clean_text,
@@ -662,14 +663,12 @@ _CSS = """
 """
 
 
-def docstring_hints(
-    system_map: SystemMap, files: Mapping[str, Iterable[Mapping]]
-) -> dict[str, str]:
+def docstring_hints(system_map: SystemMap, details: Iterable[AreaDetailView]) -> dict[str, str]:
     """A line for each area without a role, taken from the docstrings in its files.
 
-    ``files`` has the files of each area by its name, as in ``AreaDetailView``: each
-    with a ``path``, ``lines`` and a ``doc``. An area without docstrings has no hint.
+    ``details`` has the files of the areas. An area without docstrings has no hint.
     """
+    files = {area.name: area.files for area in details}
     hints = {}
     for area in system_map.areas:
         told = [file for file in files.get(area.name, ()) if clean_text(file["doc"])]

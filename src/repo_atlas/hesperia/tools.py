@@ -47,9 +47,12 @@ _CHUNK_BYTES = 1 << 20
 
 _REDACTED = "[REDACTED]"
 _SECRET = re.compile(
-    # A private key. Without its end, everything that may still belong to it.
+    # A private key, up to its end or the next key, so that no text is searched twice.
+    # Without either, everything that may still belong to it.
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
-    r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[\w\s+/=\\:,.#\"'-]*)"
+    r"(?:(?:(?!-----BEGIN [A-Z0-9 ]*PRIVATE KEY).)*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?=-----BEGIN [A-Z0-9 ]*PRIVATE KEY))"
+    r"|[\w\s+/=\\:,.#\"'-]*)"
     # An AWS access key id, and the values that go with it, which only their name tells.
     r"|A[KS]IA[A-Z0-9]{16,}"
     r"|(?P<name>(?i:aws_?(?:secret_?(?:access_?)?key|session_?token))[\"']?\s*[:=]\s*[\"']?)"
@@ -205,7 +208,7 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
         attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
         if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or is_link(path):
             raise ValueError(
-                f"refused {rel_path!r}: it is or goes through a link or another " "reparse point"
+                f"refused {rel_path!r}: it is or goes through a link or another reparse point"
             )
         name = entry.name.lower()
         if name == ".git" or any(fnmatch.fnmatchcase(name, p) for p in _SENSITIVE_NAMES):
