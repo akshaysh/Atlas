@@ -49,6 +49,22 @@ atlas agent path/to/repo --out ./atlas-out --backend claude-cli --target design-
 atlas check-style ./atlas-out/report.html
 ```
 
+## Sample output
+
+Generated directly by running Atlas on this repository (`atlas agent . --out ./atlas-out --backend claude-cli --target design-doc`):
+
+### Architecture diagram
+
+![Atlas Architecture Diagram](docs/samples/architecture.png)
+
+*Also available as standalone vector SVG: [architecture.svg](docs/samples/architecture.svg).*
+
+### Execution flowchart
+
+![Atlas Execution Flowchart](docs/samples/flowchart.png)
+
+*Also available as standalone vector SVG: [flowchart.svg](docs/samples/flowchart.svg).*
+
 ## Subsystems (Children of Atlas)
 
 | Subsystem | Role | Package Surface |

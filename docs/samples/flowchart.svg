@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="2228" viewBox="-0.092 0 1314.183 2440" role="img" aria-label="Flowchart">
+<style>
+.canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
+.canvas-card .d-title { font-size: 15px; font-weight: 600; }
+.canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
+.canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; stroke-width: 1.25; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; stroke-width: 2; }
+.canvas-card .d-focal text { fill: #14202a; }
+.canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-head { fill: #8c6a33; }
+.canvas-card .d-strong .d-line { stroke-width: 2.25; }
+.canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
+.canvas-card .d-change .d-line { stroke: #2c6a70; }
+.canvas-card .d-change .d-head { fill: #2c6a70; }
+.canvas-card .d-danger .d-line { stroke: #883e35; }
+.canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .f-start .d-box { stroke: #14202a; }
+.canvas-card .f-decision .d-box { fill: #e8e5da; stroke: #8c6a33; }
+.canvas-card .f-stop .d-box { fill: rgba(136, 62, 53, 0.10); stroke: #883e35; }
+</style>
+<rect x="-0.092" y="0" width="1314.183" height="2440" fill="#f2f0e8"/>
+<g class="d-strong"><title>From repo-atlas agent to Load config, brief, session</title><path class="d-line" d="M192 112L192 152"/><path class="d-head" d="M192 160L188 152L196 152z"/></g>
+<g class="d-strong"><title>From Load config, brief, session to Settings valid?</title><path class="d-line" d="M192 240L192 280"/><path class="d-head" d="M192 288L188 280L196 280z"/></g>
+<g class="d-strong"><title>From Settings valid? to Build repository context: yes</title><path class="d-line" d="M192 452L192 492"/><path class="d-head" d="M192 500L188 492L196 492z"/></g>
+<g class="d-danger"><title>From Settings valid? to Stop: invalid settings: no</title><path class="d-line" d="M352 370L569 370"/><path class="d-head" d="M577 370L569 366L569 374z"/></g>
+<g class="d-strong"><title>From Build repository context to Backend writes blueprint</title><path class="d-line" d="M192 580L192 620"/><path class="d-head" d="M192 628L188 620L196 620z"/></g>
+<g class="d-strong"><title>From Backend writes blueprint to JSON object returned?</title><path class="d-line" d="M192 708L192 748"/><path class="d-head" d="M192 756L188 748L196 748z"/></g>
+<g class="d-strong"><title>From JSON object returned? to Validate blueprint strictly: yes</title><path class="d-line" d="M192 920L192 960"/><path class="d-head" d="M192 968L188 960L196 960z"/></g>
+<g class="d-danger"><title>From JSON object returned? to Stop: backend failed: no</title><path class="d-line" d="M352 838L569 838"/><path class="d-head" d="M577 838L569 834L569 842z"/></g>
+<g class="d-strong"><title>From Validate blueprint strictly to Blueprint valid?</title><path class="d-line" d="M192 1048L192 1088"/><path class="d-head" d="M192 1096L188 1088L196 1088z"/></g>
+<g class="d-strong"><title>From Blueprint valid? to Render reports and figures: yes</title><path class="d-line" d="M192 1260L192 1342"/><path class="d-head" d="M192 1350L188 1342L196 1342z"/></g>
+<g class="d-branch"><title>From Blueprint valid? to Repair rounds left?: no</title><path class="d-line" d="M352 1178L569 1178"/><path class="d-head" d="M577 1178L569 1174L569 1182z"/></g>
+<g class="d-dashed d-change"><title>From Repair rounds left? to Backend writes blueprint: yes, repair</title><path class="d-line" d="M604.3 1164L510 1164L510 668L360 668"/><path class="d-head" d="M352 668L360 672L360 664z"/></g>
+<g class="d-branch"><title>From Repair rounds left? to Errors remain?: no</title><path class="d-line" d="M737 1260L737 1300"/><path class="d-head" d="M737 1308L733 1300L741 1300z"/></g>
+<g class="d-branch"><title>From Errors remain? to Render reports and figures: warnings only</title><path class="d-line" d="M577 1390L360 1390"/><path class="d-head" d="M352 1390L360 1394L360 1386z"/></g>
+<g class="d-danger"><title>From Errors remain? to Stop: invalid blueprint: yes</title><path class="d-line" d="M897 1390L954 1390"/><path class="d-head" d="M962 1390L954 1386L954 1394z"/></g>
+<g class="d-strong"><title>From Render reports and figures to Style check passed?</title><path class="d-line" d="M192 1430L192 1512"/><path class="d-head" d="M192 1520L188 1512L196 1512z"/></g>
+<g class="d-strong"><title>From Style check passed? to Add session revision: yes</title><path class="d-line" d="M192 1684L192 1724"/><path class="d-head" d="M192 1732L188 1724L196 1724z"/></g>
+<g class="d-danger"><title>From Style check passed? to Stop: style violations: no</title><path class="d-line" d="M352 1602L569 1602"/><path class="d-head" d="M577 1602L569 1598L569 1606z"/></g>
+<g class="d-strong"><title>From Add session revision to Destinations still safe?</title><path class="d-line" d="M192 1812L192 1852"/><path class="d-head" d="M192 1860L188 1852L196 1852z"/></g>
+<g class="d-strong"><title>From Destinations still safe? to Save requested state: yes</title><path class="d-line" d="M192 2024L192 2064"/><path class="d-head" d="M192 2072L188 2064L196 2064z"/></g>
+<g class="d-danger"><title>From Destinations still safe? to Stop: unsafe destination: no</title><path class="d-line" d="M352 1942L569 1942"/><path class="d-head" d="M577 1942L569 1938L569 1946z"/></g>
+<g class="d-strong"><title>From Save requested state to Publish artifacts</title><path class="d-line" d="M192 2152L192 2192"/><path class="d-head" d="M192 2200L188 2192L196 2192z"/></g>
+<g class="d-strong"><title>From Publish artifacts to Report the result</title><path class="d-line" d="M192 2280L192 2320"/><path class="d-head" d="M192 2328L188 2320L196 2320z"/></g>
+<rect class="d-pill" x="175.5" y="460" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="472" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="362" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="374" text-anchor="middle">no</text>
+<rect class="d-pill" x="175.5" y="928" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="940" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="830" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="842" text-anchor="middle">no</text>
+<rect class="d-pill" x="175.5" y="1268" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="1280" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="1170" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="1182" text-anchor="middle">no</text>
+<rect class="d-pill" x="467" y="908" width="86" height="16" rx="8"/><text class="d-mono" x="510" y="920" text-anchor="middle">yes, repair</text>
+<rect class="d-pill" x="723.5" y="1268" width="27" height="16" rx="8"/><text class="d-mono" x="737" y="1280" text-anchor="middle">no</text>
+<rect class="d-pill" x="358" y="1382" width="99" height="16" rx="8"/><text class="d-mono" x="407.5" y="1394" text-anchor="middle">warnings only</text>
+<rect class="d-pill" x="903" y="1382" width="33" height="16" rx="8"/><text class="d-mono" x="919.5" y="1394" text-anchor="middle">yes</text>
+<rect class="d-pill" x="175.5" y="1692" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="1704" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="1594" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="1606" text-anchor="middle">no</text>
+<rect class="d-pill" x="175.5" y="2032" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="2044" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="1934" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="1946" text-anchor="middle">no</text>
+<g class="f-start"><title>repo-atlas agent: Target repository and --out</title><rect class="d-box" x="32" y="32" width="320" height="80" rx="40"/><text class="d-title" x="192" y="69" text-anchor="middle">repo-atlas agent</text><text class="d-sub" x="192" y="85" text-anchor="middle">Target repository and --out</text></g>
+<g class="f-step"><title>Load config, brief, session: Also profile and destinations</title><rect class="d-box" x="32" y="160" width="320" height="80"/><text class="d-title" x="192" y="197" text-anchor="middle">Load config, brief, session</text><text class="d-sub" x="192" y="213" text-anchor="middle">Also profile and destinations</text></g>
+<g class="f-decision"><title>Settings valid?: Checked before the backend starts</title><polygon class="d-box" points="192,288 352,370 192,452 32,370"/><text class="d-title" x="192" y="367" text-anchor="middle">Settings valid?</text><text class="d-sub" x="192" y="383" text-anchor="middle">Checked before the backend starts</text></g>
+<g class="f-stop"><title>Stop: invalid settings: Error message, exit status 1</title><rect class="d-box" x="577" y="330" width="320" height="80" rx="40"/><text class="d-title" x="737" y="367" text-anchor="middle">Stop: invalid settings</text><text class="d-sub" x="737" y="383" text-anchor="middle">Error message, exit status 1</text></g>
+<g class="f-step"><title>Build repository context: Areas, entrypoints, signals, schema</title><rect class="d-box" x="32" y="500" width="320" height="80"/><text class="d-title" x="192" y="537" text-anchor="middle">Build repository context</text><text class="d-sub" x="192" y="553" text-anchor="middle">Areas, entrypoints, signals, schema</text></g>
+<g class="f-step"><title>Backend writes blueprint: Claude, Codex or Strands on Bedrock</title><rect class="d-box" x="32" y="628" width="320" height="80"/><text class="d-title" x="192" y="665" text-anchor="middle">Backend writes blueprint</text><text class="d-sub" x="192" y="681" text-anchor="middle">Claude, Codex or Strands on Bedrock</text></g>
+<g class="f-decision"><title>JSON object returned?: Failures and timeouts count as no</title><polygon class="d-box" points="192,756 352,838 192,920 32,838"/><text class="d-title" x="192" y="835" text-anchor="middle">JSON object returned?</text><text class="d-sub" x="192" y="851" text-anchor="middle">Failures and timeouts count as no</text></g>
+<g class="f-stop"><title>Stop: backend failed: AgentRunError</title><rect class="d-box" x="577" y="798" width="320" height="80" rx="40"/><text class="d-title" x="737" y="835" text-anchor="middle">Stop: backend failed</text><text class="d-sub" x="737" y="851" text-anchor="middle">AgentRunError</text></g>
+<g class="f-step"><title>Validate blueprint strictly: Warnings make it invalid too</title><rect class="d-box" x="32" y="968" width="320" height="80"/><text class="d-title" x="192" y="1005" text-anchor="middle">Validate blueprint strictly</text><text class="d-sub" x="192" y="1021" text-anchor="middle">Warnings make it invalid too</text></g>
+<g class="f-decision"><title>Blueprint valid?: No errors and no warnings</title><polygon class="d-box" points="192,1096 352,1178 192,1260 32,1178"/><text class="d-title" x="192" y="1175" text-anchor="middle">Blueprint valid?</text><text class="d-sub" x="192" y="1191" text-anchor="middle">No errors and no warnings</text></g>
+<g class="f-decision"><title>Repair rounds left?: Up to max_repair_rounds</title><polygon class="d-box" points="737,1096 897,1178 737,1260 577,1178"/><text class="d-title" x="737" y="1175" text-anchor="middle">Repair rounds left?</text><text class="d-sub" x="737" y="1191" text-anchor="middle">Up to max_repair_rounds</text></g>
+<g class="f-decision"><title>Errors remain?: Warnings alone do not stop the run</title><polygon class="d-box" points="737,1308 897,1390 737,1472 577,1390"/><text class="d-title" x="737" y="1387" text-anchor="middle">Errors remain?</text><text class="d-sub" x="737" y="1403" text-anchor="middle">Warnings alone do not stop the run</text></g>
+<g class="f-stop"><title>Stop: invalid blueprint: AgentRunError lists the errors</title><rect class="d-box" x="962" y="1350" width="320" height="80" rx="40"/><text class="d-title" x="1122" y="1387" text-anchor="middle">Stop: invalid blueprint</text><text class="d-sub" x="1122" y="1403" text-anchor="middle">AgentRunError lists the errors</text></g>
+<g class="f-step"><title>Render reports and figures: Figures only for documents or slides</title><rect class="d-box" x="32" y="1350" width="320" height="80"/><text class="d-title" x="192" y="1387" text-anchor="middle">Render reports and figures</text><text class="d-sub" x="192" y="1403" text-anchor="middle">Figures only for documents or slides</text></g>
+<g class="f-decision"><title>Style check passed?: HTML and SVG against the profile</title><polygon class="d-box" points="192,1520 352,1602 192,1684 32,1602"/><text class="d-title" x="192" y="1599" text-anchor="middle">Style check passed?</text><text class="d-sub" x="192" y="1615" text-anchor="middle">HTML and SVG against the profile</text></g>
+<g class="f-stop"><title>Stop: style violations: AgentRunError lists the violations</title><rect class="d-box" x="577" y="1562" width="320" height="80" rx="40"/><text class="d-title" x="737" y="1599" text-anchor="middle">Stop: style violations</text><text class="d-sub" x="737" y="1615" text-anchor="middle">AgentRunError lists the violations</text></g>
+<g class="f-step"><title>Add session revision: Feedback and artifact hashes</title><rect class="d-box" x="32" y="1732" width="320" height="80"/><text class="d-title" x="192" y="1769" text-anchor="middle">Add session revision</text><text class="d-sub" x="192" y="1785" text-anchor="middle">Feedback and artifact hashes</text></g>
+<g class="f-decision"><title>Destinations still safe?: Files may have changed meanwhile</title><polygon class="d-box" points="192,1860 352,1942 192,2024 32,1942"/><text class="d-title" x="192" y="1939" text-anchor="middle">Destinations still safe?</text><text class="d-sub" x="192" y="1955" text-anchor="middle">Files may have changed meanwhile</text></g>
+<g class="f-stop"><title>Stop: unsafe destination: ValueError for links or collisions</title><rect class="d-box" x="577" y="1902" width="320" height="80" rx="40"/><text class="d-title" x="737" y="1939" text-anchor="middle">Stop: unsafe destination</text><text class="d-sub" x="737" y="1955" text-anchor="middle">ValueError for links or collisions</text></g>
+<g class="f-step"><title>Save requested state: Session and blueprint, if asked for</title><rect class="d-box" x="32" y="2072" width="320" height="80"/><text class="d-title" x="192" y="2109" text-anchor="middle">Save requested state</text><text class="d-sub" x="192" y="2125" text-anchor="middle">Session and blueprint, if asked for</text></g>
+<g class="f-step"><title>Publish artifacts: Replaces files in --out</title><rect class="d-box" x="32" y="2200" width="320" height="80"/><text class="d-title" x="192" y="2237" text-anchor="middle">Publish artifacts</text><text class="d-sub" x="192" y="2253" text-anchor="middle">Replaces files in --out</text></g>
+<g class="d-focal"><title>Report the result: Rounds, artifacts and warnings</title><rect class="d-box" x="32" y="2328" width="320" height="80" rx="40"/><text class="d-title" x="192" y="2365" text-anchor="middle">Report the result</text><text class="d-sub" x="192" y="2381" text-anchor="middle">Rounds, artifacts and warnings</text></g>
+</svg>
