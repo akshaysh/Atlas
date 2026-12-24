@@ -11,7 +11,6 @@ import ast
 import os
 import re
 import sys
-import tomllib
 import warnings
 from collections import defaultdict
 from pathlib import Path
@@ -23,7 +22,7 @@ from repo_atlas.map_view import _clean, docstring_hints
 # Not in ``__all__``, whose list of names is fixed.
 from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
-from repo_atlas.render import _mapped
+from repo_atlas.render import _mapped, _pyproject_project
 from repo_atlas.session import AtlasSession
 from repo_atlas.system_map import SystemMap, _is_link, build_map
 from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
@@ -59,7 +58,8 @@ _CATEGORY_OF = {package: name for name, packages in _SIGNALS.items() for package
 
 
 def build_llm_context(repo_root: Path, *, max_depth: int = 4,
-                      session: AtlasSession | None = None) -> dict:
+                      session: AtlasSession | None = None,
+                      graph: RepoGraph | None = None) -> dict:
     """What an author of ``.atlas-arch.json`` has to know, as a small JSON-serializable dict.
 
     The same repository always gives the same dict. ``areas`` has the only names that a
@@ -71,7 +71,8 @@ def build_llm_context(repo_root: Path, *, max_depth: int = 4,
     invalid areas or story file and ``OSError`` if the repository cannot be read.
     """
     root = Path(repo_root)
-    graph, system_map, _ = _mapped(root, analyze_repo(root, max_depth=max_depth), session)
+    raw = analyze_repo(root, max_depth=max_depth) if graph is None else graph
+    graph, system_map, _ = _mapped(root, raw, session)
     area_of = _locate_areas(graph, system_map)
     views = build_atlas_views(graph, system_map)
     hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
@@ -107,12 +108,7 @@ def build_llm_context(repo_root: Path, *, max_depth: int = 4,
 
 
 def _project(root: Path) -> dict[str, str]:
-    try:
-        project = tomllib.loads(_read(root, "pyproject.toml")).get("project")
-    except (ValueError, RecursionError):
-        project = None
-    if not isinstance(project, dict):
-        project = {}
+    project = _pyproject_project(root)
 
     def told(key: str) -> str:
         value = project.get(key)

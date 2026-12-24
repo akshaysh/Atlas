@@ -20,7 +20,6 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 | `--max-depth N` | integer ≥ 0 | `4` | Max call-trace depth for flow discovery |
 | `--detail` | `overview`, `standard` | `overview` | File listing level on Code Map cards |
 | `--expand AREA` | area name (repeatable) | `[]` | Expand all files of named area(s) on Code Map |
-| `--gif` | flag | off | Also generate animated `architecture.gif` and `flow.gif` |
 
 ---
 

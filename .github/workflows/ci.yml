@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Atlas (editable)
+        run: pip install -e .
+
+      - name: Run unit tests
+        run: python -B -m unittest discover -s tests
+
+      - name: Verify sample diagrams follow design language
+        run: |
+          atlas check-style examples/atlas/architecture.svg
+          atlas check-style examples/atlas/flowchart.svg

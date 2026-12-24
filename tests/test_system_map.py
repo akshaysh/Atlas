@@ -16,7 +16,7 @@ from repo_atlas.analyzer import analyze_repo  # noqa: E402
 from repo_atlas.models import Dependency, Flow, Module, RepoGraph  # noqa: E402
 from repo_atlas.system_map import DETAIL_LEVELS, build_map, load_map_files  # noqa: E402
 
-_EXAMPLES = Path(__file__).resolve().parents[1] / "artifacts" / "default" / "examples"
+_EXAMPLES = Path(__file__).resolve().parent / "fixtures"
 
 # Runewright V2 on 23 December 2026, as the analyzer reads it. Each line has a
 # file, "*" if a flow starts in it, its number of lines and the files it imports.

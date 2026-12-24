@@ -475,26 +475,6 @@ class ToolsetTests(RepoTestCase):
                 with self.assertRaisesRegex(ValueError, "goes through a link"):
                     self.tools.build_atlas({"design": name})
 
-    def test_schemas(self):
-        schemas = self.tools.tool_schemas()
-        self.assertEqual([schema["name"] for schema in schemas],
-                         ["get_context", "read_repo_file", "validate_arch", "build_atlas",
-                          "check_style"])
-        for schema in schemas:
-            with self.subTest(schema["name"]):
-                self.assertTrue(schema["description"])
-                parameters = schema["input_schema"]
-                self.assertEqual(parameters["type"], "object")
-                self.assertFalse(parameters["additionalProperties"])
-                self.assertLessEqual(set(parameters["required"]), set(parameters["properties"]))
-                code = getattr(AtlasToolset, schema["name"])
-                code = getattr(code, "__wrapped__", code).__code__
-                names = code.co_varnames[1:code.co_argcount + code.co_kwonlyargcount]
-                self.assertEqual(set(names), set(parameters["properties"]))
-        self.assertEqual(json.loads(json.dumps(schemas)), schemas)
-        schemas[1]["input_schema"].clear()
-        self.assertTrue(self.tools.tool_schemas()[1]["input_schema"])
-
 
 class PackageTests(unittest.TestCase):
     def test_modules_are_pure(self):

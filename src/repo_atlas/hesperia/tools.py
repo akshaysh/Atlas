@@ -16,8 +16,7 @@ from contextlib import contextmanager
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path, PureWindowsPath
 
-from repo_atlas.analyzer import _ignore_rules, _IgnoreRule, _is_ignored_in_levels
-from repo_atlas.arch_view import arch_schema
+from repo_atlas.analyzer import _ignore_rules, _IgnoreRule, _is_ignored_in_levels, analyze_repo
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.calypso import build_llm_context
 from repo_atlas.design import (
@@ -29,6 +28,7 @@ from repo_atlas.design import (
     load_profile,
 )
 from repo_atlas.dione import validate_arch_spec
+from repo_atlas.models import RepoGraph
 from repo_atlas.render import _is_within, load_content, render_reports
 from repo_atlas.session import AtlasSession
 from repo_atlas.style_lint import lint_artifact
@@ -229,7 +229,8 @@ class AtlasToolset:
     @_redacted_errors()
     def __init__(self, repo_root: Path, *, max_file_reads: int = _MAX_FILE_READS,
                  max_bytes_per_file: int = _MAX_BYTES,
-                 session: AtlasSession | None = None) -> None:
+                 session: AtlasSession | None = None,
+                 graph: RepoGraph | None = None) -> None:
         _check_positive("max_file_reads", max_file_reads)
         _check_positive("max_bytes_per_file", max_bytes_per_file)
         self._root = _resolve_local(Path(repo_root))
@@ -239,11 +240,18 @@ class AtlasToolset:
         self._max_bytes_per_file = max_bytes_per_file
         self._file_reads = 0
         self._session = session
+        self._graph = graph
+
+    def _get_graph(self) -> RepoGraph:
+        if self._graph is None:
+            self._graph = analyze_repo(self._root)
+        return self._graph
 
     @_redacted_errors()
     def get_context(self) -> dict:
         """What is known about the repository, see ``build_llm_context``."""
-        return _redacted(build_llm_context(self._root, session=self._session))
+        return _redacted(build_llm_context(
+            self._root, session=self._session, graph=self._get_graph()))
 
     @_redacted_errors()
     def read_repo_file(self, rel_path: str) -> dict:
@@ -267,7 +275,7 @@ class AtlasToolset:
         # The agent knows the names of the session; the repository's own file has the others.
         return _redacted(validate_arch_spec(
             self._root, spec, strict=strict, session=self._session,
-            session_names=spec is not None).to_dict())
+            session_names=spec is not None, graph=self._get_graph()).to_dict())
 
     @_redacted_errors()
     def build_atlas(self, brief: dict | None = None) -> dict[str, str]:
@@ -275,7 +283,8 @@ class AtlasToolset:
         chosen = self._brief() if brief is None else AtlasBrief.from_dict(brief)
         profile = self._profile(chosen.design)
         # Before rendering, as escaped text would hide a secret.
-        content = _redacted(load_content(self._root, brief=chosen, session=self._session))
+        content = _redacted(load_content(
+            self._root, brief=chosen, session=self._session, graph=self._get_graph()))
         return {name: text if name.endswith(".json") else redact_secrets(text)
                 for name, text in render_reports(content, profile).items()}
 
@@ -288,44 +297,6 @@ class AtlasToolset:
         violations = [violation.to_dict() for violation in lint_artifact(content, profile)]
         return _redacted({"valid": not violations, "profile": profile.name,
                           "violations": violations})
-
-    def tool_schemas(self) -> list[dict]:
-        """The name, the description and the JSON Schema of the input of each tool."""
-        brief = AtlasBrief.json_schema()
-        design = {**brief["properties"]["design"],
-                  "description": "A design preset or the path of a profile file in the "
-                                 "repository; null for the design of the repository."}
-        brief["properties"]["design"] = design
-        blueprint = arch_schema()
-        for schema in (brief, blueprint):
-            del schema["$schema"]  # only belongs at the root
-        return [
-            _tool("get_context",
-                  "What static analysis knows about the repository: its areas, connections, "
-                  "entrypoints and external packages, and the schema of a blueprint.", {}),
-            _tool("read_repo_file",
-                  f"Read the first {self._max_bytes_per_file} bytes of a text file. Secrets are "
-                  f"redacted. At most {self._max_file_reads} files can be read.",
-                  {"rel_path": {"type": "string", "minLength": 1,
-                                "description": "The path relative to the repository."}},
-                  ["rel_path"]),
-            _tool("validate_arch",
-                  "Check a blueprint of the architecture against the repository.",
-                  {"spec": {"description": "The blueprint; null for the repository's own.",
-                            "anyOf": [blueprint, {"type": "null"}], "default": None},
-                   "strict": {"type": "boolean", "default": False,
-                              "description": "Whether warnings make it invalid too."}}),
-            _tool("build_atlas",
-                  "Build the reports of the repository: graph.json, report.md and report.html.",
-                  {"brief": {"description": "What the atlas is for; null for the "
-                                            "repository's own brief.",
-                             "anyOf": [brief, {"type": "null"}], "default": None}}),
-            _tool("check_style",
-                  "Check an HTML or SVG document or a style sheet against a design.",
-                  {"content": {"type": "string", "description": "The text to check."},
-                   "design": design},
-                  ["content"]),
-        ]
 
     def _brief(self) -> AtlasBrief:
         return load_brief(repo_root=self._root)
@@ -356,10 +327,3 @@ class AtlasToolset:
             if opened != path:  # a link before a '..' leads somewhere else
                 raise ValueError(f"refused {parent!r}: it goes through a link")
         return load_profile(first)
-
-
-def _tool(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
-    return {"name": name, "description": description,
-            "input_schema": {"$schema": "https://json-schema.org/draft/2020-12/schema",
-                             "type": "object", "properties": properties,
-                             "required": required or [], "additionalProperties": False}}

@@ -39,7 +39,7 @@ from repo_atlas.design import (
     render_tokens_css,
 )
 from repo_atlas.flow_view import FlowchartDiagram, build_flowchart, render_flowchart_panel
-from repo_atlas.map_view import docstring_hints, render_map
+from repo_atlas.map_view import _clean, docstring_hints, render_map
 from repo_atlas.models import RepoGraph
 from repo_atlas.session import _MAIN_ROUTE, AtlasSession, SessionOverrides, _story
 from repo_atlas.system_map import (
@@ -80,11 +80,6 @@ _DIAGRAM_NOTES = {
 
 
 # -- Mermaid ---------------------------------------------------------------
-
-def _clean(text: str) -> str:
-    """Collapse ``text`` to one line of printable characters."""
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
-
 
 def _label(text: str) -> str:
     """A quoted Mermaid label showing ``text`` literally."""
@@ -740,21 +735,26 @@ def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemM
             or folder or title or "Repository")
 
 
-def _pyproject_name(repo_root: str) -> str:
-    """The name in the ``pyproject.toml`` of a repository, or "" if it cannot be read."""
+def _pyproject_project(repo_root: str | Path) -> dict:
+    """The ``[project]`` table of ``pyproject.toml``, or ``{}`` if missing or unreadable."""
     try:
         # As for the other files of a repository, links are not followed out of it.
         path = _resolve_local(Path(repo_root)) / "pyproject.toml"
         if _is_link(path) or not path.is_file():
-            return ""
+            return {}
         with path.open("rb") as file:
             content = file.read(_MAX_PYPROJECT_BYTES + 1)
         if len(content) > _MAX_PYPROJECT_BYTES:
-            return ""
+            return {}
         project = tomllib.loads(content.decode("utf-8-sig")).get("project")
     except (OSError, ValueError, RecursionError):
-        return ""
-    name = project.get("name") if isinstance(project, dict) else None
+        return {}
+    return project if isinstance(project, dict) else {}
+
+
+def _pyproject_name(repo_root: str) -> str:
+    """The name in the ``pyproject.toml`` of a repository, or "" if it cannot be read."""
+    name = _pyproject_project(repo_root).get("name")
     return _clean(name) if isinstance(name, str) else ""
 
 
@@ -881,17 +881,6 @@ def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
     by its own name or by the one that the session gives it. Raises ``ValueError`` for
     invalid settings and ``OSError`` if the repository cannot be read.
     """
-    return render_atlas(repo_root, brief=brief, profile=profile, max_depth=max_depth,
-                        detail=detail, expand=expand, session=session,
-                        arch_spec=arch_spec)[1]
-
-
-def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
-                 profile: DesignProfile | None = None, max_depth: int = 4,
-                 detail: str = "overview", expand: Sequence[str] = (),
-                 session: AtlasSession | None = None,
-                 arch_spec: dict | None = None) -> tuple[RepoGraph, dict[str, str]]:
-    """Like ``build_atlas``, but also returns the graph, for reports of other formats."""
     repo = Path(repo_root)
     if brief is None:
         brief = load_brief(repo_root=repo) if session is None else session.brief
@@ -899,7 +888,7 @@ def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
         profile = atlas_profile(repo, brief)
     content = load_content(repo, brief=brief, max_depth=max_depth, detail=detail,
                            expand=expand, session=session, arch_spec=arch_spec)
-    return content.graph, render_reports(content, profile)
+    return render_reports(content, profile)
 
 
 def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, str]:
@@ -913,16 +902,51 @@ def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, s
     }
 
 
+def export_figures(content: AtlasContent, profile: DesignProfile, *,
+                   theme: str = "light", png: bool = True,
+                   browser: Path | None = None,
+                   find_browser=None,
+                   export_fn=None) -> tuple[dict[str, bytes], str | None]:
+    """Export static SVG (and optionally PNG) figures for ``content``.
+
+    Returns ``(artifacts, notice)`` where ``notice`` is set when PNG export fell back
+    to SVG only.
+    """
+    from repo_atlas.export import ExportError, export_static_artifacts, find_headless_browser
+
+    exporter = export_fn or export_static_artifacts
+
+    def export(*formats: str, chosen: Path | None = None) -> dict[str, bytes]:
+        return exporter(
+            content.graph, content.system_map, profile=profile, brief=content.brief,
+            arch_spec=content.arch_spec, views=content.views, theme=theme,
+            formats=formats, browser=chosen)
+
+    if not png:
+        return export("svg"), None
+    resolved = browser if browser is not None else (find_browser or find_headless_browser)()
+    if resolved is None:
+        reason = ("no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
+                  "of its program")
+    else:
+        try:
+            return export("svg", "png", chosen=resolved), None
+        except ExportError as error:
+            reason = str(error)
+    return export("svg"), f"only SVG figures, no PNG: {reason}"
+
+
 def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
                  detail: str = "overview", expand: Sequence[str] = (),
                  session: AtlasSession | None = None,
-                 arch_spec: dict | None = None) -> AtlasContent:
+                 arch_spec: dict | None = None,
+                 graph: RepoGraph | None = None) -> AtlasContent:
     """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
     arch_spec = (load_arch_spec(repo) if arch_spec is None
                  else _object(arch_spec, "the blueprint"))
-    graph, system_map, story = _mapped(repo, analyze_repo(repo, max_depth=max_depth), session,
-                                       detail=detail, expand=expand)
+    raw = analyze_repo(repo, max_depth=max_depth) if graph is None else graph
+    graph, system_map, story = _mapped(repo, raw, session, detail=detail, expand=expand)
     steps = _main_route_steps(story)
     renames = dict(overrides.rename_areas)
     names = [area.name for area in system_map.areas]

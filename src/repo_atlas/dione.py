@@ -23,6 +23,7 @@ from repo_atlas.arch_view import (
 )
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
+from repo_atlas.models import RepoGraph
 from repo_atlas.render import _mapped, _original_names, _renamed_links
 from repo_atlas.session import (
     AtlasSession,
@@ -97,7 +98,8 @@ class ArchValidationResult:
 def validate_arch_spec(repo_root: Path, spec: dict | None = None, *,
                        arch_path: Path | None = None, strict: bool = False,
                        session: AtlasSession | None = None,
-                       session_names: bool = False) -> ArchValidationResult:
+                       session_names: bool = False,
+                       graph: RepoGraph | None = None) -> ArchValidationResult:
     """Check a blueprint against the repository that it describes.
 
     The blueprint is ``spec``, else the file at ``arch_path``, else the repository's
@@ -110,7 +112,7 @@ def validate_arch_spec(repo_root: Path, spec: dict | None = None, *,
     ``.atlas-arch.json``; with ``session_names``, it means the second. Raises ``ValueError``
     for an invalid areas or story file and ``OSError`` if the repository cannot be read.
     """
-    issues = list(_issues(Path(repo_root), spec, arch_path, session, session_names))
+    issues = list(_issues(Path(repo_root), spec, arch_path, session, session_names, graph))
     errors, warnings = (tuple(issue for issue in issues if issue.level == level)
                         for level in _LEVELS)
     return ArchValidationResult(not errors and not (strict and warnings), errors, warnings)
@@ -125,8 +127,10 @@ def _warning(rule: str, message: str) -> ArchValidationIssue:
 
 
 def _issues(root: Path, spec: dict | None, arch_path: Path | None,
-            session: AtlasSession | None, session_names: bool) -> Iterator[ArchValidationIssue]:
-    system_map = _mapped(root, analyze_repo(root), session)[1]
+            session: AtlasSession | None, session_names: bool,
+            graph: RepoGraph | None = None) -> Iterator[ArchValidationIssue]:
+    raw = analyze_repo(root) if graph is None else graph
+    system_map = _mapped(root, raw, session)[1]
     try:
         if spec is None:
             path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)

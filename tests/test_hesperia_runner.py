@@ -594,9 +594,12 @@ class RunnerTests(RepoCase):
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
 
     def test_renders_with_maia(self):
-        with mock.patch("repo_atlas.maia.build_atlas", wraps=build_atlas) as build:
+        from repo_atlas.render import render_reports
+
+        with mock.patch("repo_atlas.hesperia.runner.render_reports",
+                        wraps=render_reports) as render:
             result = self.run_agent(SPEC)
-        self.assertEqual(build.call_args.kwargs["arch_spec"], SPEC)
+        self.assertEqual(render.call_args.args[0].arch_spec, SPEC)
         self.assertNotIn("Order desk", build_atlas(self.repo)["report.html"])
         # The given blueprint wins, and that of the repository is not even read.
         (self.repo / ARCH_FILENAME).write_text("broken", encoding="utf-8")
@@ -669,6 +672,25 @@ class RunnerTests(RepoCase):
         with self.assertRaisesRegex(OSError, "disk full"):
             self.run_agent(SPEC, session_path=session, publisher=publisher, write_blueprint=True)
         self.assertFalse(session.exists() or blueprint.exists())
+
+    def test_analyzes_the_repository_once_per_run(self):
+        from repo_atlas import analyzer as analyzer_mod
+
+        calls = 0
+        real = analyzer_mod.analyze_repo
+
+        def counted(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return real(*args, **kwargs)
+
+        with (mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
+              mock.patch("repo_atlas.render.analyze_repo", side_effect=counted),
+              mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
+              mock.patch("repo_atlas.dione.analyze_repo", side_effect=counted)):
+            result = self.run_agent(SPEC)
+        self.assertTrue(result.valid)
+        self.assertEqual(calls, 1)
 
     def test_session_of_another_repository(self):
         path = self.base / "session.json"

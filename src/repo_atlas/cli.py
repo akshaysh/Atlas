@@ -37,10 +37,8 @@ from repo_atlas.export import (
     TARGET_SIZES,
     THEMES,
     ExportError,
-    export_static_artifacts,
     find_headless_browser,
 )
-from repo_atlas.gif import render_architecture_gif, render_flow_gif
 from repo_atlas.hesperia import (
     BACKENDS,
     AgentRunError,
@@ -49,10 +47,12 @@ from repo_atlas.hesperia import (
     load_agent_config,
     run_atlas_agent,
 )
+from repo_atlas.hesperia.publish import encode_artifact
 from repo_atlas.mermaid_import import MODES
 from repo_atlas.render import (
     AtlasContent,
     atlas_profile,
+    export_figures,
     load_content,
     render_reports,
 )
@@ -133,9 +133,6 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--expand", action="append", default=[], metavar="AREA",
                         help="list all files of this area on the system map; "
                              "may be repeated")
-    parser.add_argument("--gif", action="store_true",
-                        help="also write architecture.gif and flow.gif, animated images "
-                             "for a README, chat or slides")
     parser.add_argument("--brief", metavar="PATH",
                         help="JSON file with the audience, target, scope and design; a path "
                              "of a design in it is relative to the repository "
@@ -358,13 +355,8 @@ def _write(out: Path, files: dict[str, str | bytes]) -> int:
         if isinstance(content, bytes):
             (out / name).write_bytes(content)
             continue
-        (out / name).write_bytes(_encode(content))
+        (out / name).write_bytes(encode_artifact(content))
     return _report(", ".join(files), out)
-
-
-def _encode(content: str) -> bytes:
-    # Source files can name lone surrogates, which UTF-8 cannot encode.
-    return content.encode("utf-8", errors="backslashreplace")
 
 
 def _brief_options(args: argparse.Namespace) -> dict[str, str]:
@@ -392,35 +384,17 @@ def _analyze(args: argparse.Namespace) -> int:
     except ValueError as error:
         return _fail(_printable(error))  # it may quote names from the repository
     _warn_contrast(profile)
-    if args.gif:
-        graph = content.graph
-        files["architecture.gif"] = render_architecture_gif(graph, profile=profile)
-        files["flow.gif"] = render_flow_gif(graph, profile=profile)
     return _write(Path(args.out), files)
 
 
 def _figures(content: AtlasContent, profile: DesignProfile, *, theme: str = THEMES[0],
              png: bool = True) -> dict[str, bytes]:
     """The figures of ``content``; only the SVG files, with a notice, if no PNG can be made."""
-    def export(*formats: str, browser: Path | None = None) -> dict[str, bytes]:
-        return export_static_artifacts(
-            content.graph, content.system_map, profile=profile, brief=content.brief,
-            arch_spec=content.arch_spec, views=content.views, theme=theme, formats=formats,
-            browser=browser)
-
-    if not png:
-        return export("svg")
-    browser = find_headless_browser()
-    if browser is None:
-        reason = ("no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
-                  "of its program")
-    else:
-        try:
-            return export("svg", "png", browser=browser)
-        except ExportError as error:
-            reason = str(error)
-    print(f"repo-atlas: notice: only SVG figures, no PNG: {_printable(reason)}", file=sys.stderr)
-    return export("svg")
+    files, notice = export_figures(content, profile, theme=theme, png=png,
+                                   find_browser=find_headless_browser)
+    if notice:
+        print(f"repo-atlas: notice: {_printable(notice)}", file=sys.stderr)
+    return files
 
 
 def _export_images(args: argparse.Namespace) -> int:
@@ -581,7 +555,7 @@ def _import_mermaid(args: argparse.Namespace) -> int:
         return 0
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_encode(content))
+    path.write_bytes(encode_artifact(content))
     return _report("blueprint", path)
 
 
@@ -597,7 +571,7 @@ def _render_session(session: AtlasSession) -> dict[str, bytes]:
     repo = Path(session.repo_root)
     profile = atlas_profile(repo, session.brief)
     content = load_content(repo, brief=session.brief, session=session)
-    files = {name: _encode(text) for name, text in render_reports(content, profile).items()}
+    files = {name: encode_artifact(text) for name, text in render_reports(content, profile).items()}
     if session.brief.target in TARGET_SIZES:
         files |= _figures(content, profile)
     _warn_contrast(profile)

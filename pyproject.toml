@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "atlas"
 version = "0.1.0"
 description = "Atlas: deterministic Python repository architecture, request flow, and module dependency visualizer."
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = []
 

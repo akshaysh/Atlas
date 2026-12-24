@@ -28,10 +28,12 @@ from repo_atlas.hesperia.publish import (
     path_key,
 )
 from repo_atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
+from repo_atlas.models import RepoGraph
 from repo_atlas.render import (
     _original_names,
     _renamed_links,
     atlas_profile,
+    export_figures,
     load_content,
     render_reports,
 )
@@ -125,7 +127,8 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     toolset = AtlasToolset(repo, max_file_reads=config.max_file_reads, session=session)
     brief = session.brief if brief is None else brief
     profile = atlas_profile(repo, brief) if profile is None else profile
-    load_content(repo, brief=brief, session=session)
+    graph = toolset._get_graph()
+    load_content(repo, brief=brief, session=session, graph=graph)
     names = _REPORTS + (_FIGURES if brief.target in TARGET_SIZES else ())
     _check_destinations(repo, names, publisher, session_path, write_blueprint)
     # The backend knows the areas by the names of the session. A blueprint is saved with their
@@ -137,7 +140,7 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     spec, warnings, rounds, kept = _generate(backend, context, toolset, brief, previous,
                                              feedback, config.max_repair_rounds)
     spec = _renamed_links(spec, _original_names(session))
-    artifacts, notices = _render(repo, brief, profile, session, spec)
+    artifacts, notices = _render(repo, brief, profile, session, spec, graph=graph)
     notices = kept + notices
     violations = _style_violations(artifacts, profile)
     if violations:
@@ -285,35 +288,21 @@ def _generate(backend: AgentBackend, context: dict, toolset: AtlasToolset, brief
 
 
 def _render(repo: Path, brief: AtlasBrief, profile: DesignProfile, session: AtlasSession,
-            spec: dict) -> tuple[dict[str, str | bytes], list[str]]:
+            spec: dict, *, graph: RepoGraph | None = None) -> tuple[dict[str, str | bytes], list[str]]:
     """The reports, and the figures if the target is a document or slides, with notices."""
-    found = load_content(repo, brief=brief, session=session, arch_spec=spec)
-    content = _redacted(found)
-    if content == found:
-        reports = maia.build_atlas(repo, brief=brief, profile=profile, session=session,
-                                   arch_spec=spec)
-    else:  # escaped text would hide a secret, so it has to be gone before rendering
-        reports = render_reports(content, profile)
+    # Escaped text would hide a secret, so redact content once before rendering.
+    content = _redacted(load_content(repo, brief=brief, session=session, arch_spec=spec,
+                                     graph=graph))
+    reports = render_reports(content, profile)
     artifacts: dict[str, str | bytes] = {
         name: text if name.endswith(".json") else redact_secrets(text)
         for name, text in reports.items()}
     if content.brief.target not in TARGET_SIZES:
         return artifacts, []
-
-    def export(*formats: str, browser: Path | None = None) -> dict[str, bytes]:
-        return maia.export_static_artifacts(
-            content.graph, content.system_map, profile=profile, brief=content.brief,
-            arch_spec=content.arch_spec, views=content.views, formats=formats, browser=browser)
-
-    browser = maia.find_headless_browser()
-    if browser is None:
-        reason = "no Edge or Chrome was found"
-    else:
-        try:
-            return artifacts | export("svg", "png", browser=browser), []
-        except maia.ExportError as error:
-            reason = str(error)
-    return artifacts | export("svg"), [f"only SVG figures, no PNG: {reason}"]
+    figures, notice = export_figures(
+        content, profile, find_browser=maia.find_headless_browser,
+        export_fn=maia.export_static_artifacts)
+    return artifacts | figures, [notice] if notice else []
 
 
 def _style_violations(artifacts: dict[str, str | bytes], profile: DesignProfile) -> list[dict]:
