@@ -4,8 +4,8 @@ import unittest
 from importlib.resources import files
 from xml.etree import ElementTree
 
-from repo_atlas.output.assets import icon, icon_html, read_asset
-from repo_atlas.output.design import (
+from atlas.output.assets import icon, icon_html, read_asset
+from atlas.output.design import (
     _CONTRAST,
     BUILTIN_PRESETS,
     load_profile,
@@ -36,9 +36,7 @@ class TestIcons(unittest.TestCase):
 
     def test_packaged_assets_load_as_valid_json(self):
         for name in ("icons.json", "yggdrasil.json"):
-            data = json.loads(
-                files("repo_atlas").joinpath("assets", name).read_text(encoding="utf-8")
-            )
+            data = json.loads(files("atlas").joinpath("assets", name).read_text(encoding="utf-8"))
             self.assertIsInstance(data, dict)
             self.assertTrue(data)
 

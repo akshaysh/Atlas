@@ -10,10 +10,10 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import hesperia
-from repo_atlas.analysis.models import RepoGraph
-from repo_atlas.blueprint.spec import ARCH_FILENAME
-from repo_atlas.hesperia import (
+from atlas import hesperia
+from atlas.analysis.models import RepoGraph
+from atlas.blueprint.spec import ARCH_FILENAME
+from atlas.hesperia import (
     BACKENDS,
     CONFIG_FILENAME,
     AgentConfig,
@@ -22,7 +22,7 @@ from repo_atlas.hesperia import (
     read_repo_file,
     redact_secrets,
 )
-from repo_atlas.project.session import create_session, refine_session
+from atlas.project.session import create_session, refine_session
 from tests.helpers import TempDirCase, make_reparse_point
 
 # Put together here, so that no scanner takes them for real ones.
@@ -693,7 +693,7 @@ class PackageTests(unittest.TestCase):
                     else [node.module] if isinstance(node, ast.ImportFrom) else []
                 )
                 for name in names:
-                    self.assertIn(name.split(".")[0], {*sys.stdlib_module_names, "repo_atlas"})
+                    self.assertIn(name.split(".")[0], {*sys.stdlib_module_names, "atlas"})
 
     def test_exports(self):
         for name in hesperia.__all__:

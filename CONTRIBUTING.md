@@ -25,7 +25,7 @@ pip install -e ".[strands,dev]"
 
 ## Where things are
 
-| In `src/repo_atlas/` | What it holds |
+| In `src/atlas/` | What it holds |
 | --- | --- |
 | `cli.py` | The `atlas` command |
 | `calypso.py`, `dione.py`, `maia.py` | The documented Python API; import from here, as other modules may move |
@@ -49,7 +49,7 @@ All Python code in `src/` and `tests/` follows these references, in order of pre
 
 ### Repository-specific rules
 
-- **Zero mandatory runtime dependencies:** Core modules under `src/repo_atlas/` must use only the Python standard library. Optional integrations (such as AWS Strands) must be lazy-imported behind an optional extra in `pyproject.toml`.
+- **Zero mandatory runtime dependencies:** Core modules under `src/atlas/` must use only the Python standard library. Optional integrations (such as AWS Strands) must be lazy-imported behind an optional extra in `pyproject.toml`.
 - **Pure library facades:** Never call `print()`, `input()`, or `sys.exit()` outside `cli.py` and `__main__.py`.
 - **Static analysis only:** Never import or execute code from a target repository; parse source files statically via `ast`.
 - **Immutable data models:** Prefer `@dataclass(frozen=True)` and tuples over mutable shared state.

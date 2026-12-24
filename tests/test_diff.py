@@ -10,13 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import calypso
-from repo_atlas.analysis import diff as diff_module
-from repo_atlas.analysis.diff import ArchDiff, AreaDelta, diff_repo_refs
-from repo_atlas.output import diff_report
-from repo_atlas.output.design import BUILTIN_PRESETS, load_profile
-from repo_atlas.output.diff_report import render_diff_html, render_diff_markdown
-from repo_atlas.output.style_lint import lint_artifact
+from atlas import calypso
+from atlas.analysis import diff as diff_module
+from atlas.analysis.diff import ArchDiff, AreaDelta, diff_repo_refs
+from atlas.output import diff_report
+from atlas.output.design import BUILTIN_PRESETS, load_profile
+from atlas.output.diff_report import render_diff_html, render_diff_markdown
+from atlas.output.style_lint import lint_artifact
 from tests.helpers import ROOT, TempDirCase, run_cli
 
 HOSTILE = '<script>alert("x")</script> | `a`\n```'
@@ -255,7 +255,7 @@ class TestTwoCommits(TempDirCase):
 
     def test_redirected_output_is_utf_8(self):
         done = subprocess.run(
-            [sys.executable, "-B", "-m", "repo_atlas", "diff", self.repo.root, "v1", "v2"],
+            [sys.executable, "-B", "-m", "atlas", "diff", self.repo.root, "v1", "v2"],
             env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "ascii"},
             capture_output=True,
             check=True,

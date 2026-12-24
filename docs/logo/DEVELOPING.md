@@ -2,7 +2,7 @@
 
 Notes for developers of Atlas. Reports do not use this logo yet. [Which file to use elsewhere](README.md)
 
-The same shapes ship with the package as `src/repo_atlas/assets/logo.json`, so generated pages need no file from `docs/`. Each part names a profile variable, as the icons do, so the logo follows the active profile. The layers use `--rule` there, a little quieter than the slate in the files here.
+The same shapes ship with the package as `src/atlas/assets/logo.json`, so generated pages need no file from `docs/`. Each part names a profile variable, as the icons do, so the logo follows the active profile. The layers use `--rule` there, a little quieter than the slate in the files here.
 
 | Key | Use |
 |---|---|
@@ -12,7 +12,7 @@ The same shapes ship with the package as `src/repo_atlas/assets/logo.json`, so g
 | `wordmark` | the name; its `means` field says where the mark goes |
 
 ```python
-from repo_atlas.output.assets import read_asset
+from atlas.output.assets import read_asset
 
 
 def logo_html(name: str = "mark_small", size: int = 20) -> str:

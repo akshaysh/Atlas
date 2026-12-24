@@ -14,9 +14,9 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.blueprint.spec import ARCH_FILENAME
-from repo_atlas.cli import main
-from repo_atlas.hesperia import (
+from atlas.blueprint.spec import ARCH_FILENAME
+from atlas.cli import main
+from atlas.hesperia import (
     AgentAnswerError,
     AgentConfig,
     AgentRunError,
@@ -26,11 +26,11 @@ from repo_atlas.hesperia import (
     LocalDirPublisher,
     run_atlas_agent,
 )
-from repo_atlas.output.export import ExportError
-from repo_atlas.output.reports import build_atlas
-from repo_atlas.output.style_lint import StyleViolation
-from repo_atlas.project.brief import AtlasBrief
-from repo_atlas.project.session import (
+from atlas.output.export import ExportError
+from atlas.output.reports import build_atlas
+from atlas.output.style_lint import StyleViolation
+from atlas.project.brief import AtlasBrief
+from atlas.project.session import (
     create_session,
     load_session,
     refine_session,
@@ -125,11 +125,11 @@ class RepoCase(TempDirCase):
         self.repo, self.out = self.root / "shop", self.root / "out"
         write_files(self.repo, FILES)
         for patch in (
-            mock.patch("repo_atlas.output.export.find_headless_browser", return_value=None),
+            mock.patch("atlas.output.export.find_headless_browser", return_value=None),
             # No setting of whoever runs the tests, and no program of theirs.
-            mock.patch("repo_atlas.hesperia.config.os.environ", {}),
+            mock.patch("atlas.hesperia.config.os.environ", {}),
             mock.patch(
-                "repo_atlas.hesperia.local_cli._find_program",
+                "atlas.hesperia.local_cli._find_program",
                 side_effect=lambda name: f"/bin/{name}",
             ),
         ):
@@ -151,7 +151,7 @@ class LocalBackendTests(RepoCase):
             **{key: options.pop(key) for key in ("profile", "timeout_seconds") if key in options},
         )
         backend = LocalCLIBackend(provider, config=config, runner=run)
-        with mock.patch("repo_atlas.hesperia.local_cli.os.environ", env or {}):
+        with mock.patch("atlas.hesperia.local_cli.os.environ", env or {}):
             return backend.generate_blueprint(
                 {"areas": []}, toolset=AtlasToolset(self.repo), brief=AtlasBrief(), **options
             )
@@ -330,7 +330,7 @@ class LocalBackendTests(RepoCase):
             self.assertNotIn(text, fenced + after)
 
     def test_instructions_name_what_is_untrusted(self):
-        from repo_atlas.hesperia.strands_backend import _SYSTEM_PROMPT
+        from atlas.hesperia.strands_backend import _SYSTEM_PROMPT
 
         run = FakeRun("{}")
         self.generate(run)
@@ -396,7 +396,7 @@ class LocalBackendTests(RepoCase):
                 self.generate(run)
             self.assertNotIn(SECRET, str(caught.exception))
         with (
-            mock.patch("repo_atlas.hesperia.local_cli._find_program", return_value=None),
+            mock.patch("atlas.hesperia.local_cli._find_program", return_value=None),
             self.assertRaisesRegex(AgentRunError, "not in PATH"),
         ):
             self.generate(FakeRun("{}"))
@@ -404,7 +404,7 @@ class LocalBackendTests(RepoCase):
 
 class RunProgramTests(unittest.TestCase):
     def run_program(self, code, *args, timeout=30):
-        from repo_atlas.hesperia.local_cli import _run_program
+        from atlas.hesperia.local_cli import _run_program
 
         return _run_program(
             [sys.executable, "-c", code, *args],
@@ -441,7 +441,7 @@ class RunProgramTests(unittest.TestCase):
         parent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]])"
         start = time.monotonic()
         with (
-            mock.patch("repo_atlas.hesperia.local_cli._END_SECONDS", 1),
+            mock.patch("atlas.hesperia.local_cli._END_SECONDS", 1),
             self.assertRaises(subprocess.TimeoutExpired),
         ):
             self.run_program(parent, child, timeout=1.5)
@@ -450,7 +450,7 @@ class RunProgramTests(unittest.TestCase):
 
 class FindProgramTests(unittest.TestCase):
     def test_only_looks_in_path(self):
-        from repo_atlas.hesperia.local_cli import _find_program
+        from atlas.hesperia.local_cli import _find_program
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder).resolve()
@@ -585,7 +585,7 @@ class PublisherTests(TempDirCase):
         publisher.publish({"a": "old", "b": "old"})
         with (
             mock.patch(
-                "repo_atlas.hesperia.publish.encode_artifact",
+                "atlas.hesperia.publish.encode_artifact",
                 side_effect=[b"new", OSError("disk full")],
             ),
             self.assertRaisesRegex(OSError, "disk full"),
@@ -673,7 +673,7 @@ class RunnerTests(RepoCase):
                 self.run_agent(answer, answer, answer, **options)
         violation = StyleViolation("palette-compliance", "wrong color")
         with (
-            mock.patch("repo_atlas.dione.lint_artifact", return_value=[violation]),
+            mock.patch("atlas.dione.lint_artifact", return_value=[violation]),
             self.assertRaisesRegex(AgentRunError, "report.html.*wrong color"),
         ):
             self.run_agent(SPEC, **options)
@@ -743,10 +743,8 @@ class RunnerTests(RepoCase):
 
     def test_png_figures(self):
         with (
-            mock.patch(
-                "repo_atlas.output.export.find_headless_browser", return_value=Path("browser")
-            ),
-            mock.patch("repo_atlas.output.export.rasterize_svg_bytes", return_value=b"png") as draw,
+            mock.patch("atlas.output.export.find_headless_browser", return_value=Path("browser")),
+            mock.patch("atlas.output.export.rasterize_svg_bytes", return_value=b"png") as draw,
         ):
             result = self.run_agent(SPEC, brief=AtlasBrief(target="slides"))
             self.assertEqual(result.artifacts["architecture.png"], b"png")
@@ -828,11 +826,9 @@ class RunnerTests(RepoCase):
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
 
     def test_renders_with_maia(self):
-        from repo_atlas.output.reports import render_reports
+        from atlas.output.reports import render_reports
 
-        with mock.patch(
-            "repo_atlas.hesperia.runner.render_reports", wraps=render_reports
-        ) as render:
+        with mock.patch("atlas.hesperia.runner.render_reports", wraps=render_reports) as render:
             result = self.run_agent(SPEC)
         self.assertEqual(render.call_args.args[0].arch_spec, SPEC)
         self.assertNotIn("Order desk", build_atlas(self.repo)["report.html"])
@@ -922,7 +918,7 @@ class RunnerTests(RepoCase):
         self.assertFalse(session.exists() or blueprint.exists())
 
     def test_analyzes_the_repository_once_per_run(self):
-        from repo_atlas.analysis import analyzer as analyzer_mod
+        from atlas.analysis import analyzer as analyzer_mod
 
         calls = 0
         real = analyzer_mod.analyze_repo
@@ -933,10 +929,10 @@ class RunnerTests(RepoCase):
             return real(*args, **kwargs)
 
         with (
-            mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.project.content.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.blueprint.validation.analyze_repo", side_effect=counted),
+            mock.patch("atlas.hesperia.tools.analyze_repo", side_effect=counted),
+            mock.patch("atlas.project.content.analyze_repo", side_effect=counted),
+            mock.patch("atlas.calypso.analyze_repo", side_effect=counted),
+            mock.patch("atlas.blueprint.validation.analyze_repo", side_effect=counted),
         ):
             result = self.run_agent(SPEC)
         self.assertTrue(result.valid)
@@ -1016,6 +1012,12 @@ class CommandTests(RepoCase):
         self.assertEqual(err, "")
         self.assertEqual(self.configs, [AgentConfig()])
 
+    def test_default_output_directory(self):
+        self.backend.answers = [SPEC]
+        with contextlib.chdir(self.root), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["agent", str(self.repo)]), 0)
+        self.assertEqual({path.name for path in (self.root / "atlas-out").iterdir()}, REPORTS)
+
     def test_options(self):
         session = self.out / "session.json"
         out, err = self.agent(
@@ -1087,7 +1089,7 @@ class CommandTests(RepoCase):
         self.assertIn("unknown-area", err)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main(["agent", str(self.root / "none"), "--out", "x"]), 1)
-            self.assertEqual(main(["agent", str(self.repo)]), 2)
+            self.assertEqual(main(["agent"]), 2)
         self.assertFalse(self.out.exists())
 
 

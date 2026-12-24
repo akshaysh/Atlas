@@ -5,14 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from repo_atlas.analysis.analyzer import analyze_repo
-from repo_atlas.analysis.models import Module, RepoGraph
-from repo_atlas.analysis.system_map import build_map
-from repo_atlas.common.text import shorten, shorten_path
-from repo_atlas.output.design import load_profile, render_tokens_css
-from repo_atlas.output.html_report import render_html
-from repo_atlas.output.map_view import _weight, layout_map, render_map
-from repo_atlas.output.style_lint import lint_artifact
+from atlas.analysis.analyzer import analyze_repo
+from atlas.analysis.models import Module, RepoGraph
+from atlas.analysis.system_map import build_map
+from atlas.common.text import shorten, shorten_path
+from atlas.output.design import load_profile, render_tokens_css
+from atlas.output.html_report import render_html
+from atlas.output.map_view import _weight, layout_map, render_map
+from atlas.output.style_lint import lint_artifact
 from tests.helpers import ROOT, Page, bookshop, example, make_graph, spec
 
 HOSTILE = '<img src=x onerror="alert(1)">&\''
@@ -139,7 +139,7 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(layout)), layout)
         return layout
 
-    def test_bookshop_and_repo_atlas(self):
+    def test_bookshop_and_atlas_itself(self):
         for options in ({}, {"detail": "standard"}, {"expand": ["Checkout"]}):
             self.check(bookshop_map(**options))
         self.check(build_map(bookshop(), detail="standard"))

@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.analysis import system_map
-from repo_atlas.analysis.analyzer import analyze_repo
-from repo_atlas.analysis.models import Module, RepoGraph
-from repo_atlas.analysis.system_map import DETAIL_LEVELS, build_map, load_map_files
+from atlas.analysis import system_map
+from atlas.analysis.analyzer import analyze_repo
+from atlas.analysis.models import Module, RepoGraph
+from atlas.analysis.system_map import DETAIL_LEVELS, build_map, load_map_files
 from tests.helpers import TempDirCase, bookshop, example, make_graph, spec, write_files
 
 

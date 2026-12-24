@@ -9,10 +9,10 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.analysis.models import Dependency, Flow, Module, RepoGraph
-from repo_atlas.analysis.system_map import build_map
-from repo_atlas.analysis.views import MainRouteView, RouteStep, build_atlas_views
-from repo_atlas.blueprint.spec import (
+from atlas.analysis.models import Dependency, Flow, Module, RepoGraph
+from atlas.analysis.system_map import build_map
+from atlas.analysis.views import MainRouteView, RouteStep, build_atlas_views
+from atlas.blueprint.spec import (
     ARCH_EDGE_KINDS,
     ARCH_FILENAME,
     ARCH_NODE_KINDS,
@@ -27,12 +27,12 @@ from repo_atlas.blueprint.spec import (
     FlowNode,
     load_arch_spec,
 )
-from repo_atlas.common.text import text_width
-from repo_atlas.output import arch_view, flow_view
-from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.output.design import BUILTIN_PRESETS, BrandMeta, load_profile
-from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.output.style_lint import lint_artifact
+from atlas.common.text import text_width
+from atlas.output import arch_view, flow_view
+from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from atlas.output.design import BUILTIN_PRESETS, BrandMeta, load_profile
+from atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from atlas.output.style_lint import lint_artifact
 from tests.helpers import Page, TempDirCase, make_reparse_point
 
 EVIL = "<script>alert('x')</script>\"&"

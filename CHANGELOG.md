@@ -8,6 +8,7 @@ The first version.
 - **Report:** one offline HTML file with the tabs Architecture, Flow, Code Map, Areas, Health and Index; also Mermaid and JSON.
 - **Blueprints:** `.atlas-arch.json` describes the architecture and the flow. `validate-arch` checks it against the code, and `import-mermaid` makes one from a flowchart.
 - **Architecture diff:** `atlas diff` compares two commits, or a commit and the working tree.
+- **Output folder:** commands that write a folder use `atlas-out` in the current directory, unless `--out` names another.
 - **Images:** SVG, PNG and JPEG for documents and slides.
 - **Design profiles:** four presets, company profiles, `check-style`, and `check-layout` for the geometry of the diagrams.
 - **Sessions:** refine a report step by step without editing it.

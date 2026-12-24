@@ -37,17 +37,16 @@ Repository = "https://github.com/akshaysh/Atlas"
 Issues = "https://github.com/akshaysh/Atlas/issues"
 
 [project.scripts]
-atlas = "repo_atlas.cli:main"
-repo-atlas = "repo_atlas.cli:main"
+atlas = "atlas.cli:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "repo_atlas.__version__" }
+version = { attr = "atlas.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-repo_atlas = ["assets/*.json", "py.typed"]
+atlas = ["assets/*.json", "py.typed"]
 
 [tool.black]
 line-length = 100
@@ -83,7 +82,7 @@ convention = "google"
 [tool.mypy]
 python_version = "3.12"
 mypy_path = "src"
-packages = ["repo_atlas"]
+packages = ["atlas"]
 warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true

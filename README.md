@@ -20,10 +20,10 @@ git clone https://github.com/akshaysh/Atlas.git
 cd Atlas
 pip install -e .
 
-atlas path/to/your-repo --out ./atlas-out
+atlas path/to/your-repo
 ```
 
-Open `atlas-out/report.html`. No AI is involved, and nothing leaves your machine.
+Open `atlas-out/report.html`. Atlas writes to `atlas-out` in the current directory unless you give `--out <dir>`; add `atlas-out/` to your `.gitignore` if you run it inside a repository. No AI is involved, and nothing leaves your machine.
 
 ## What you get
 

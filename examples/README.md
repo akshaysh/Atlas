@@ -19,7 +19,7 @@ Output of Atlas, each sample in its own folder.
 You can make this sample yourself, without AI. From the top of this repository:
 
 ```bash
-atlas . --out ./atlas-out --target design-doc
+atlas . --target design-doc
 ```
 
 ![The architecture of Atlas](atlas/architecture.png)
@@ -34,16 +34,16 @@ What you get from imports alone:
 
 ## Adding a new sample
 
-1. Generate artifacts into a temporary directory outside the repo (or into a gitignored `demo-*` folder):
+1. Generate artifacts into a temporary directory outside the repo (or into `atlas-out/`, the default, which Git ignores):
 
    ```bash
-   atlas agent path/to/repo --out ./demo-sample --backend claude-cli --target design-doc
+   atlas agent path/to/repo --backend claude-cli --target design-doc
    ```
 
 2. Verify style compliance:
 
    ```bash
-   atlas check-style ./demo-sample/report.html
+   atlas check-style ./atlas-out/report.html
    ```
 
 3. Create a subfolder `examples/<sample-name>/` and copy only sanitized, shareable outputs (such as `architecture.png`, `architecture.svg`, `flowchart.png`, `flowchart.svg`, and optionally a sanitized `.atlas-design.json`).

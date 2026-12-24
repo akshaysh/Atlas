@@ -9,13 +9,13 @@ from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree
 
-from repo_atlas import maia
-from repo_atlas.blueprint.spec import ArchitectureDiagram, ArchNode
-from repo_atlas.cli import main
-from repo_atlas.output import export
-from repo_atlas.output.arch_view import render_architecture_panel
-from repo_atlas.output.design import BUILTIN_PRESETS, load_profile
-from repo_atlas.output.export import (
+from atlas import maia
+from atlas.blueprint.spec import ArchitectureDiagram, ArchNode
+from atlas.cli import main
+from atlas.output import export
+from atlas.output.arch_view import render_architecture_panel
+from atlas.output.design import BUILTIN_PRESETS, load_profile
+from atlas.output.export import (
     ExportError,
     export_figures,
     export_static_artifacts,
@@ -23,9 +23,9 @@ from repo_atlas.output.export import (
     rasterize_svg_bytes,
     resolve_svg_standalone,
 )
-from repo_atlas.output.style_lint import lint_artifact
-from repo_atlas.project.brief import AtlasBrief
-from repo_atlas.project.content import load_content
+from atlas.output.style_lint import lint_artifact
+from atlas.project.brief import AtlasBrief
+from atlas.project.content import load_content
 from tests.helpers import TempDirCase, write_files
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -429,7 +429,7 @@ class TestCli(RepoCase):
         self.fake = fake or FakeBrowser()
         with (
             self.fake.installed(),
-            mock.patch("repo_atlas.output.export.find_headless_browser", return_value=browser),
+            mock.patch("atlas.output.export.find_headless_browser", return_value=browser),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(stderr),
         ):

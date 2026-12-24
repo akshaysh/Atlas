@@ -7,18 +7,18 @@
 
 # CLI & API Reference
 
-Every command, option, environment variable and Python function. For guidance, see [Using Atlas](using-atlas.md). Both `atlas` and `repo-atlas` invoke the same CLI entrypoint (`repo_atlas.cli:main`).
+Every command, option, environment variable and Python function. For guidance, see [Using Atlas](using-atlas.md). The `atlas` command runs `atlas.cli:main`.
 
 ---
 
 ## CLI Commands
 
-### `atlas <target_repo> --out <dir>`
+### `atlas <target_repo> [--out <dir>]`
 Analyze a Python repository and write `graph.json`, `report.md`, and `report.html` (plus `architecture.svg`, `flowchart.svg`, and PNGs when `--target` is `design-doc` or `slides`).
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
-| `--out DIR` | path (required) | — | Output directory for generated artifacts |
+| `--out DIR` | path | `./atlas-out` | Output directory for generated artifacts, relative to the current directory |
 | `--audience` | `executive`, `architect`, `maintainer` | brief or `architect` | Controls visible tabs and detail density |
 | `--target` | `web`, `design-doc`, `slides`, `agent` | brief or `web` | Target medium and figure dimensions |
 | `--scope` | `package`, `full-repo`, `area:<name>` | brief or `package` | Limits primary views to main package, full repo, or one area |
@@ -31,12 +31,12 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 
 ---
 
-### `atlas agent <target_repo> --out <dir>`
+### `atlas agent <target_repo> [--out <dir>]`
 Have an AI agent write the blueprint. It sends source code to the model provider; see [what each backend protects](architecture.md#security--trust-boundaries). The command builds the facts about the repository, has the model read key files and write a blueprint, checks and repairs it, renders the reports, checks their style, writes them, and then saves the session.
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
-| `--out DIR` | path (required) | — | Output directory (must not be a symlink/junction) |
+| `--out DIR` | path | `./atlas-out` | Output directory (must not be a symlink/junction) |
 | `--backend` | `claude-cli`, `codex-cli`, `bedrock-strands` | config/env or `claude-cli` | LLM backend runtime |
 | `--profile DIR` | path | config/env | Login folder of the Claude or Codex CLI (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`), outside the repository. Not a design profile: that is `--design`. |
 | `--audience`, `--target`, `--scope`, `--design` | same as main command | session → brief → defaults | Closed brief overrides |
@@ -55,7 +55,7 @@ Validate an `.atlas-arch.json` blueprint against the code. Exits `0` if valid, `
 - `--arch FILE`: Blueprint file to check (default: `<target_repo>/.atlas-arch.json`).
 - `--strict`: Exit `1` for warnings too. [All rules and how to fix them](file-formats.md#what-the-check-reports)
 
-### `atlas export-images <target_repo> --out <dir>`
+### `atlas export-images <target_repo> [--out <dir>]`
 Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG images when Edge or Chrome is installed).
 - `--format`: `svg`, `png`, or `jpeg`
 - `--target`: `design-doc` (`1200px` wide) or `slides` (`1600×900`, `16:9`)
@@ -66,7 +66,7 @@ Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG im
 ### `atlas init-profile <path> [--name NAME] [--extends PRESET|PATH]`
 Write a starter `.atlas-design.json` profile extending a built-in preset or company profile.
 
-### `atlas export-style --out <dir> [--design PRESET|PATH]`
+### `atlas export-style [--out <dir>] [--design PRESET|PATH]`
 Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) for the selected profile.
 
 ### `atlas check-style <file> [--design PRESET|PATH] [--json]`
@@ -88,8 +88,8 @@ Convert a standard Mermaid `flowchart` / `graph` file into a blueprint. The boxe
 
 ### `atlas session <start|refine|export>`
 Change a report step by step, without AI. `--feedback` is only kept as a note; the other options change the report. For the targets `design-doc` and `slides`, `start` and `refine` also write the figures:
-- `atlas session start <repo> --out <dir> [--session-file PATH] [--audience ...] [--target ...] [--scope ...] [--design ...]`
-- `atlas session refine <session_file> --feedback TEXT --out <dir> [--audience ...] [--target ...] [--scope ...] [--design ...] [--exclude PATH] [--rename OLD=NEW] [--focus AREA]`
+- `atlas session start <repo> [--out <dir>] [--session-file PATH] [--audience ...] [--target ...] [--scope ...] [--design ...]`
+- `atlas session refine <session_file> --feedback TEXT [--out <dir>] [--audience ...] [--target ...] [--scope ...] [--design ...] [--exclude PATH] [--rename OLD=NEW] [--focus AREA]`
 - `atlas session export <session_file> --repo <dir>`
 
 ---
@@ -127,7 +127,7 @@ All files are optional. [File formats](file-formats.md) explains each, with exam
 Import from these four modules. They never print, ask for input or exit. [What each one does](architecture.md#the-four-subsystems-children-of-atlas)
 
 ```python
-from repo_atlas.maia import build_atlas
+from atlas.maia import build_atlas
 
 files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "report.html": ...}
 ```
@@ -135,7 +135,7 @@ files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "re
 
 | Facade | Key Exports |
 | --- | --- |
-| `repo_atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid`, `diff_repo_refs`, `ArchDiff`, `AreaDelta`, `render_diff_markdown`, `render_diff_html` |
-| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `check_layout`, `LayoutReport`, `LayoutIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
-| `repo_atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
-| `repo_atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `repo_atlas.hesperia.strands_backend`) |
+| `atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid`, `diff_repo_refs`, `ArchDiff`, `AreaDelta`, `render_diff_markdown`, `render_diff_html` |
+| `atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `check_layout`, `LayoutReport`, `LayoutIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
+| `atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
+| `atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `atlas.hesperia.strands_backend`) |

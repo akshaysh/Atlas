@@ -6,18 +6,18 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import dione
-from repo_atlas.output.design import BUILTIN_PRESETS
-from repo_atlas.output.export import export_figures
-from repo_atlas.output.geometry import path_lines
-from repo_atlas.output.layout_check import (
+from atlas import dione
+from atlas.output.design import BUILTIN_PRESETS
+from atlas.output.export import export_figures
+from atlas.output.geometry import path_lines
+from atlas.output.layout_check import (
     LayoutIssue,
     LayoutReport,
     check_layout,
 )
-from repo_atlas.output.reports import render_reports
-from repo_atlas.project.brief import load_brief
-from repo_atlas.project.content import load_content
+from atlas.output.reports import render_reports
+from atlas.project.brief import load_brief
+from atlas.project.content import load_content
 from tests.helpers import ROOT, run_cli
 
 
@@ -416,7 +416,7 @@ class TestOwnDiagrams(unittest.TestCase):
         profile = BUILTIN_PRESETS["claude-editorial"]
         content = self.content
         page = render_reports(content, profile)["report.html"]
-        with mock.patch("repo_atlas.output.layout_check._check", return_value=iter(())) as check:
+        with mock.patch("atlas.output.layout_check._check", return_value=iter(())) as check:
             check_layout(page)
         architecture, flow, code_map = (call.args[0] for call in check.call_args_list)
         self.assertEqual(

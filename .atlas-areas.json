@@ -1,5 +1,5 @@
 {
-  "scope": "repo_atlas",
+  "scope": "atlas",
   "areas": [
     { "name": "Command line", "paths": ["cli.py", "__main__.py"] },
     { "name": "Agent", "paths": ["hesperia/"] },

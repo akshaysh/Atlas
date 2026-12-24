@@ -12,28 +12,28 @@ from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import __version__
-from repo_atlas.analysis.models import Dependency, Flow, Module, ParseError, RepoGraph
-from repo_atlas.analysis.system_map import build_map
-from repo_atlas.cli import main
-from repo_atlas.output.design import (
+from atlas import __version__
+from atlas.analysis.models import Dependency, Flow, Module, ParseError, RepoGraph
+from atlas.analysis.system_map import build_map
+from atlas.cli import main
+from atlas.output.design import (
     BUILTIN_PRESETS,
     ColorTokens,
     load_profile,
     render_tokens_css,
 )
-from repo_atlas.output.html_report import render_html
-from repo_atlas.output.map_view import render_map
-from repo_atlas.output.markdown import (
+from atlas.output.html_report import render_html
+from atlas.output.map_view import render_map
+from atlas.output.markdown import (
     render_architecture_mermaid,
     render_dependency_mermaid,
     render_flow_mermaid,
     render_markdown,
 )
-from repo_atlas.output.reports import build_atlas
-from repo_atlas.output.style_lint import lint_artifact
-from repo_atlas.project.brief import AtlasBrief, load_brief
-from repo_atlas.project.session import (
+from atlas.output.reports import build_atlas
+from atlas.output.style_lint import lint_artifact
+from atlas.project.brief import AtlasBrief, load_brief
+from atlas.project.session import (
     AtlasSession,
     SessionOverrides,
     load_session,
@@ -310,7 +310,7 @@ class TestViewer(DemoCase):
         bar = re.search(r'<header class="topbar">.*?</header>', document, re.DOTALL)[0]
         self.assertIn('role="tablist"', bar)
         self.assertIn('id="theme-toggle"', bar)
-        self.assertNotIn("Repo Atlas", document)
+        self.assertNotIn("Atlas", document)
         self.assertNotIn("parchment", document)
         self.assertNotIn('class="badge', document)
         self.assertNotIn('class="subtitle"', document)  # there is nothing to say
@@ -828,6 +828,26 @@ class TestCli(TempDirCase):
         self.assertIn("```mermaid", (self.out / "report.md").read_text(encoding="utf-8"))
         self.assertIn("<!DOCTYPE html>", (self.out / "report.html").read_text(encoding="utf-8"))
 
+    def test_default_output_directory(self):
+        commands = (
+            ([self.repo], "report.html"),
+            (["export-images", self.repo, "--format", "svg"], "architecture.svg"),
+            (["export-style"], "tokens.css"),
+            (["session", "start", self.repo], "atlas-session.json"),
+            (
+                ["session", "refine", Path("atlas-out", "atlas-session.json"), "--feedback", "x"],
+                "report.html",
+            ),
+        )
+        with contextlib.chdir(self.root):
+            for argv, name in commands:
+                with self.subTest(argv=argv):
+                    path = self.root / "atlas-out" / name
+                    path.unlink(missing_ok=True)
+                    self.assertEqual(self.run_main(*argv)[0], 0)
+                    self.assertTrue(path.is_file())
+        self.assertEqual([path.name for path in self.repo.iterdir()], ["main.py"])
+
     def test_max_depth(self):
         status, _ = self.run_main(str(self.repo), "--out", str(self.out), "--max-depth", "0")
         self.assertEqual(status, 0)
@@ -848,7 +868,7 @@ class TestCli(TempDirCase):
             ["", "--out", str(self.out)],
             [str(self.repo), "--out", ""],
             [str(self.repo), "--out", str(self.out), "--max-depth", "-1"],
-            [str(self.repo)],
+            [],
         ]
         for argv in cases:
             with self.subTest(argv=argv):
@@ -1049,14 +1069,14 @@ class TestCli(TempDirCase):
                     self.assertEqual(
                         set(data[theme]), {field.name for field in fields(ColorTokens)}
                     )
-        self.assertEqual(self.run_main("export-style")[0], 2)
+        self.assertEqual(self.run_main("export-style", "extra")[0], 2)
 
     def test_python_dash_m(self):
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
 
         def run(target):
             return subprocess.run(
-                [sys.executable, "-m", "repo_atlas", str(target), "--out", str(self.out)],
+                [sys.executable, "-m", "atlas", str(target), "--out", str(self.out)],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -1098,7 +1118,7 @@ class TestSessionCli(DemoCase):
         super().setUp()
         self.out = self.root / "out"
         self.file = self.root / "my.json"
-        patch = mock.patch("repo_atlas.output.export.find_headless_browser", return_value=None)
+        patch = mock.patch("atlas.output.export.find_headless_browser", return_value=None)
         self.browser = patch.start()
         self.addCleanup(patch.stop)
 
@@ -1217,7 +1237,7 @@ class TestSessionCli(DemoCase):
         self.start("--target", "slides")
         self.assertLessEqual(figures, {path.name for path in self.out.iterdir()})
         self.browser.return_value = Path("browser")
-        with mock.patch("repo_atlas.output.export.rasterize_svg_bytes", return_value=b"png"):
+        with mock.patch("atlas.output.export.rasterize_svg_bytes", return_value=b"png"):
             self.refine("--rename", "core=Brain")
         hashes = load_session(self.file).revisions[-1].artifact_hashes
         self.assertLessEqual(figures | {"architecture.png", "flowchart.png"}, set(hashes))

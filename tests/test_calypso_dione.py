@@ -8,15 +8,15 @@ import unittest
 from dataclasses import FrozenInstanceError
 from unittest import mock
 
-from repo_atlas import calypso, dione, maia
-from repo_atlas.blueprint.spec import (
+from atlas import calypso, dione, maia
+from atlas.blueprint.spec import (
     ARCH_FILENAME,
     FLOW_EDGE_KINDS,
     FLOW_NODE_KINDS,
     arch_schema,
     load_arch_spec,
 )
-from repo_atlas.project.session import create_session, refine_session
+from atlas.project.session import create_session, refine_session
 from tests.helpers import ROOT, TempDirCase, run_cli
 
 FILES = {
@@ -100,7 +100,7 @@ class TestFacades(unittest.TestCase):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual(
             project["scripts"],
-            {"atlas": "repo_atlas.cli:main", "repo-atlas": "repo_atlas.cli:main"},
+            {"atlas": "atlas.cli:main"},
         )
         self.assertIn("Atlas", project["description"])
         self.assertEqual(project["dependencies"], [])

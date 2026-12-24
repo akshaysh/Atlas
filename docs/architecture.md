@@ -28,27 +28,27 @@ Atlas (CLI & Public API)
  └── Hesperia  — Standalone dual-backend agent (local CLI subscriptions | AWS Bedrock Strands)
 ```
 
-### Calypso — Discovery & Grounding (`repo_atlas.calypso`)
+### Calypso — Discovery & Grounding (`atlas.calypso`)
 - Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
 - Respects root and nested `.gitignore` files and skips hidden/virtual-environment folders.
 - Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
 - Produces a JSON packet of facts for the model (`build_llm_context`), usually 10–20 KB, of which the JSON Schema is about 4 KB. It contains exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
 
-### Dione — Validation, Linting & State (`repo_atlas.dione`)
+### Dione — Validation, Linting & State (`atlas.dione`)
 - **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:
   - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches.
   - *Quality warnings (enforced under `--strict`):* Missing return path on external actors, `GATE`/`REVIEW` nodes without verdict/feedback paths, unmapped major areas (>10% of lines), edges between areas that no import connects (`unbacked-edge`; edges of the kind `async` are exempt), overlong titles, subtitles and labels, and crowded architecture blueprints (>12 nodes, >18 edges, or >4 nodes in one column).
 - **`lint_artifact` (`check-style`):** Deterministically audits HTML/SVG/CSS files for external network assets (scripts, images, frames, fonts, CSS URLs), forbidden shadows/filters, and off-palette colors (hex, `rgb()`, named; `hsl()` and similar functions are always reported).
 - **`AtlasBrief` & `AtlasSession`:** Closed 4-field intake (`audience`, `target`, `scope`, `design`) and append-only revision history (`rev-1`, `rev-2`, …) that store declarative refinements instead of patching generated HTML.
 
-### Maia — Editorial Rendering & Design Language (`repo_atlas.maia`)
+### Maia — Editorial Rendering & Design Language (`atlas.maia`)
 - **Design Profiles (`.atlas-design.json`):** Semantic token palettes (`paper`, `surface`, `ink`, `muted`, `accent`, `focus`, `structure`, `danger`), light/dark modes, typography, and layout rules. Built-in presets are `yggdrasil` (default), `parchment`, `claude-editorial`, and `cool-editorial`. Projects can inherit a company profile via `"extends"` and override only accent colors or project title/subtitle.
 - **Six question-driven views:**
   - *Architect & leadership views:* **Architecture** (landscape 5-column left-to-right diagram with zones, role badges, orthogonal pill-labeled edges, and swatch legend) and **Flow** (shape-carries-type flowchart with ovals, rectangles, decision diamonds, and retry/stop branches).
   - *Developer views:* **Code Map** (component-to-code overview with capped Foundations), **Areas** (region view: callers, files + docstrings, dependencies), **Health** (tangles, parse errors, large files, apparently unused files), and **Index** (searchable file and import table).
 - **Machine-friendly backup:** `report.md` always emits clean, unadorned Mermaid without theme directives so GitHub, editors, and coding agents can consume it directly.
 
-### Hesperia — Standalone Dual-Backend Agent (`repo_atlas.hesperia`)
+### Hesperia — Standalone Dual-Backend Agent (`atlas.hesperia`)
 - Orchestrates the closed loop: `get_context` → LLM blueprint generation → `validate_arch --strict` (up to `max_repair_rounds` self-repairs) → `build_atlas` → `check_style` → artifact publication → session persistence.
 - **Local subscription backends (`claude-cli`, `codex-cli`):** Run non-interactively in read-only mode on your existing CLI login while stripping metered API key environment variables.
 - **Hosted AWS backend (`bedrock-strands`):** Lazily imports AWS Strands under the optional `[strands]` extra, authenticates via AWS IAM role or `AWS_PROFILE`, and exposes `agentcore_handler` for Amazon Bedrock AgentCore Runtime.

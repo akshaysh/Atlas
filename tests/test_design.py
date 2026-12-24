@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.output.design import (
+from atlas.output.design import (
     BUILTIN_PRESETS,
     create_profile_template,
     load_profile,

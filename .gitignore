@@ -25,5 +25,6 @@ Thumbs.db
 *.swp
 *.swo
 
-# Local scratch & workflow artifacts
+# What Atlas writes: its default output folder, and local samples
+atlas-out/
 demo-*/
