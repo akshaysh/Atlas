@@ -60,6 +60,7 @@ Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG im
 - `--format`: `svg`, `png`, or `jpeg`
 - `--target`: `design-doc` (`1200px` wide) or `slides` (`1600×900`, `16:9`)
 - `--theme`: `light` *(default)* or `dark`
+- `--scale`: `2` *(default)* for sharp PNG or JPEG images, or `1` for small previews
 - `--design`: preset name or profile JSON path
 
 ### `atlas init-profile <path> [--name NAME] [--extends PRESET|PATH]`
@@ -70,6 +71,17 @@ Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`
 
 ### `atlas check-style <file> [--design PRESET|PATH] [--json]`
 Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`. Exits `0` on 0 violations, `1` otherwise.
+
+### `atlas check-layout <file> [--strict] [--json]`
+Check the diagrams in a `report.html` or an SVG file for boxes that overlap, lines through boxes, and text that does not fit. Exits `1` for errors, and with `--strict` for warnings too.
+
+### `atlas diff <repo> <base_ref> [head_ref]`
+Compare the architecture at two Git commits, branches or tags: areas, modules, imports between areas, and import cycles. Without `head_ref`, the base is compared with your working tree. The repository is only read. Git filters and downloads of missing files are switched off, because the settings of a repository could use them to run programs. This needs Git 2.31 or newer.
+- `--format`: `md` *(default, with a Mermaid diagram)*, `html`, or `json` (also `--json`)
+- `--out FILE`: write the report to a file instead of printing it
+- `--scope`: `package` *(default)*, or `full-repo` to include tests and docs
+- `--design`: preset name or profile JSON path, for `html` only
+- `--fail-on-new-cycles`: exit `1` if the head has import cycles that the base does not have
 
 ### `atlas import-mermaid <file.mmd> [--out PATH] [--mode auto|arch|flow]`
 Convert a standard Mermaid `flowchart` / `graph` file into a blueprint. The boxes are not connected to areas of the code yet; [how to do that](how-to-guides.md#import-a-mermaid-flowchart).
@@ -123,7 +135,7 @@ files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "re
 
 | Facade | Key Exports |
 | --- | --- |
-| `repo_atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid` |
-| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
+| `repo_atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid`, `diff_repo_refs`, `ArchDiff`, `AreaDelta`, `render_diff_markdown`, `render_diff_html` |
+| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `check_layout`, `LayoutReport`, `LayoutIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
 | `repo_atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
 | `repo_atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `repo_atlas.hesperia.strands_backend`) |

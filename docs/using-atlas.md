@@ -43,6 +43,8 @@ Your code and the small JSON files are the source. The report is a result that y
 | Rename areas or leave files out, without AI | `atlas session start`, then `refine` |
 | Set up a company style | `atlas init-profile <file>` |
 | Check a report against a style | `atlas check-style <file>` |
+| Find overlaps and cut off text in the diagrams | `atlas check-layout <file>` |
+| See what a change does to the architecture | `atlas diff <repo> <base_ref>` |
 
 Only `atlas agent` uses AI. Every other command runs on your machine and gives the same result for the same code.
 

@@ -1,4 +1,3 @@
-import contextlib
 import io
 import json
 import os
@@ -12,18 +11,13 @@ from pathlib import Path
 from unittest import mock
 
 from repo_atlas import calypso
-from repo_atlas.cli import main
-from repo_atlas.output import diff as diff_module
+from repo_atlas.analysis import diff as diff_module
+from repo_atlas.analysis.diff import ArchDiff, AreaDelta, diff_repo_refs
+from repo_atlas.output import diff_report
 from repo_atlas.output.design import BUILTIN_PRESETS, load_profile
-from repo_atlas.output.diff import (
-    ArchDiff,
-    AreaDelta,
-    diff_repo_refs,
-    render_diff_html,
-    render_diff_markdown,
-)
+from repo_atlas.output.diff_report import render_diff_html, render_diff_markdown
 from repo_atlas.output.style_lint import lint_artifact
-from tests.helpers import ROOT
+from tests.helpers import ROOT, TempDirCase, run_cli
 
 HOSTILE = '<script>alert("x")</script> | `a`\n```'
 _GIT_ENV = {
@@ -95,20 +89,7 @@ def areas_file(*areas, scope="app"):
     return {"scope": scope, "areas": [{"name": n, "paths": list(p)} for n, *p in areas]}
 
 
-def temporary_folder(case):
-    folder = tempfile.TemporaryDirectory()
-    case.addCleanup(folder.cleanup)
-    return Path(folder.name).resolve()
-
-
-def run_main(*arguments):
-    out, errors = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
-        status = main(["diff", *map(str, arguments)])
-    return status, out.getvalue(), errors.getvalue()
-
-
-class TestTwoCommits(unittest.TestCase):
+class TestTwoCommits(TempDirCase):
     """Only reads one repository, which all the tests share."""
 
     @classmethod
@@ -228,33 +209,36 @@ class TestTwoCommits(unittest.TestCase):
 
     def test_cli_formats(self):
         arguments = (self.repo.root, "v1", "v2")
-        self.assertEqual(run_main(*arguments), (0, render_diff_markdown(self.diff), ""))
+        self.assertEqual(run_cli("diff", *arguments), (0, render_diff_markdown(self.diff), ""))
         for option in (["--json"], ["--format", "json"]):
-            status, output, _ = run_main(*arguments, *option)
+            status, output, _ = run_cli("diff", *arguments, *option)
             self.assertEqual((status, json.loads(output)), (0, self.diff.to_dict()))
-        status, output, _ = run_main(*arguments, "--format", "html", "--design", "cool-editorial")
+        status, output, _ = run_cli(
+            "diff", *arguments, "--format", "html", "--design", "cool-editorial"
+        )
         profile = BUILTIN_PRESETS["cool-editorial"]
         self.assertEqual((status, output), (0, render_diff_html(self.diff, profile)))
-        self.assertEqual(run_main(*arguments, "--json", "--format", "md")[0], 2)
+        self.assertEqual(run_cli("diff", *arguments, "--json", "--format", "md")[0], 2)
 
     def test_cli_writes_a_file_that_passes_check_style(self):
-        path = temporary_folder(self) / "new" / "diff.html"
-        status, output, _ = run_main(self.repo.root, "v1", "v2", "--format", "html", "--out", path)
+        path = self.root / "new" / "diff.html"
+        status, output, _ = run_cli(
+            "diff", self.repo.root, "v1", "v2", "--format", "html", "--out", path
+        )
         self.assertEqual(status, 0)
         self.assertIn("Wrote architecture diff", output)
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["check-style", str(path)]), 0)
+        self.assertEqual(run_cli("check-style", path)[0], 0)
 
     def test_cli_fails_on_new_cycles_only_if_asked(self):
-        path = temporary_folder(self) / "diff.md"
-        status, _, errors = run_main(
-            self.repo.root, "v1", "v2", "--fail-on-new-cycles", "--out", path
+        path = self.root / "diff.md"
+        status, _, errors = run_cli(
+            "diff", self.repo.root, "v1", "v2", "--fail-on-new-cycles", "--out", path
         )
         self.assertEqual(status, 1)
         self.assertIn("1 new import cycle(s)", errors)
         self.assertTrue(path.is_file())  # the report says which
-        self.assertEqual(run_main(self.repo.root, "v1", "v2")[0], 0)
-        self.assertEqual(run_main(self.repo.root, "v2", "v2", "--fail-on-new-cycles")[0], 0)
+        self.assertEqual(run_cli("diff", self.repo.root, "v1", "v2")[0], 0)
+        self.assertEqual(run_cli("diff", self.repo.root, "v2", "v2", "--fail-on-new-cycles")[0], 0)
 
     def test_cli_errors(self):
         for arguments, message in (
@@ -265,7 +249,7 @@ class TestTwoCommits(unittest.TestCase):
             ((self.repo.root, "v1", "--format", "html", "--design", "nope"), "nope"),
         ):
             with self.subTest(arguments=arguments):
-                status, output, errors = run_main(*arguments)
+                status, output, errors = run_cli("diff", *arguments)
                 self.assertEqual((status, output), (1, ""))
                 self.assertIn(message, errors)
 
@@ -279,9 +263,10 @@ class TestTwoCommits(unittest.TestCase):
         self.assertEqual(done.stdout.decode("utf-8"), render_diff_markdown(self.diff))
 
 
-class TestOtherRepositories(unittest.TestCase):
+class TestOtherRepositories(TempDirCase):
     def setUp(self):
-        self.repo = Repo(temporary_folder(self))
+        super().setUp()
+        self.repo = Repo(self.root)
 
     def test_working_tree_is_compared_and_not_changed(self):
         self.repo.commit("v1", _BASE)
@@ -306,6 +291,37 @@ class TestOtherRepositories(unittest.TestCase):
 
         diff_repo_refs(self.repo.root, "v1", "HEAD")
         self.assertEqual(state(), before)
+
+    def test_git_runs_no_program_that_the_repository_names(self):
+        self.repo.commit("v1", {"a.py": "X = 1\n", ".gitattributes": "*.py filter=a=b.c\n"})
+        mark = self.root / "ran"
+        for key in ("smudge", "process"):
+            with self.subTest(key):
+                self.repo.git("config", f"filter.a=b.c.{key}", f"echo > '{mark.as_posix()}'; cat")
+                self.repo.git("config", "filter.a=b.c.required", "true")
+                found = diff_repo_refs(self.repo.root, "v1")
+                self.assertFalse(mark.exists())
+                self.assertEqual((found.modules_added, found.areas_changed), ((), ()))
+                self.repo.git("config", "--remove-section", "filter.a=b.c")
+
+    def test_git_does_not_fetch_what_is_missing(self):
+        self.repo.commit("v1", {"a.py": "X = 1\n"})
+        blob = self.repo.git("rev-parse", "v1:a.py").strip()
+        path = self.root / ".git" / "objects" / blob[:2] / blob[2:]
+        path.chmod(0o666)
+        path.unlink()
+        mark = self.root / "ran"
+        for key, value in (
+            ("core.repositoryFormatVersion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.url", f"ext::sh -c echo% >{mark.as_posix()}"),
+            ("protocol.ext.allow", "always"),
+        ):
+            self.repo.git("config", key, value)
+        with self.assertRaisesRegex(ValueError, "git cannot read 'v1'"):
+            diff_repo_refs(self.repo.root, "v1")
+        self.assertFalse(mark.exists())
 
     def test_files_in_no_declared_area(self):
         areas = areas_file(("Web", "api/"), ("Logic", "core/"), ("Legacy", "old/"))
@@ -357,9 +373,10 @@ class TestOtherRepositories(unittest.TestCase):
         self.assertEqual(found.cycles_added, (("app.core.left", "app.core.right"),))
 
 
-class TestSnapshots(unittest.TestCase):
+class TestSnapshots(TempDirCase):
     def setUp(self):
-        self.target = temporary_folder(self) / "target"
+        super().setUp()
+        self.target = self.root / "target"
         self.target.mkdir()
 
     def extract(self, *members):
@@ -401,11 +418,6 @@ class TestSnapshots(unittest.TestCase):
         )
         self.assertEqual(found, {"a/real.py": b"X = 1", "b/link.py": b"X = 1"})
         self.assertFalse((self.target / "b/link.py").is_symlink())
-
-    def test_rotated_cycles_are_equal(self):
-        rotations = [("a", "c", "b"), ("c", "b", "a"), ("b", "a", "c")]
-        self.assertEqual({diff_module._canonical_cycle(c) for c in rotations}, {("a", "c", "b")})
-        self.assertNotEqual(diff_module._canonical_cycle(("a", "b", "c")), ("a", "c", "b"))
 
 
 class TestRendering(unittest.TestCase):
@@ -451,7 +463,8 @@ class TestRendering(unittest.TestCase):
             "render_diff_html",
             "render_diff_markdown",
         ):
-            self.assertIs(getattr(calypso, name), getattr(diff_module, name))
+            module = diff_report if name.startswith("render") else diff_module
+            self.assertIs(getattr(calypso, name), getattr(module, name))
 
 
 if __name__ == "__main__":

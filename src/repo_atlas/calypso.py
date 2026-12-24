@@ -17,6 +17,9 @@ from collections import defaultdict
 from pathlib import Path
 
 from repo_atlas.analysis.analyzer import analyze_repo
+from repo_atlas.analysis.diff import ArchDiff as ArchDiff
+from repo_atlas.analysis.diff import AreaDelta as AreaDelta
+from repo_atlas.analysis.diff import diff_repo_refs as diff_repo_refs
 from repo_atlas.analysis.models import Module, RepoGraph
 from repo_atlas.analysis.system_map import SystemMap, build_map
 from repo_atlas.analysis.views import (
@@ -31,11 +34,8 @@ from repo_atlas.blueprint.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.blueprint.spec import arch_schema
 from repo_atlas.common.files import MAX_FILE_BYTES, read_repo_start, resolve_local
 from repo_atlas.common.text import clean_text
-from repo_atlas.output.diff import ArchDiff as ArchDiff
-from repo_atlas.output.diff import AreaDelta as AreaDelta
-from repo_atlas.output.diff import diff_repo_refs as diff_repo_refs
-from repo_atlas.output.diff import render_diff_html as render_diff_html
-from repo_atlas.output.diff import render_diff_markdown as render_diff_markdown
+from repo_atlas.output.diff_report import render_diff_html as render_diff_html
+from repo_atlas.output.diff_report import render_diff_markdown as render_diff_markdown
 from repo_atlas.output.map_view import docstring_hints
 from repo_atlas.project.content import mapped_repo, pyproject_of
 from repo_atlas.project.session import AtlasSession

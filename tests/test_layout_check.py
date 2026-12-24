@@ -1,26 +1,24 @@
-import contextlib
-import io
 import json
 import tempfile
+import time
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest import mock
 
 from repo_atlas import dione
-from repo_atlas.cli import main
 from repo_atlas.output.design import BUILTIN_PRESETS
 from repo_atlas.output.export import export_figures
+from repo_atlas.output.geometry import path_lines
 from repo_atlas.output.layout_check import (
     LayoutIssue,
     LayoutReport,
-    _path_lines,
     check_layout,
 )
 from repo_atlas.output.reports import render_reports
 from repo_atlas.project.brief import load_brief
 from repo_atlas.project.content import load_content
-from tests.helpers import ROOT
+from tests.helpers import ROOT, run_cli
 
 
 def svg(*parts, view="0 0 600 400", attributes=""):
@@ -333,19 +331,25 @@ class TestDocuments(LayoutCase):
             ("", []),
         ):
             with self.subTest(data=data):
-                self.assertEqual(_path_lines(data), points)
-        smooth = _path_lines("M0 0Q5 10 10 0T20 0")[0]
+                self.assertEqual(path_lines(data), points)
+        smooth = path_lines("M0 0Q5 10 10 0T20 0")[0]
         self.assertEqual(smooth[-1], (20, 0))
         self.assertAlmostEqual(min(y for _, y in smooth), -5)
 
 
-class TestCommand(unittest.TestCase):
-    def run_cli(self, *args):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = main(["check-layout", *map(str, args)])
-        return status, out.getvalue(), err.getvalue()
+class TestRobustness(unittest.TestCase):
+    def test_coordinates_that_are_too_large(self):
+        for part in (node("A", 1e308, 0, 1e308), '<text x="1e308" font-size="1e308">abc</text>'):
+            with self.subTest(part), self.assertRaisesRegex(ValueError, "too large"):
+                check_layout(svg(part))
 
+    def test_a_transform_that_is_one_long_word(self):
+        start = time.perf_counter()
+        check_layout(svg(f'<g transform="{"a" * 100_000}"/>'))  # took 47 seconds
+        self.assertLess(time.perf_counter() - start, 5)
+
+
+class TestCommand(unittest.TestCase):
     def test_exit_status_and_output(self):
         warning = svg(pill("one", 100, 100), pill("two", 150, 104))
         with tempfile.TemporaryDirectory() as folder:
@@ -357,13 +361,13 @@ class TestCommand(unittest.TestCase):
             ):
                 path.write_text(markup, encoding="utf-8")
                 report = check_layout(path)
-                self.assertEqual(self.run_cli(path)[0], status)
-                self.assertEqual(self.run_cli(path, "--strict")[0], strict)
+                self.assertEqual(run_cli("check-layout", path)[0], status)
+                self.assertEqual(run_cli("check-layout", path, "--strict")[0], strict)
                 for options, expected in ((["--json"], status), (["--json", "--strict"], strict)):
-                    code, out, err = self.run_cli(path, *options)
+                    code, out, err = run_cli("check-layout", path, *options)
                     self.assertEqual((code, json.loads(out), err), (expected, report.to_dict(), ""))
             path.write_text(warning, encoding="utf-8")
-            out = self.run_cli(path)[1]
+            out = run_cli("check-layout", path)[1]
             self.assertIn("warning: figure: [pill-overlap]", out)
             self.assertIn("fix: move the label", out)
             self.assertIn("0 error(s), 1 warning(s) in 1 diagram(s)", out)
@@ -373,12 +377,12 @@ class TestCommand(unittest.TestCase):
             path = Path(folder, "page.html")
             for content in (b"<p>none</p>", b"<svg>\xff</svg>", b""):
                 path.write_bytes(content)
-                status, out, err = self.run_cli(path)
+                status, out, err = run_cli("check-layout", path)
                 self.assertEqual((status, out), (1, ""))
                 self.assertIn("atlas: error:", err)
-            self.assertEqual(self.run_cli(Path(folder, "missing.svg"))[0], 1)
-            self.assertEqual(self.run_cli("")[0], 1)
-        self.assertEqual(self.run_cli()[0], 2)
+            self.assertEqual(run_cli("check-layout", Path(folder, "missing.svg"))[0], 1)
+            self.assertEqual(run_cli("check-layout", "")[0], 1)
+        self.assertEqual(run_cli("check-layout")[0], 2)
 
 
 class TestOwnDiagrams(unittest.TestCase):

@@ -272,10 +272,10 @@ def _path(path: str) -> str:
     return f'<span class="path">{escape_text(path)}</span>'
 
 
-def _table(
+def html_table(
     headings: Sequence[str], rows: Iterable[str], numeric: Sequence[int] = (), attributes: str = ""
 ) -> str:
-    """A table of ``rows``, see ``_row``. The columns at ``numeric`` have numbers."""
+    """A table of ``rows``, see ``table_row``. The columns at ``numeric`` have numbers."""
     head = "".join(
         f'<th scope="col"{_NUMBER_CLASS if index in numeric else ""}>{html.escape(heading)}</th>'
         for index, heading in enumerate(headings)
@@ -292,7 +292,7 @@ def _table(
     )
 
 
-def _row(cells: Iterable[str], numeric: Sequence[int] = (), attributes: str = "") -> str:
+def table_row(cells: Iterable[str], numeric: Sequence[int] = (), attributes: str = "") -> str:
     """A table row whose ``cells`` are HTML already."""
     return (
         f"<tr{attributes}>"
@@ -446,10 +446,12 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
         return f'<section class="card-box">\n<h2>{title} ({count:,})</h2>\n{shown}\n</section>'
 
     def files(entries: tuple[dict, ...]) -> str:
-        return _table(
+        return html_table(
             ("File", "Area", "Lines"),
             (
-                _row((_path(entry["path"]), area_link(entry["area"]), f"{entry['lines']:,}"), (2,))
+                table_row(
+                    (_path(entry["path"]), area_link(entry["area"]), f"{entry['lines']:,}"), (2,)
+                )
                 for entry in entries
             ),
             (2,),
@@ -498,10 +500,10 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
                 "Unreadable files",
                 len(health.unreadable),
                 "These could not be parsed, so what they import and call is missing here.",
-                _table(
+                html_table(
                     ("File", "Error"),
                     (
-                        _row((_path(entry["path"]), escape_text(entry["error"])))
+                        table_row((_path(entry["path"]), escape_text(entry["error"])))
                         for entry in health.unreadable
                     ),
                 ),
@@ -548,7 +550,7 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
         )
         words = escape_text(f"{row.path} {row.name} {row.area} {row.doc}")
         test = " data-test" if row.is_test_or_doc else ""
-        rows.append(_row(cells, numeric, f' data-search="{words}"{test}'))
+        rows.append(table_row(cells, numeric, f' data-search="{words}"{test}'))
     checked = " checked" if scope == "full-repo" else ""
     return "\n".join(
         [
@@ -560,7 +562,7 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
             f"{checked}> Include tests &amp; docs</label>",
             '<span class="count" id="index-count" role="status"></span>',
             "</div>",
-            _table(
+            html_table(
                 ("File", "Area", "Lines", "Imports", "Imported by"),
                 rows,
                 numeric,
@@ -602,6 +604,47 @@ def _pyproject_name(repo_root: str) -> str:
     """The name in the ``pyproject.toml`` of a repository, or "" if it cannot be read."""
     name = pyproject_of(repo_root).get("name")
     return clean_text(name) if isinstance(name, str) else ""
+
+
+def html_page(
+    title: str,
+    profile: DesignProfile,
+    main: str,
+    *,
+    header: str = "",
+    css: str = "",
+    script: str = "",
+) -> str:
+    """A whole page in the design of ``profile``. All but ``css`` is HTML already.
+
+    ``header`` comes after the title in the bar at the top, and ``css`` after the style
+    sheet of the reports.
+    """
+    footer = (
+        f"<footer>{escape_text(profile.brand.footer)}</footer>\n"
+        if profile.brand.footer.strip()
+        else ""
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+{render_tokens_css(profile)}{_CSS}{css}</style>
+</head>
+<body>
+<header class="topbar">
+{_MARK}
+<h1 title="{title}">{title}</h1>
+{header}</header>
+<main>
+{main}
+</main>
+{footer}{script}</body>
+</html>
+"""
 
 
 def render_html(
@@ -680,35 +723,13 @@ def render_html(
     title = escape_text(_project_title(graph, profile, system_map))
     about = escape_text(profile.brand.subtitle) or escape_text(system_map.sentence)
     subtitle = f'<p class="subtitle" title="{about}">{about}</p>\n' if about else ""
-    footer = (
-        f"<footer>{escape_text(profile.brand.footer)}</footer>\n"
-        if profile.brand.footer.strip()
-        else ""
-    )
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
-<style>
-{render_tokens_css(profile)}{_CSS}</style>
-</head>
-<body>
-<header class="topbar">
-{_MARK}
-<h1 title="{title}">{title}</h1>
-{subtitle}<div role="tablist" aria-label="Views" data-start="tab-{start}" hidden>
+    header = f"""{subtitle}<div role="tablist" aria-label="Views" data-start="tab-{start}" hidden>
 {tabs(overview)}
 <span class="tab-gap" role="presentation"></span>
 {tabs(details)}
 </div>
 <button type="button" class="theme-toggle" id="theme-toggle" hidden>Theme</button>
-</header>
-<main>
-{sections}
-</main>
-{footer}<script>{_SCRIPT}</script>
-</body>
-</html>
 """
+    return html_page(
+        title, profile, sections, header=header, script=f"<script>{_SCRIPT}</script>\n"
+    )

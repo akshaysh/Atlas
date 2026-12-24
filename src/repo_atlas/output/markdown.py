@@ -31,7 +31,7 @@ _DIAGRAM_NOTES = {
 # -- Mermaid ---------------------------------------------------------------
 
 
-def _label(text: str) -> str:
+def mermaid_label(text: str) -> str:
     """A quoted Mermaid label showing ``text`` literally."""
     text = clean_text(text)
     special = _MERMAID_SPECIAL
@@ -42,7 +42,7 @@ def _label(text: str) -> str:
     return f'"{escaped or " "}"'
 
 
-def _ids(prefix: str, names: Iterable) -> dict:
+def mermaid_ids(prefix: str, names: Iterable) -> dict:
     """Map each name to a distinct node ID made of ``[A-Za-z0-9_]``.
 
     The prefix keeps IDs clear of Mermaid keywords such as ``end``.
@@ -70,9 +70,9 @@ def _architecture(graph: RepoGraph) -> tuple[list, list[tuple[str, str]]]:
         layers = groups.setdefault(module.package, {})
         layers.setdefault(module.layer, []).append(module.name)
 
-    node_ids = _ids("m", (m.name for m in graph.modules))
-    package_ids = _ids("p", groups)
-    layer_ids = _ids("l", ((p, layer) for p, layers in groups.items() for layer in layers))
+    node_ids = mermaid_ids("m", (m.name for m in graph.modules))
+    package_ids = mermaid_ids("p", groups)
+    layer_ids = mermaid_ids("l", ((p, layer) for p, layers in groups.items() for layer in layers))
     order = {layer: index for index, layer in enumerate(_LAYERS)}
     packages = [
         (
@@ -119,7 +119,7 @@ def _imports(graph: RepoGraph) -> tuple[dict[str, str], list, set[str]]:
     names.update(name for edge in edges for name in edge)
     component = {name: index for index, cycle in enumerate(graph.cycles) for name in cycle}
     marked = [(s, t, s in component and component[s] == component.get(t)) for s, t in edges]
-    node_ids = _ids("m", names)
+    node_ids = mermaid_ids("m", names)
     return node_ids, marked, set(component) & names
 
 
@@ -135,10 +135,10 @@ def render_architecture_mermaid(graph: RepoGraph) -> str:
 
     packages, edges = _architecture(graph)
     for package_id, title, layers in packages:
-        lines.append(f"    subgraph {package_id}[{_label(title)}]")
+        lines.append(f"    subgraph {package_id}[{mermaid_label(title)}]")
         for layer_id, layer, modules in layers:
-            lines.append(f"        subgraph {layer_id}[{_label(layer)}]")
-            lines.extend(f"            {node}[{_label(name)}]" for node, name in modules)
+            lines.append(f"        subgraph {layer_id}[{mermaid_label(layer)}]")
+            lines.extend(f"            {node}[{mermaid_label(name)}]" for node, name in modules)
             lines.append("        end")
         lines.append("    end")
     lines.extend(f"    {source} --> {target}" for source, target in edges)
@@ -152,10 +152,10 @@ def render_flow_mermaid(graph: RepoGraph) -> str:
         return "\n".join([*lines, f'    empty["{_NO_FLOWS}"]'])
 
     for (start, label), *steps in _chains(graph):
-        lines.append(f"    {start}([{_label(label)}])")
+        lines.append(f"    {start}([{mermaid_label(label)}])")
         previous = start
         for node, step in steps:
-            lines.append(f"    {node}[{_label(step)}]")
+            lines.append(f"    {node}[{mermaid_label(step)}]")
             lines.append(f"    {previous} --> {node}")
             previous = node
     return "\n".join(lines)
@@ -168,7 +168,7 @@ def render_dependency_mermaid(graph: RepoGraph) -> str:
     if not node_ids:
         return "\n".join([*lines, f'    empty["{_NO_MODULES}"]'])
 
-    lines.extend(f"    {node}[{_label(name)}]" for name, node in node_ids.items())
+    lines.extend(f"    {node}[{mermaid_label(name)}]" for name, node in node_ids.items())
     cyclic_edges: list[str] = []
     for index, (source, target, cyclic) in enumerate(edges):
         arrow = "==>|cycle|" if cyclic else "-->"
@@ -210,7 +210,7 @@ def _title(graph: RepoGraph) -> str:
 # -- Markdown --------------------------------------------------------------
 
 
-def _md(text: str) -> str:
+def markdown_text(text: str) -> str:
     """``text`` as literal inline Markdown, including inside raw-HTML renderers."""
     return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(clean_text(text), quote=False))
 
@@ -218,7 +218,7 @@ def _md(text: str) -> str:
 def render_markdown(graph: RepoGraph) -> str:
     """A report with summary metrics and the three diagrams."""
     lines = [
-        f"# {_md(_title(graph))}",
+        f"# {markdown_text(_title(graph))}",
         "",
         "## Summary",
         "",
@@ -233,8 +233,10 @@ def render_markdown(graph: RepoGraph) -> str:
         lines.extend(["```mermaid", source, "```"])
     if graph.cycles:
         lines.extend(["", "## Cycles", ""])
-        lines.extend(f"- {', '.join(map(_md, cycle))}" for cycle in graph.cycles)
+        lines.extend(f"- {', '.join(map(markdown_text, cycle))}" for cycle in graph.cycles)
     if graph.parse_errors:
         lines.extend(["", "## Parse errors", ""])
-        lines.extend(f"- {_md(e.path)}: {_md(e.error)}" for e in graph.parse_errors)
+        lines.extend(
+            f"- {markdown_text(e.path)}: {markdown_text(e.error)}" for e in graph.parse_errors
+        )
     return "\n".join(lines) + "\n"
