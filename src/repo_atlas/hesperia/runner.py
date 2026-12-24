@@ -9,7 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass, replace
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,11 +20,15 @@ from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.design import DesignProfile, _resolve_local
 from repo_atlas.export import TARGET_SIZES
 from repo_atlas.hesperia.config import AgentConfig, load_agent_config
-from repo_atlas.hesperia.publish import ArtifactPublisher, InMemoryPublisher, encode_artifact
+from repo_atlas.hesperia.publish import (
+    ArtifactPublisher,
+    InMemoryPublisher,
+    LocalDirPublisher,
+    encode_artifact,
+    path_key,
+)
 from repo_atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
 from repo_atlas.render import (
-    AtlasContent,
-    _renamed_links,
     atlas_profile,
     load_content,
     render_reports,
@@ -43,6 +48,8 @@ if TYPE_CHECKING:
 
 # Not ARCH_FILENAME, so that publishing into a repository does not replace its own blueprint.
 BLUEPRINT_ARTIFACT = "atlas-arch.json"
+_REPORTS = ("graph.json", "report.md", "report.html", BLUEPRINT_ARTIFACT)
+_FIGURES = ("architecture.svg", "flowchart.svg", "architecture.png", "flowchart.png")
 
 
 class AgentRunError(RuntimeError):
@@ -94,6 +101,7 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     ``brief``, else that of the session, else the repository's own. ``feedback`` is for the
     backend, which improves the last blueprint of the session if that is still next to its
     file, else the repository's. ``write_blueprint`` saves the new one in the repository.
+    The session must not be at the place of another file that the run writes.
 
     Raises ``AgentRunError`` if the backend fails or a check does not pass, ``ValueError``
     for invalid settings and ``OSError`` if a file cannot be read or written.
@@ -109,15 +117,15 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     session = _open_session(repo, brief, session_path)
     brief = session.brief if brief is None else brief
     profile = atlas_profile(repo, brief) if profile is None else profile
-    content = load_content(repo, brief=brief, session=session)
+    load_content(repo, brief=brief, session=session)
+    names = _REPORTS + (_FIGURES if brief.target in TARGET_SIZES else ())
+    _check_destinations(repo, names, publisher, session_path, write_blueprint)
     previous = _previous_blueprint(repo, session, session_path)
 
     context = toolset.get_context()
     spec, warnings, rounds = _generate(backend, context, toolset, brief, previous, feedback,
                                        config.max_repair_rounds)
-    content = _redacted(replace(content, arch_spec=_renamed_links(
-        spec, dict(session.overrides.rename_areas))))
-    artifacts, notices = _render(content, profile)
+    artifacts, notices = _render(repo, brief, profile, session, spec)
     violations = _style_violations(artifacts, profile)
     if violations:
         raise AgentRunError("the artifacts do not follow the design profile: " + "; ".join(
@@ -130,6 +138,8 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
         brief_patch={key: value for key, value in chosen.items() if value != current[key]},
         artifact_hashes={name: _hash(encode_artifact(artifact))
                          for name, artifact in artifacts.items()})
+    # Again, as the files may have changed while the backend was at work.
+    _check_destinations(repo, artifacts, publisher, session_path, write_blueprint)
     if write_blueprint:
         _write_json(_resolve_local(repo) / ARCH_FILENAME, spec)
     if session_path is not None:
@@ -157,6 +167,26 @@ def _default_backend(config: AgentConfig) -> AgentBackend:
         raise AgentRunError("the backend bedrock-strands does not run locally; "
                             "use claude-cli or codex-cli")
     return LocalCLIBackend(config.backend, config=config)
+
+
+def _check_destinations(repo: Path, names: Iterable[str], publisher: ArtifactPublisher,
+                        session_path: Path | None, write_blueprint: bool) -> None:
+    """Raise ``ValueError`` if files of the run would replace each other or may not be written."""
+    others = {}
+    if isinstance(publisher, LocalDirPublisher):
+        others = {f"the artifact {name}": path
+                  for name, path in publisher.destinations(names).items()}
+    if write_blueprint:
+        others["the blueprint of the repository"] = _resolve_local(repo) / ARCH_FILENAME
+    if session_path is None:
+        return
+    session = path_key(_resolve_local(Path(session_path)).resolve())
+    for what, path in others.items():
+        other = path_key(path.resolve())
+        shared = min(len(session), len(other))
+        if session[:shared] == other[:shared]:  # the same file, or one inside of the other
+            raise ValueError(f"the session file {session_path} collides with {what}; "
+                             "choose another path for the session")
 
 
 # -- session ---------------------------------------------------------------
@@ -221,12 +251,19 @@ def _generate(backend: AgentBackend, context: dict, toolset: AtlasToolset, brief
 # -- artifacts -------------------------------------------------------------
 
 
-def _render(content: AtlasContent,
-            profile: DesignProfile) -> tuple[dict[str, str | bytes], list[str]]:
+def _render(repo: Path, brief: AtlasBrief, profile: DesignProfile, session: AtlasSession,
+            spec: dict) -> tuple[dict[str, str | bytes], list[str]]:
     """The reports, and the figures if the target is a document or slides, with notices."""
+    found = load_content(repo, brief=brief, session=session, arch_spec=spec)
+    content = _redacted(found)
+    if content == found:
+        reports = maia.build_atlas(repo, brief=brief, profile=profile, session=session,
+                                   arch_spec=spec)
+    else:  # escaped text would hide a secret, so it has to be gone before rendering
+        reports = render_reports(content, profile)
     artifacts: dict[str, str | bytes] = {
         name: text if name.endswith(".json") else redact_secrets(text)
-        for name, text in render_reports(content, profile).items()}
+        for name, text in reports.items()}
     if content.brief.target not in TARGET_SIZES:
         return artifacts, []
 

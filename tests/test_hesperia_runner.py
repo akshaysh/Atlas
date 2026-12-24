@@ -29,6 +29,7 @@ from repo_atlas.hesperia import (  # noqa: E402
     LocalDirPublisher,
     run_atlas_agent,
 )
+from repo_atlas.render import build_atlas  # noqa: E402
 from repo_atlas.session import (  # noqa: E402
     create_session,
     load_session,
@@ -201,12 +202,18 @@ class LocalBackendTests(RepoCase):
 
     def test_parses_the_answer(self):
         text = json.dumps(SPEC, indent=2)
-        for answer in (text, f"\n{text}\n", f"```json\n{text}\n```", f"```\n{text}\n```\nDone {{}}",
+        for answer in (text, f"\n{text}\n", f"```json\n{text}\n```", f"```\n{text}\n```\nDone.",
                        f"Here it is:\n\n{text}\n\nTell me what to change."):
             with self.subTest(answer[:12]):
                 self.assertEqual(self.generate(FakeRun(answer)), SPEC)
-        for answer in ("", "no", "[]", "null", "{", text[:-30], "[" * 100_000):
-            with self.subTest(answer[:12]), self.assertRaisesRegex(AgentRunError, "valid JSON"):
+        one = json.dumps(SPEC)
+        for answer in ("", "no", "[]", "null", "{", text[:-30], "[" * 100_000,
+                       '{"a":' * 100_000, f"[{one}]", f"[{one}", f"[{one},", f"{one}]",
+                       f"{one}, {one}]", f"{one},", f"{one}\n{one}", f"```json\n[{one}]\n```",
+                       f"```json\n[{one},\n```", f"Here it is:\n[{one}, {one[:-9]}",
+                       f'"nodes": [{one}]'):
+            with self.subTest(answer[:12] + answer[-12:]), \
+                    self.assertRaisesRegex(AgentRunError, "valid JSON"):
                 self.generate(FakeRun(answer))
 
     def test_failures(self):
@@ -286,8 +293,47 @@ class PublisherTests(unittest.TestCase):
             import _winapi
             _winapi.CreateJunction(str(other), str(out / "sub"))
         with self.assertRaisesRegex(ValueError, "link"):
-            LocalDirPublisher(out).publish({"sub/x": ""})
+            LocalDirPublisher(out).publish({"good": "", "sub/x": ""})
         self.assertEqual(list(other.iterdir()), [])
+        self.assertFalse((out / "good").exists())
+
+    def test_refuses_links_to_files(self):
+        out = self.base / "out"
+        out.mkdir()
+        for link in (os.link, os.symlink):
+            for target in (self.base / "other", out / "other"):
+                with self.subTest(link=link.__name__, target=target):
+                    target.write_text("keep", encoding="utf-8")
+                    try:
+                        link(target, out / "x")
+                    except OSError:
+                        if os.name != "nt" or link is os.link:
+                            raise
+                        self.skipTest("no right to make symbolic links")
+                    with self.assertRaisesRegex(ValueError, "link"):
+                        LocalDirPublisher(out).publish({"good": "", "x": "new"})
+                    self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+                    self.assertFalse((out / "good").exists())
+                    (out / "x").unlink()
+                    target.unlink()
+
+    def test_refuses_what_is_no_file(self):
+        (self.base / "folder").mkdir()
+        (self.base / "file").write_bytes(b"")
+        for names in (("folder",), ("file/x",), ("A", "a"), ("a/b", "a\\b")):
+            with self.subTest(names), self.assertRaises(ValueError):
+                LocalDirPublisher(self.base).publish({"good": "", **dict.fromkeys(names, "")})
+        self.assertFalse((self.base / "good").exists())
+
+    def test_a_failure_keeps_the_old_files(self):
+        publisher = LocalDirPublisher(self.base)
+        publisher.publish({"a": "old", "b": "old"})
+        with (mock.patch("repo_atlas.hesperia.publish.encode_artifact",
+                         side_effect=[b"new", OSError("disk full")]),
+              self.assertRaisesRegex(OSError, "disk full")):
+            publisher.publish({"a": "new", "b": "new"})
+        self.assertEqual({path.name: path.read_bytes() for path in self.base.iterdir()},
+                         {"a": b"old", "b": b"old"})
 
 
 class RunnerTests(RepoCase):
@@ -407,6 +453,57 @@ class RunnerTests(RepoCase):
         (self.out / "atlas-arch.json").write_text("{}", encoding="utf-8")
         self.assertEqual(self.run_agent(SPEC, **options).summary["brief"], brief.to_dict())
         self.assertIsNone(self.backend.calls[0]["previous_spec"])
+
+    def test_session_at_the_place_of_another_file(self):
+        design_doc = AtlasBrief(target="design-doc")
+        for path, options in (
+                (self.out / "report.html", {}), (self.out / "REPORT.html", {}),
+                (self.out / "x" / ".." / "atlas-arch.json", {}), (self.out, {}),
+                (self.out / "graph.json" / "session.json", {}),
+                (self.out / "architecture.svg", {"brief": design_doc}),
+                (self.repo / ARCH_FILENAME, {"write_blueprint": True})):
+            with self.subTest(path), self.assertRaisesRegex(ValueError, "collides"):
+                self.run_agent(SPEC, session_path=path, publisher=LocalDirPublisher(self.out),
+                               **options)
+            self.assertEqual(self.backend.calls, [])
+            self.assertFalse(self.out.exists() or (self.repo / ARCH_FILENAME).exists())
+
+    def test_refused_destination_leaves_the_session_alone(self):
+        self.out.mkdir()
+        other, session = self.base / "other", self.base / "session.json"
+        other.write_text("keep", encoding="utf-8")
+
+        class Linking(ScriptedBackend):
+            def generate_blueprint(backend, context, **options):
+                os.link(other, self.out / "report.md")  # after the first check
+                return super().generate_blueprint(context, **options)
+
+        with self.assertRaisesRegex(ValueError, "link"):
+            run_atlas_agent(self.repo, backend=Linking(SPEC), config=AgentConfig(),
+                            session_path=session, publisher=LocalDirPublisher(self.out))
+        self.assertEqual(other.read_text(encoding="utf-8"), "keep")
+        self.assertFalse(session.exists())
+        self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
+
+    def test_renders_with_maia(self):
+        with mock.patch("repo_atlas.maia.build_atlas", wraps=build_atlas) as build:
+            result = self.run_agent(SPEC)
+        self.assertEqual(build.call_args.kwargs["arch_spec"], SPEC)
+        self.assertNotIn("Order desk", build_atlas(self.repo)["report.html"])
+        # The given blueprint wins, and that of the repository is not even read.
+        (self.repo / ARCH_FILENAME).write_text("broken", encoding="utf-8")
+        self.assertEqual(build_atlas(self.repo, arch_spec=SPEC)["report.html"],
+                         result.artifacts["report.html"])
+        with self.assertRaisesRegex(ValueError, "blueprint must be a JSON object"):
+            build_atlas(self.repo, arch_spec=[])
+
+    def test_secrets_of_the_repository_are_redacted(self):
+        (self.repo / "shop/core/run.py").write_text(
+            f'"""Runs with {SECRET}."""\n' + FILES["shop/core/run.py"], encoding="utf-8")
+        result = self.run_agent(SPEC, brief=AtlasBrief(target="design-doc"))
+        for name, content in result.artifacts.items():
+            with self.subTest(name):
+                self.assertNotIn(SECRET, content if isinstance(content, str) else content.decode())
 
     def test_session_overrides(self):
         path = self.base / "session.json"

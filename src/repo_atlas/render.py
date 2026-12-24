@@ -868,25 +868,29 @@ class AtlasContent:
 def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
                 profile: DesignProfile | None = None, max_depth: int = 4,
                 detail: str = "overview", expand: Sequence[str] = (),
-                session: AtlasSession | None = None) -> dict[str, str]:
+                session: AtlasSession | None = None,
+                arch_spec: dict | None = None) -> dict[str, str]:
     """Analyze a repository and return its ``graph.json``, ``report.md`` and ``report.html``.
 
     Nothing is written. The brief is ``brief``, else that of ``session``, else the
     repository's own. The design is ``profile``, else the one that the brief names, else
     the repository's own. The overrides of ``session`` apply to all reports: excluded
-    paths are left out as if they did not exist. A blueprint in the repository's
-    ``.atlas-arch.json`` is what the architecture and the flow show. An area may be called
+    paths are left out as if they did not exist. The architecture and the flow show the
+    blueprint ``arch_spec``, which has the format of ``.atlas-arch.json``, else the one in
+    the repository's file of that name, which is not read otherwise. An area may be called
     by its own name or by the one that the session gives it. Raises ``ValueError`` for
     invalid settings and ``OSError`` if the repository cannot be read.
     """
     return render_atlas(repo_root, brief=brief, profile=profile, max_depth=max_depth,
-                        detail=detail, expand=expand, session=session)[1]
+                        detail=detail, expand=expand, session=session,
+                        arch_spec=arch_spec)[1]
 
 
 def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
                  profile: DesignProfile | None = None, max_depth: int = 4,
                  detail: str = "overview", expand: Sequence[str] = (),
-                 session: AtlasSession | None = None) -> tuple[RepoGraph, dict[str, str]]:
+                 session: AtlasSession | None = None,
+                 arch_spec: dict | None = None) -> tuple[RepoGraph, dict[str, str]]:
     """Like ``build_atlas``, but also returns the graph, for reports of other formats."""
     repo = Path(repo_root)
     if brief is None:
@@ -894,7 +898,7 @@ def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
     if profile is None:
         profile = atlas_profile(repo, brief)
     content = load_content(repo, brief=brief, max_depth=max_depth, detail=detail,
-                           expand=expand, session=session)
+                           expand=expand, session=session, arch_spec=arch_spec)
     return content.graph, render_reports(content, profile)
 
 
@@ -911,11 +915,13 @@ def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, s
 
 def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
                  detail: str = "overview", expand: Sequence[str] = (),
-                 session: AtlasSession | None = None) -> AtlasContent:
+                 session: AtlasSession | None = None,
+                 arch_spec: dict | None = None) -> AtlasContent:
     """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
     areas, story = load_map_files(repo)
-    arch_spec = load_arch_spec(repo)
+    arch_spec = (load_arch_spec(repo) if arch_spec is None
+                 else _object(arch_spec, "the blueprint"))
     graph = analyze_repo(repo, max_depth=max_depth)
 
     # The map does not know the main route, which only the views use.

@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -187,23 +187,23 @@ def _prompt(context: dict, brief: AtlasBrief, max_file_reads: int, previous_spec
             + json.dumps({key: value for key, value in given.items() if value is not None}))
 
 
-_FENCED = re.compile(r"^```\w*[ \t]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
+_BRACKET = re.compile(r"[\[\]{}]")
 
 
 def _parse(provider: str, text: str) -> dict:
-    """The JSON object in an answer, also if there is Markdown or prose around it."""
-    for candidate in _candidates(text):
+    """The one JSON object of an answer, also if there is Markdown or prose around it.
+
+    It has to start at the first bracket of the answer and end at the last one. So it is
+    never a part of something else, such as an item of an array or of a cut off answer.
+    """
+    start = _BRACKET.search(text)
+    if start is not None and start[0] == "{":
         try:
-            data = json.loads(candidate)
+            data, end = json.JSONDecoder().raw_decode(text, start.start())
         except (ValueError, RecursionError):
-            continue
-        if isinstance(data, dict):
-            return data
+            pass
+        else:
+            rest = text[end:]
+            if not _BRACKET.search(rest) and not rest.lstrip().startswith(","):
+                return data
     raise AgentRunError(f"{_PROGRAMS[provider]} did not answer with a valid JSON object")
-
-
-def _candidates(text: str) -> Iterator[str]:
-    yield text
-    yield from _FENCED.findall(text)
-    # Never a smaller part: of an answer that was cut off, it would be a single node.
-    yield text[text.find("{"):text.rfind("}") + 1]
