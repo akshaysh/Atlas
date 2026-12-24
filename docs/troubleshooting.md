@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/atlas-logo-dark.svg">
+    <img src="logo/atlas-logo-light.svg" alt="Atlas" width="148">
+  </picture>
+</p>
+
 # Troubleshooting
 
 Common errors and how to resolve them.

@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/atlas-logo-dark.svg">
+    <img src="logo/atlas-logo-light.svg" alt="Atlas" width="148">
+  </picture>
+</p>
+
 # Hosting Atlas on AWS Bedrock & AgentCore
 
 Run the **Hesperia** standalone agent locally on your CLI subscription, locally against Amazon Bedrock via an AWS profile, or hosted on Amazon Bedrock AgentCore Runtime.

@@ -1,4 +1,9 @@
-# Atlas
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/atlas-logo-dark.svg">
+    <img src="docs/logo/atlas-logo-light.svg" alt="Atlas" width="296">
+  </picture>
+</h1>
 
 **Atlas** analyzes Python repositories and produces consistent, design-language-compliant architecture diagrams, execution flowcharts, interactive code maps, and health reports—offline with zero mandatory runtime dependencies.
 
@@ -87,6 +92,7 @@ Structured following [The Good Docs Project](https://www.thegooddocsproject.dev/
 - **[Troubleshooting](docs/troubleshooting.md):** Solutions for common validation, browser export, authentication, and path errors.
 - **[Roadmap](docs/ROADMAP-AND-ARCHITECTURE.md):** Delivered milestones and planned future extensions (multi-language analyzers, S3/PR publishers).
 - **[Contributing & Coding Style](CONTRIBUTING.md):** Python style standards (Google, Stanford, PEP 484, PEP 257) and local `ruff`, `black`, and `mypy` checks.
+- **[Brand & Logo Assets](docs/logo/README.md):** Light, dark, small, and one-ink SVG/PNG logo variants and usage rules.
 
 ## Running tests
 

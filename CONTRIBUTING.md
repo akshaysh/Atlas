@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/atlas-logo-dark.svg">
+    <img src="docs/logo/atlas-logo-light.svg" alt="Atlas" width="148">
+  </picture>
+</p>
+
 # Contributing to Atlas
 
 Thank you for contributing to **Atlas**. This guide outlines the development setup, Python coding standards, and automated checks used in this repository.
