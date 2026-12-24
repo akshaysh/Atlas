@@ -1,0 +1,43 @@
+{
+  "scope": "runewright_v2",
+  "limits": {
+    "areas": 9,
+    "lines": 12
+  },
+  "areas": [
+    {
+      "name": "Command line",
+      "paths": ["cli.py", "__main__.py"]
+    },
+    {
+      "name": "Run loop",
+      "paths": ["controller/"]
+    },
+    {
+      "name": "Vendor review",
+      "paths": ["review/"]
+    },
+    {
+      "name": "Work contract",
+      "paths": ["contract/"]
+    },
+    {
+      "name": "AI vendor adapters",
+      "paths": ["adapters/"]
+    },
+    {
+      "name": "Independent checks",
+      "paths": ["checks/"]
+    },
+    {
+      "name": "Record store",
+      "paths": ["store/"],
+      "foundation": true
+    },
+    {
+      "name": "Safety guards",
+      "paths": ["safety/", "git_env.py", "git_guard.py"],
+      "foundation": true
+    }
+  ]
+}

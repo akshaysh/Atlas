@@ -1,0 +1,132 @@
+{
+  "subject": "Runewright V2",
+  "sentence": "Takes one approved work item, has one AI vendor build it and a different one review it, then hands you the result.",
+  "focus": "Run loop",
+  "bands": [
+    {
+      "id": "entry",
+      "name": "Entry",
+      "note": "Where a run starts"
+    },
+    {
+      "id": "loop",
+      "name": "The loop",
+      "note": "Decides what happens next"
+    },
+    {
+      "id": "work",
+      "name": "The work",
+      "note": "Does or judges one step"
+    },
+    {
+      "id": "foundation",
+      "name": "Foundations",
+      "note": "Almost everything above stands on these"
+    }
+  ],
+  "areas": [
+    {
+      "name": "Command line",
+      "role": "Starts, resumes and repairs runs",
+      "band": "entry"
+    },
+    {
+      "name": "Run loop",
+      "role": "Drives one item from build to merge",
+      "band": "loop"
+    },
+    {
+      "name": "Vendor review",
+      "role": "A different AI vendor judges the result",
+      "band": "loop"
+    },
+    {
+      "name": "Work contract",
+      "role": "The approved spec, pinned to one revision",
+      "band": "work"
+    },
+    {
+      "name": "AI vendor adapters",
+      "role": "Run Claude and Codex on your subscriptions",
+      "band": "work"
+    },
+    {
+      "name": "Independent checks",
+      "role": "Tests, lint, secret scan and diff guard",
+      "band": "work"
+    },
+    {
+      "name": "Record store",
+      "role": "Keeps every approval, attempt and receipt on disk",
+      "band": "foundation"
+    },
+    {
+      "name": "Safety guards",
+      "role": "Redact secrets and keep Git calls clean",
+      "band": "foundation"
+    }
+  ],
+  "routes": [
+    {
+      "title": "What happens when you run an item",
+      "starts_at": "cli.py",
+      "driven_by": "controller/loop.py",
+      "steps": [
+        {
+          "name": "Check the approval",
+          "role": "Is the spec approved and unchanged?",
+          "evidence": ["contract/approval.py"],
+          "can_end_as": "Refused"
+        },
+        {
+          "name": "Build it",
+          "role": "One AI vendor codes in a private clone",
+          "evidence": ["controller/attempts.py", "controller/clone.py", "adapters/native.py"],
+          "can_end_as": "Paused or failed"
+        },
+        {
+          "name": "Freeze it",
+          "role": "One fixed commit, so everyone judges the same code",
+          "evidence": ["controller/clone.py"]
+        },
+        {
+          "name": "Run the checks",
+          "role": "Your acceptance tests, lint, secrets, diff",
+          "evidence": ["checks/deterministic.py", "checks/secret_gate.py", "checks/diff_guard.py"],
+          "can_end_as": "Blocked"
+        },
+        {
+          "name": "Get a second opinion",
+          "role": "A different vendor reviews, read-only",
+          "evidence": [
+            "review/runner.py",
+            {
+              "file": "review/evidence_mcp.py",
+              "started_by": "adapters/codex_review.py:27"
+            },
+            "adapters/native.py"
+          ],
+          "can_end_as": "Blocked"
+        },
+        {
+          "name": "Bring it home",
+          "role": "Fetched to its own branch in your repo",
+          "evidence": ["review/runner.py", "controller/merge.py"],
+          "can_end_as": "Ready for you"
+        }
+      ],
+      "goes_back": [
+        {
+          "from": "Run the checks",
+          "to": "Build it",
+          "label": "Send back with the findings, up to 2 repairs"
+        },
+        {
+          "from": "Get a second opinion",
+          "to": "Build it",
+          "label": "Send back with the findings, up to 2 repairs"
+        }
+      ]
+    }
+  ]
+}

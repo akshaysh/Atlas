@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Branch change to repo-atlas</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+  --font-display: Cinzel, "Trajan Pro", Georgia, "Times New Roman", serif;
+  --font-body: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+  --radius: 12px;
+  --line-1: 1.5px;
+  --line-2: 3px;
+  --line-3: 5px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #101820;
+    --paper-alt: #0a1016;
+    --surface: #17232d;
+    --ink: #f2f0e8;
+    --ink-strong: #f2f0e8;
+    --muted: #a8b3b0;
+    --soft: #9aa6a8;
+    --rule: #2b3b45;
+    --rule-solid: #5e7180;
+    --accent: #c5a46d;
+    --accent-tint: rgba(197, 164, 109, 0.16);
+    --danger: #d6a298;
+    --danger-tint: rgba(214, 162, 152, 0.16);
+    --structure: #c5a46d;
+    --focus: #174d3b;
+    --focus-edge: #6fb78f;
+    --on-focus-muted: #d9e0d8;
+    --on-focus-change: #a9dde1;
+    --change: #7abbc0;
+    --change-fill: #17323a;
+    --warning: #d0b081;
+    --warning-fill: #32291e;
+    --heat-1: #1e2c37;
+    --heat-2: #3a4344;
+    --heat-3: #665f4b;
+    --heat-4: #c5a46d;
+    --on-heat-4: #101820;
+    --action: #60c995;
+    --on-action: #101820;
+  }
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101820;
+  --paper-alt: #0a1016;
+  --surface: #17232d;
+  --ink: #f2f0e8;
+  --ink-strong: #f2f0e8;
+  --muted: #a8b3b0;
+  --soft: #9aa6a8;
+  --rule: #2b3b45;
+  --rule-solid: #5e7180;
+  --accent: #c5a46d;
+  --accent-tint: rgba(197, 164, 109, 0.16);
+  --danger: #d6a298;
+  --danger-tint: rgba(214, 162, 152, 0.16);
+  --structure: #c5a46d;
+  --focus: #174d3b;
+  --focus-edge: #6fb78f;
+  --on-focus-muted: #d9e0d8;
+  --on-focus-change: #a9dde1;
+  --change: #7abbc0;
+  --change-fill: #17323a;
+  --warning: #d0b081;
+  --warning-fill: #32291e;
+  --heat-1: #1e2c37;
+  --heat-2: #3a4344;
+  --heat-3: #665f4b;
+  --heat-4: #c5a46d;
+  --on-heat-4: #101820;
+  --action: #60c995;
+  --on-action: #101820;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+}
+body { margin: 0; background: var(--paper); }
+a { color: var(--ink); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div style="position: relative; width: 1440px; height: 1000px; box-sizing: border-box; background: var(--paper); color: var(--ink); font-family: var(--font-body)">
+<div style="position: absolute; left: 72px; top: 56px; width: 800px; font-size: 13px; line-height: 16px; color: var(--accent); font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase">Repo Atlas · What changed</div>
+<h1 style="position: absolute; left: 72px; top: 84px; width: 1200px; margin: 0; font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.02em">What the branch changed</h1>
+<div style="position: absolute; left: 72px; top: 144px; width: 820px; font-size: 20px; line-height: 28px; color: var(--ink); ">Two files changed and no links were added or removed.</div>
+<div style="position: absolute; left: 968px; top: 144px; width: 400px; font-size: 14px; line-height: 20px; color: var(--muted); text-align: right"><span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink)">WI-7-real-workflow</span><br>2 commits, against <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink)">c90ee1c</span></div>
+<a href="changed-proposal.html" style="position: absolute; left: 1008px; top: 72px; width: 120px; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid var(--rule-solid); background: var(--paper); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); text-decoration: none">Proposal</a>
+<a href="changed-branch.html" aria-current="page" style="position: absolute; left: 1128px; top: 72px; width: 120px; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid var(--focus-edge); background: var(--focus); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); text-decoration: none">Branch</a>
+<a href="changed-plan-vs-built.html" style="position: absolute; left: 1248px; top: 72px; width: 120px; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid var(--rule-solid); background: var(--paper); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); text-decoration: none">Plan vs built</a>
+<svg aria-hidden="true" width="8" height="40" viewBox="0 0 8 40" preserveAspectRatio="none" style="position: absolute; left: 500px; top: 376px; width: 8px; height: 40px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><path d="M 4 0 L 4 40"></path></svg>
+<svg aria-hidden="true" width="672" height="8" viewBox="0 0 672 8" preserveAspectRatio="none" style="position: absolute; left: 172px; top: 412px; width: 672px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><path d="M 0 4 L 672 4"></path></svg>
+<svg role="img" aria-label="From Command line to Code analyzer" width="8" height="47" viewBox="0 0 8 47" preserveAspectRatio="none" style="position: absolute; left: 168px; top: 416px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 4 0 L 4 44" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+<svg role="img" aria-label="From Command line to HTML report" width="8" height="47" viewBox="0 0 8 47" preserveAspectRatio="none" style="position: absolute; left: 392px; top: 416px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 4 0 L 4 44" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+<svg role="img" aria-label="From Command line to GIF export" width="8" height="47" viewBox="0 0 8 47" preserveAspectRatio="none" style="position: absolute; left: 616px; top: 416px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 4 0 L 4 44" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+<svg role="img" aria-label="From Command line to Style checker" width="8" height="47" viewBox="0 0 8 47" preserveAspectRatio="none" style="position: absolute; left: 840px; top: 416px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 4 0 L 4 44" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+<svg role="img" aria-label="From GIF export to HTML report" width="23" height="8" viewBox="0 0 23 8" preserveAspectRatio="none" style="position: absolute; left: 497px; top: 516px; width: 23px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-5" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 23 4 L 3 4" marker-end="url(#dc-arrow-head-filled-5)"></path></svg>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 664px; width: 872px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 672px; width: 872px; font-size: 13px; line-height: 20px; color: var(--accent); ">Foundations: the areas above stand on these</div>
+<div style="position: absolute; left: 396px; top: 264px; width: 216px; height: 112px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--muted)">Command line</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">cli.py</span><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">246 lines</span></span></div>
+<div style="position: absolute; left: 72px; top: 464px; width: 200px; height: 112px; box-sizing: border-box; background: var(--change-fill); border: 2px solid var(--change); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink)">Code analyzer</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">analyzer.py</span><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">1,119 lines</span><br><b style="font-weight: 600; color: var(--change)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg>+273 −33 lines</b></span></div>
+<div style="position: absolute; left: 296px; top: 464px; width: 200px; height: 112px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--muted)">HTML report</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">render.py</span><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">738 lines</span></span></div>
+<div style="position: absolute; left: 520px; top: 464px; width: 200px; height: 112px; box-sizing: border-box; background: var(--change-fill); border: 2px solid var(--change); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink)">GIF export</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">gif.py</span><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">877 lines</span><br><b style="font-weight: 600; color: var(--change)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg>+43 −7 lines</b></span></div>
+<div style="position: absolute; left: 744px; top: 464px; width: 200px; height: 112px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--muted)">Style checker</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">style_lint.py</span><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">265 lines</span></span></div>
+<div style="position: absolute; left: 72px; top: 704px; width: 424px; height: 80px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--muted)">Graph model</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">models.py</span> · <span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">58 lines</span></span></div>
+<div style="position: absolute; left: 520px; top: 704px; width: 424px; height: 80px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 8px 16px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 17px; line-height: 24px; font-weight: 600; color: var(--muted)">Design profiles</b><br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">design.py</span> · <span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">480 lines</span></span></div>
+<div style="position: absolute; left: 372px; top: 724px; width: 108px; font-size: 13px; line-height: 18px; color: var(--accent); text-align: right"><span style="letter-spacing: 0.1em"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></span><br>used by 3 of 6</div>
+<div style="position: absolute; left: 820px; top: 724px; width: 108px; font-size: 13px; line-height: 18px; color: var(--accent); text-align: right"><span style="letter-spacing: 0.1em"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></span><br>used by 4 of 6</div>
+<div style="position: absolute; left: 1000px; top: 264px; width: 368px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--accent)">What moved</b></div>
+<div style="position: absolute; left: 1000px; top: 290px; width: 368px; font-size: 15px; line-height: 22px; color: var(--ink); "><b style="font-weight: 600; color: var(--ink)">Code analyzer</b> grew from 879 to 1,119 lines. This is where to spend your review.</div>
+<div style="position: absolute; left: 1000px; top: 344px; width: 368px; font-size: 15px; line-height: 22px; color: var(--ink); "><b style="font-weight: 600; color: var(--ink)">GIF export</b> grew from 841 to 877 lines.</div>
+<div style="position: absolute; left: 1000px; top: 394px; width: 368px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--accent)">Shape of the system</b></div>
+<div style="position: absolute; left: 1000px; top: 420px; width: 368px; font-size: 15px; line-height: 22px; color: var(--ink); ">Same 7 files and the same 12 links between them.</div>
+<div style="position: absolute; left: 1000px; top: 492px; width: 368px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--accent)">Tests</b></div>
+<div style="position: absolute; left: 1000px; top: 518px; width: 368px; font-size: 15px; line-height: 22px; color: var(--ink); "><span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink)">test_analyzer.py</span> +205 lines</div>
+<div style="position: absolute; left: 1000px; top: 550px; width: 368px; font-size: 15px; line-height: 22px; color: var(--ink); "><span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink)">test_gif.py</span> +63 −7 lines</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 864px; width: 1296px; height: 1px; background: var(--rule)"></div>
+<div style="position: absolute; left: 72px; top: 880px; width: 1296px; font-size: 13px; line-height: 20px; color: var(--muted); "><span style="color: var(--change)"><b style="font-weight: 600; color: var(--change)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg>Planned</b> hollow box</span> &nbsp;&nbsp; <span style="color: var(--change)"><b style="font-weight: 600; color: var(--change)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg>Changed</b> filled box</span> &nbsp;&nbsp; <span style="color: var(--change)"><b style="font-weight: 600; color: var(--change)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM3.59 8.91L7.04 12.36L12.45 6.26L10.95 4.94L6.96 9.44L5.01 7.49z"/></svg>As planned</b> filled, matches the spec</span> &nbsp;&nbsp; <span style="color: var(--warning)"><b style="font-weight: 600; color: var(--warning)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg>Warning</b> amber box: outside the plan, or planned but missing</span> &nbsp;&nbsp; Grey means untouched.</div>
+<div style="position: absolute; left: 72px; top: 912px; width: 1296px; font-size: 13px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Where it comes from.</b> The Git diff and the import graph on each side of it. Nothing here needs a spec.</div>
+</div>
+</body>
+</html>

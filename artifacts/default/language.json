@@ -1,0 +1,682 @@
+{
+  "name": "repo-atlas-design-language",
+  "version": 1,
+  "default_profile": "yggdrasil",
+  "signals": {
+    "structure": {
+      "means": "What the system is made of",
+      "draw": "line or solid frame in --structure",
+      "per_view": null
+    },
+    "focus": {
+      "means": "The one thing to look at first",
+      "draw": "card filled with --focus and a --focus-edge border; on region and territory views, a 2px --focus-edge frame",
+      "per_view": 1,
+      "icons": [
+        "focus"
+      ]
+    },
+    "change": {
+      "means": "Different in a spec or on a branch",
+      "draw": "2px --change border; see change_states for the fill",
+      "per_view": null,
+      "icons": [
+        "planned",
+        "changed",
+        "as-planned",
+        "new",
+        "removed"
+      ]
+    },
+    "warning": {
+      "means": "Worth a look, still passes",
+      "draw": "2px solid --warning border on --warning-fill",
+      "per_view": null,
+      "icons": [
+        "warning"
+      ]
+    },
+    "problem": {
+      "means": "Wrong in the code, or the drawing cannot be trusted",
+      "draw": "dashed --danger frame, 1.5 to 2px",
+      "per_view": 1,
+      "icons": [
+        "error",
+        "tangle"
+      ]
+    }
+  },
+  "change_states": {
+    "planned": {
+      "label": "Will change",
+      "fill": "none",
+      "border": "2px solid --change",
+      "from": "spec scope paths",
+      "icon": "planned"
+    },
+    "built": {
+      "label": "+{added} −{removed} lines",
+      "fill": "--change-fill",
+      "border": "2px solid --change",
+      "from": "git diff",
+      "icon": "changed"
+    },
+    "planned_and_built": {
+      "label": "As planned",
+      "fill": "--change-fill",
+      "border": "2px solid --change",
+      "from": "both",
+      "icon": "as-planned"
+    },
+    "new": {
+      "label": "New",
+      "fill": null,
+      "border": "1px solid --change",
+      "from": "spec or git diff",
+      "icon": "new"
+    },
+    "untouched": {
+      "label": null,
+      "fill": "--surface",
+      "border": "1px solid --rule-solid",
+      "name_color": "--muted",
+      "icon": null
+    },
+    "removed": {
+      "icon": "removed",
+      "label": "Removed",
+      "fill": "none",
+      "border": "1px solid --change",
+      "from": "spec or git diff"
+    }
+  },
+  "callout": {
+    "levels": {
+      "note": {
+        "fill": "none",
+        "border": "1px solid --rule-solid",
+        "title_color": "--ink",
+        "icon": "note"
+      },
+      "warning": {
+        "fill": "--warning-fill",
+        "border": "2px solid --warning",
+        "title_color": "--warning",
+        "icon": "warning"
+      },
+      "error": {
+        "fill": "--surface",
+        "border": "2px dashed --danger",
+        "title_color": "--danger",
+        "icon": "error"
+      },
+      "tangle": {
+        "fill": "--surface",
+        "border": "2px dashed --danger",
+        "title_color": "--danger",
+        "icon": "tangle"
+      }
+    },
+    "fields": {
+      "title": {
+        "required": true,
+        "max_words": 5
+      },
+      "sentence": {
+        "required": true,
+        "max_chars": 90
+      },
+      "evidence": {
+        "required_for": [
+          "warning",
+          "error",
+          "tangle"
+        ],
+        "font": "mono"
+      },
+      "next": {
+        "required": false,
+        "max_actions": 1
+      }
+    },
+    "attach": {
+      "badge": "One line on the card. The first choice.",
+      "side": "Box in the margin, joined by a 1.5px line that ends in a 6px dot on the card. Never an arrowhead.",
+      "numbered": "24px circles on the cards and a list beside the map, worst first. Use it above max_boxes.",
+      "banner": "Full width under the title. For findings about the whole view."
+    },
+    "max_boxes": 3
+  },
+  "findings": [
+    {
+      "id": "outside-plan",
+      "level": "warning",
+      "fails_check": false,
+      "attach": [
+        "badge",
+        "side"
+      ],
+      "title": "Changed outside the plan",
+      "when": "A changed file is not in the scope paths of the spec being compared",
+      "icon": "warning"
+    },
+    {
+      "id": "planned-not-built",
+      "level": "warning",
+      "fails_check": false,
+      "attach": [
+        "badge",
+        "side"
+      ],
+      "title": "Planned, not changed",
+      "when": "A scope path has no change on the branch",
+      "icon": "warning"
+    },
+    {
+      "id": "unread-files",
+      "level": "warning",
+      "fails_check": false,
+      "attach": [
+        "banner"
+      ],
+      "title": "{n} files couldn’t be read",
+      "when": "graph.json lists parse_errors",
+      "icon": "warning"
+    },
+    {
+      "id": "tangle",
+      "level": "tangle",
+      "fails_check": false,
+      "attach": [
+        "frame",
+        "side"
+      ],
+      "title": "Tangled pair",
+      "when": "Two or more areas depend on each other, directly or through others",
+      "icon": "tangle"
+    },
+    {
+      "id": "over-limit",
+      "level": "error",
+      "fails_check": true,
+      "attach": [
+        "report"
+      ],
+      "title": "Too much for one view",
+      "when": "Any limit below is passed. Split the view",
+      "icon": "error"
+    },
+    {
+      "id": "unproven",
+      "level": "error",
+      "fails_check": true,
+      "attach": [
+        "report"
+      ],
+      "title": "No code behind this",
+      "when": "An area without files, a line without an import, or a step without a file. It is never drawn",
+      "icon": "error"
+    }
+  ],
+  "lines": [
+    {
+      "imports_from": 1,
+      "imports_to": 2,
+      "width": 1.5,
+      "token": "--line-1"
+    },
+    {
+      "imports_from": 3,
+      "imports_to": 5,
+      "width": 3,
+      "token": "--line-2"
+    },
+    {
+      "imports_from": 6,
+      "imports_to": null,
+      "width": 5,
+      "token": "--line-3"
+    }
+  ],
+  "limits": {
+    "areas": 9,
+    "lines": 12,
+    "route_steps": 8,
+    "focus": 1,
+    "problems": 1,
+    "callout_boxes": 3,
+    "name_words": 3,
+    "role_chars": 50
+  },
+  "layout": {
+    "width": 1440,
+    "margin": 72,
+    "grid": 4,
+    "card_padding": 20,
+    "label_column": 168,
+    "min_gap": 48,
+    "arrow_stops_short": 1,
+    "min_text": 12
+  },
+  "type": {
+    "title": {
+      "font": "display",
+      "size": 40,
+      "line": 48,
+      "weight": 600
+    },
+    "lede": {
+      "font": "body",
+      "size": 20,
+      "line": 28
+    },
+    "name": {
+      "font": "body",
+      "size": 20,
+      "line": 28,
+      "weight": 600
+    },
+    "role": {
+      "font": "body",
+      "size": 14,
+      "line": 20
+    },
+    "evidence": {
+      "font": "mono",
+      "size": 12,
+      "line": 20
+    },
+    "small": {
+      "font": "body",
+      "size": 13,
+      "line": 20
+    },
+    "eyebrow": {
+      "font": "body",
+      "size": 13,
+      "line": 16,
+      "weight": 600,
+      "tracking": "0.24em",
+      "case": "upper"
+    }
+  },
+  "views": {
+    "world": {
+      "question": "What is this system?",
+      "example": "views/layered-map.html",
+      "alternative": "views/territory.html"
+    },
+    "region": {
+      "question": "What is inside this area?",
+      "example": "views/region.html"
+    },
+    "route": {
+      "question": "What happens when I do X?",
+      "example": "views/main-route.html"
+    },
+    "changed": {
+      "question": "What is different?",
+      "example": [
+        "views/changed-proposal.html",
+        "views/changed-branch.html",
+        "views/changed-plan-vs-built.html"
+      ]
+    },
+    "index": {
+      "question": "Where exactly is it?",
+      "example": null
+    }
+  },
+  "heat": [
+    {
+      "importers_from": 0,
+      "importers_to": 2,
+      "token": "--heat-1"
+    },
+    {
+      "importers_from": 3,
+      "importers_to": 4,
+      "token": "--heat-2"
+    },
+    {
+      "importers_from": 5,
+      "importers_to": 6,
+      "token": "--heat-3"
+    },
+    {
+      "importers_from": 7,
+      "importers_to": null,
+      "token": "--heat-4",
+      "text": "--on-heat-4"
+    }
+  ],
+  "evidence_forms": {
+    "path": "A file reached by imports from the file in driven_by, or a file or folder that exists",
+    "started_by": "file:line of a string that names the file or its module. For code started as a separate process, which imports cannot show"
+  },
+  "tokens": {
+    "--paper": {
+      "dark": "#101820",
+      "light": "#f2f0e8",
+      "in_v1": true,
+      "use": "Page background"
+    },
+    "--paper-alt": {
+      "dark": "#0a1016",
+      "light": "#e8e5da",
+      "in_v1": true,
+      "use": "Sunken boxes: foundations, end states, inputs"
+    },
+    "--surface": {
+      "dark": "#17232d",
+      "light": "#fbfaf5",
+      "in_v1": true,
+      "use": "Area cards"
+    },
+    "--ink": {
+      "dark": "#f2f0e8",
+      "light": "#14202a",
+      "in_v1": true,
+      "use": "Names and sentences"
+    },
+    "--ink-strong": {
+      "dark": "#f2f0e8",
+      "light": "#14202a",
+      "in_v1": true,
+      "use": "Same as ink in this profile"
+    },
+    "--muted": {
+      "dark": "#a8b3b0",
+      "light": "#4f5a5e",
+      "in_v1": true,
+      "use": "Evidence, counts and footnotes"
+    },
+    "--soft": {
+      "dark": "#9aa6a8",
+      "light": "#6b7275",
+      "in_v1": true,
+      "use": "Decoration only, never text"
+    },
+    "--rule": {
+      "dark": "#2b3b45",
+      "light": "#d3cebf",
+      "in_v1": true,
+      "use": "Hairlines between bands"
+    },
+    "--rule-solid": {
+      "dark": "#5e7180",
+      "light": "#7d7663",
+      "in_v1": true,
+      "use": "Card borders"
+    },
+    "--accent": {
+      "dark": "#c5a46d",
+      "light": "#174d3b",
+      "in_v1": true,
+      "use": "Small labels: band names and the line above the title"
+    },
+    "--accent-tint": {
+      "dark": "rgba(197, 164, 109, 0.16)",
+      "light": "rgba(23, 77, 59, 0.10)",
+      "in_v1": true,
+      "use": "Only for the current v1 report"
+    },
+    "--danger": {
+      "dark": "#d6a298",
+      "light": "#883e35",
+      "in_v1": true,
+      "use": "Problem: dashed frames, tangle lines and their text"
+    },
+    "--danger-tint": {
+      "dark": "rgba(214, 162, 152, 0.16)",
+      "light": "rgba(136, 62, 53, 0.10)",
+      "in_v1": true,
+      "use": "Only for the current v1 report"
+    },
+    "--structure": {
+      "dark": "#c5a46d",
+      "light": "#8c6a33",
+      "in_v1": false,
+      "use": "Dependency lines and foundation frames. Not text"
+    },
+    "--focus": {
+      "dark": "#174d3b",
+      "light": "#d5e4da",
+      "in_v1": false,
+      "use": "Fill of the one focus card"
+    },
+    "--focus-edge": {
+      "dark": "#6fb78f",
+      "light": "#174d3b",
+      "in_v1": false,
+      "use": "Border of the focus card or frame"
+    },
+    "--on-focus-muted": {
+      "dark": "#d9e0d8",
+      "light": "#4f5a5e",
+      "in_v1": false,
+      "use": "Evidence text on the focus card"
+    },
+    "--on-focus-change": {
+      "dark": "#a9dde1",
+      "light": "#1f5257",
+      "in_v1": false,
+      "use": "Changed text on the focus card"
+    },
+    "--change": {
+      "dark": "#7abbc0",
+      "light": "#2c6a70",
+      "in_v1": false,
+      "use": "Changed: border and text"
+    },
+    "--change-fill": {
+      "dark": "#17323a",
+      "light": "#dcebea",
+      "in_v1": false,
+      "use": "Changed and built: fill"
+    },
+    "--warning": {
+      "dark": "#d0b081",
+      "light": "#795522",
+      "in_v1": false,
+      "use": "Warning: border and text"
+    },
+    "--warning-fill": {
+      "dark": "#32291e",
+      "light": "#f5ead7",
+      "in_v1": false,
+      "use": "Warning: fill"
+    },
+    "--heat-1": {
+      "dark": "#1e2c37",
+      "light": "#fbfaf5",
+      "in_v1": false,
+      "use": "Territory tile, 0 to 2 importers"
+    },
+    "--heat-2": {
+      "dark": "#3a4344",
+      "light": "#dad0b6",
+      "in_v1": false,
+      "use": "Territory tile, 3 to 4"
+    },
+    "--heat-3": {
+      "dark": "#665f4b",
+      "light": "#c9b78c",
+      "in_v1": false,
+      "use": "Territory tile, 5 to 6"
+    },
+    "--heat-4": {
+      "dark": "#c5a46d",
+      "light": "#795522",
+      "in_v1": false,
+      "use": "Territory tile, 7 or more"
+    },
+    "--on-heat-4": {
+      "dark": "#101820",
+      "light": "#fbfaf5",
+      "in_v1": false,
+      "use": "Text on heat_4"
+    },
+    "--action": {
+      "dark": "#60c995",
+      "light": "#174d3b",
+      "in_v1": false,
+      "use": "The one main button on a page"
+    },
+    "--on-action": {
+      "dark": "#101820",
+      "light": "#f2f0e8",
+      "in_v1": false,
+      "use": "Text on action"
+    }
+  },
+  "icons": {
+    "file": "icons/icons.json",
+    "shape": "fixed",
+    "color": "from the profile, through the variable named in each entry; the text colour on a focus card",
+    "sizes": {
+      "text": 14,
+      "name": 16,
+      "banner": 24
+    },
+    "min_size": 14,
+    "needs_word": true
+  },
+  "contrast": [
+    {
+      "color": "ink",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "paper_alt",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "surface",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "focus",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "change_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "warning_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "heat_1",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "heat_2",
+      "at_least": 4.5
+    },
+    {
+      "color": "ink",
+      "on": "heat_3",
+      "at_least": 4.5
+    },
+    {
+      "color": "muted",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "muted",
+      "on": "paper_alt",
+      "at_least": 4.5
+    },
+    {
+      "color": "muted",
+      "on": "surface",
+      "at_least": 4.5
+    },
+    {
+      "color": "muted",
+      "on": "change_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "muted",
+      "on": "warning_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "accent",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "danger",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "danger",
+      "on": "surface",
+      "at_least": 4.5
+    },
+    {
+      "color": "change",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "change",
+      "on": "change_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "warning",
+      "on": "paper",
+      "at_least": 4.5
+    },
+    {
+      "color": "warning",
+      "on": "warning_fill",
+      "at_least": 4.5
+    },
+    {
+      "color": "on_focus_muted",
+      "on": "focus",
+      "at_least": 4.5
+    },
+    {
+      "color": "on_focus_change",
+      "on": "focus",
+      "at_least": 4.5
+    },
+    {
+      "color": "on_heat_4",
+      "on": "heat_4",
+      "at_least": 4.5
+    },
+    {
+      "color": "on_action",
+      "on": "action",
+      "at_least": 4.5
+    },
+    {
+      "color": "structure",
+      "on": "paper",
+      "at_least": 3
+    },
+    {
+      "color": "focus_edge",
+      "on": "paper",
+      "at_least": 3
+    }
+  ]
+}

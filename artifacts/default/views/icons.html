@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo Atlas icons</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+  --font-display: Cinzel, "Trajan Pro", Georgia, "Times New Roman", serif;
+  --font-body: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+  --radius: 12px;
+  --line-1: 1.5px;
+  --line-2: 3px;
+  --line-3: 5px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #101820;
+    --paper-alt: #0a1016;
+    --surface: #17232d;
+    --ink: #f2f0e8;
+    --ink-strong: #f2f0e8;
+    --muted: #a8b3b0;
+    --soft: #9aa6a8;
+    --rule: #2b3b45;
+    --rule-solid: #5e7180;
+    --accent: #c5a46d;
+    --accent-tint: rgba(197, 164, 109, 0.16);
+    --danger: #d6a298;
+    --danger-tint: rgba(214, 162, 152, 0.16);
+    --structure: #c5a46d;
+    --focus: #174d3b;
+    --focus-edge: #6fb78f;
+    --on-focus-muted: #d9e0d8;
+    --on-focus-change: #a9dde1;
+    --change: #7abbc0;
+    --change-fill: #17323a;
+    --warning: #d0b081;
+    --warning-fill: #32291e;
+    --heat-1: #1e2c37;
+    --heat-2: #3a4344;
+    --heat-3: #665f4b;
+    --heat-4: #c5a46d;
+    --on-heat-4: #101820;
+    --action: #60c995;
+    --on-action: #101820;
+  }
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101820;
+  --paper-alt: #0a1016;
+  --surface: #17232d;
+  --ink: #f2f0e8;
+  --ink-strong: #f2f0e8;
+  --muted: #a8b3b0;
+  --soft: #9aa6a8;
+  --rule: #2b3b45;
+  --rule-solid: #5e7180;
+  --accent: #c5a46d;
+  --accent-tint: rgba(197, 164, 109, 0.16);
+  --danger: #d6a298;
+  --danger-tint: rgba(214, 162, 152, 0.16);
+  --structure: #c5a46d;
+  --focus: #174d3b;
+  --focus-edge: #6fb78f;
+  --on-focus-muted: #d9e0d8;
+  --on-focus-change: #a9dde1;
+  --change: #7abbc0;
+  --change-fill: #17323a;
+  --warning: #d0b081;
+  --warning-fill: #32291e;
+  --heat-1: #1e2c37;
+  --heat-2: #3a4344;
+  --heat-3: #665f4b;
+  --heat-4: #c5a46d;
+  --on-heat-4: #101820;
+  --action: #60c995;
+  --on-action: #101820;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+}
+body { margin: 0; background: var(--paper); }
+a { color: var(--ink); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div style="position: relative; width: 1440px; height: 1224px; box-sizing: border-box; background: var(--paper); color: var(--ink); font-family: var(--font-body)">
+<div style="position: absolute; left: 72px; top: 56px; width: 800px; font-size: 13px; line-height: 16px; color: var(--accent); font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase">Repo Atlas · Icons</div>
+<h1 style="position: absolute; left: 72px; top: 84px; width: 1200px; margin: 0; font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.02em">One icon, one meaning</h1>
+<div style="position: absolute; left: 72px; top: 144px; width: 820px; font-size: 20px; line-height: 28px; color: var(--ink); ">The shape is fixed. The colour comes from the profile, so each icon matches the text and boxes around it.</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 232px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 252px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">What was found</div>
+<div style="position: absolute; left: 296px; top: 252px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Note" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--muted)"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M7 7h2v4.75H7zM7 4h2v2H7z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Note</b><br>Context. Nothing to do.</span></div>
+<div style="position: absolute; left: 514px; top: 252px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Warning" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--warning)"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Warning</b><br>Worth a look. The check still passes.</span></div>
+<div style="position: absolute; left: 732px; top: 252px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Error" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--danger)"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1zM11.54 5.88L9.41 8.00L11.54 10.12L10.12 11.54L8.00 9.41L5.88 11.54L4.46 10.12L6.59 8.00L4.46 5.88L5.88 4.46L8.00 6.59L10.12 4.46z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Error</b><br>The check fails, or the drawing can’t be trusted.</span></div>
+<div style="position: absolute; left: 950px; top: 252px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Tangle" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--danger)"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M2 5h11.5M10.5 2l3 3-3 3M14 11H2.5M5.5 8l-3 3 3 3"/></svg><span><b style="font-weight: 600; color: var(--ink)">Tangle</b><br>Areas depend on each other. A fact about the code.</span></div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 460px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 480px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">What changed</div>
+<div style="position: absolute; left: 296px; top: 480px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Planned" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--change)"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Planned</b><br>A spec says this will change.</span></div>
+<div style="position: absolute; left: 514px; top: 480px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Changed" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--change)"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Changed</b><br>The branch changed this.</span></div>
+<div style="position: absolute; left: 732px; top: 480px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="As planned" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--change)"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM3.59 8.91L7.04 12.36L12.45 6.26L10.95 4.94L6.96 9.44L5.01 7.49z"/></svg><span><b style="font-weight: 600; color: var(--ink)">As planned</b><br>Planned, and changed on the branch.</span></div>
+<div style="position: absolute; left: 950px; top: 480px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="New" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--change)"><path fill="currentColor" fill-rule="evenodd" d="M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM9.00 4.00L9.00 7.00L12.00 7.00L12.00 9.00L9.00 9.00L9.00 12.00L7.00 12.00L7.00 9.00L4.00 9.00L4.00 7.00L7.00 7.00L7.00 4.00z"/></svg><span><b style="font-weight: 600; color: var(--ink)">New</b><br>Did not exist before.</span></div>
+<div style="position: absolute; left: 1168px; top: 480px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Removed" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--change)"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4 2.25h8a1.75 1.75 0 0 1 1.75 1.75v8a1.75 1.75 0 0 1-1.75 1.75h-8a1.75 1.75 0 0 1-1.75-1.75v-8a1.75 1.75 0 0 1 1.75-1.75z"/><path fill="currentColor" fill-rule="evenodd" d="M5 7h6v2H5z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Removed</b><br>Existed before. Now gone.</span></div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 688px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 708px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Where to look, and how a run ends</div>
+<div style="position: absolute; left: 296px; top: 708px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Focus" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--focus-edge)"><path fill="currentColor" fill-rule="evenodd" d="M2.5 1h2v14h-2zM5.5 1.75H15l-3 3.5 3 3.5H5.5z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Focus</b><br>Look here first.</span></div>
+<div style="position: absolute; left: 514px; top: 708px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Paused" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--muted)"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M5.5 5h1.75v6H5.5zM8.75 5h1.75v6H8.75z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Paused</b><br>A run stops here and can resume.</span></div>
+<div style="position: absolute; left: 732px; top: 708px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Blocked" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--muted)"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM4 7v2h8V7z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Blocked</b><br>A run stops here until you decide.</span></div>
+<div style="position: absolute; left: 950px; top: 708px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Reach, filled" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--accent)"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Reach, filled</b><br>One area that relies on this foundation.</span></div>
+<div style="position: absolute; left: 1168px; top: 708px; width: 200px; height: 168px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; font-size: 14px; line-height: 20px"><svg role="img" aria-label="Reach, empty" width="48" height="48" viewBox="0 0 16 16" style="display: block; color: var(--accent)"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg><span><b style="font-weight: 600; color: var(--ink)">Reach, empty</b><br>One area that doesn’t.</span></div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 916px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 936px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Three sizes</div>
+<div style="position: absolute; left: 296px; top: 938px; width: 260px; font-size: 14px; line-height: 24px; color: var(--muted); ">24px, beside a banner or a title</div>
+<div style="position: absolute; left: 568px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Note" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M7 7h2v4.75H7zM7 4h2v2H7z"/></svg></div>
+<div style="position: absolute; left: 624px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Warning" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg></div>
+<div style="position: absolute; left: 680px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Error" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1zM11.54 5.88L9.41 8.00L11.54 10.12L10.12 11.54L8.00 9.41L5.88 11.54L4.46 10.12L6.59 8.00L4.46 5.88L5.88 4.46L8.00 6.59L10.12 4.46z"/></svg></div>
+<div style="position: absolute; left: 736px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Tangle" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M2 5h11.5M10.5 2l3 3-3 3M14 11H2.5M5.5 8l-3 3 3 3"/></svg></div>
+<div style="position: absolute; left: 792px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Planned" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg></div>
+<div style="position: absolute; left: 848px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Changed" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg></div>
+<div style="position: absolute; left: 904px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="As planned" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM3.59 8.91L7.04 12.36L12.45 6.26L10.95 4.94L6.96 9.44L5.01 7.49z"/></svg></div>
+<div style="position: absolute; left: 960px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="New" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM9.00 4.00L9.00 7.00L12.00 7.00L12.00 9.00L9.00 9.00L9.00 12.00L7.00 12.00L7.00 9.00L4.00 9.00L4.00 7.00L7.00 7.00L7.00 4.00z"/></svg></div>
+<div style="position: absolute; left: 1016px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Removed" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4 2.25h8a1.75 1.75 0 0 1 1.75 1.75v8a1.75 1.75 0 0 1-1.75 1.75h-8a1.75 1.75 0 0 1-1.75-1.75v-8a1.75 1.75 0 0 1 1.75-1.75z"/><path fill="currentColor" fill-rule="evenodd" d="M5 7h6v2H5z"/></svg></div>
+<div style="position: absolute; left: 1072px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Focus" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M2.5 1h2v14h-2zM5.5 1.75H15l-3 3.5 3 3.5H5.5z"/></svg></div>
+<div style="position: absolute; left: 1128px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Paused" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M5.5 5h1.75v6H5.5zM8.75 5h1.75v6H8.75z"/></svg></div>
+<div style="position: absolute; left: 1184px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Blocked" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM4 7v2h8V7z"/></svg></div>
+<div style="position: absolute; left: 1240px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, filled" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg></div>
+<div style="position: absolute; left: 1296px; top: 936px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, empty" width="24" height="24" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></div>
+<div style="position: absolute; left: 296px; top: 974px; width: 260px; font-size: 14px; line-height: 24px; color: var(--muted); ">16px, on a card name</div>
+<div style="position: absolute; left: 568px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Note" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M7 7h2v4.75H7zM7 4h2v2H7z"/></svg></div>
+<div style="position: absolute; left: 624px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Warning" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg></div>
+<div style="position: absolute; left: 680px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Error" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1zM11.54 5.88L9.41 8.00L11.54 10.12L10.12 11.54L8.00 9.41L5.88 11.54L4.46 10.12L6.59 8.00L4.46 5.88L5.88 4.46L8.00 6.59L10.12 4.46z"/></svg></div>
+<div style="position: absolute; left: 736px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Tangle" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M2 5h11.5M10.5 2l3 3-3 3M14 11H2.5M5.5 8l-3 3 3 3"/></svg></div>
+<div style="position: absolute; left: 792px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Planned" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg></div>
+<div style="position: absolute; left: 848px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Changed" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg></div>
+<div style="position: absolute; left: 904px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="As planned" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM3.59 8.91L7.04 12.36L12.45 6.26L10.95 4.94L6.96 9.44L5.01 7.49z"/></svg></div>
+<div style="position: absolute; left: 960px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="New" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM9.00 4.00L9.00 7.00L12.00 7.00L12.00 9.00L9.00 9.00L9.00 12.00L7.00 12.00L7.00 9.00L4.00 9.00L4.00 7.00L7.00 7.00L7.00 4.00z"/></svg></div>
+<div style="position: absolute; left: 1016px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Removed" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4 2.25h8a1.75 1.75 0 0 1 1.75 1.75v8a1.75 1.75 0 0 1-1.75 1.75h-8a1.75 1.75 0 0 1-1.75-1.75v-8a1.75 1.75 0 0 1 1.75-1.75z"/><path fill="currentColor" fill-rule="evenodd" d="M5 7h6v2H5z"/></svg></div>
+<div style="position: absolute; left: 1072px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Focus" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M2.5 1h2v14h-2zM5.5 1.75H15l-3 3.5 3 3.5H5.5z"/></svg></div>
+<div style="position: absolute; left: 1128px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Paused" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M5.5 5h1.75v6H5.5zM8.75 5h1.75v6H8.75z"/></svg></div>
+<div style="position: absolute; left: 1184px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Blocked" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM4 7v2h8V7z"/></svg></div>
+<div style="position: absolute; left: 1240px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, filled" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg></div>
+<div style="position: absolute; left: 1296px; top: 972px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, empty" width="16" height="16" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></div>
+<div style="position: absolute; left: 296px; top: 1010px; width: 260px; font-size: 14px; line-height: 24px; color: var(--muted); ">14px, inside a line of text</div>
+<div style="position: absolute; left: 568px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Note" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M7 7h2v4.75H7zM7 4h2v2H7z"/></svg></div>
+<div style="position: absolute; left: 624px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Warning" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg></div>
+<div style="position: absolute; left: 680px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Error" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1zM11.54 5.88L9.41 8.00L11.54 10.12L10.12 11.54L8.00 9.41L5.88 11.54L4.46 10.12L6.59 8.00L4.46 5.88L5.88 4.46L8.00 6.59L10.12 4.46z"/></svg></div>
+<div style="position: absolute; left: 736px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Tangle" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M2 5h11.5M10.5 2l3 3-3 3M14 11H2.5M5.5 8l-3 3 3 3"/></svg></div>
+<div style="position: absolute; left: 792px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Planned" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg></div>
+<div style="position: absolute; left: 848px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Changed" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg></div>
+<div style="position: absolute; left: 904px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="As planned" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM3.59 8.91L7.04 12.36L12.45 6.26L10.95 4.94L6.96 9.44L5.01 7.49z"/></svg></div>
+<div style="position: absolute; left: 960px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="New" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM9.00 4.00L9.00 7.00L12.00 7.00L12.00 9.00L9.00 9.00L9.00 12.00L7.00 12.00L7.00 9.00L4.00 9.00L4.00 7.00L7.00 7.00L7.00 4.00z"/></svg></div>
+<div style="position: absolute; left: 1016px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Removed" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4 2.25h8a1.75 1.75 0 0 1 1.75 1.75v8a1.75 1.75 0 0 1-1.75 1.75h-8a1.75 1.75 0 0 1-1.75-1.75v-8a1.75 1.75 0 0 1 1.75-1.75z"/><path fill="currentColor" fill-rule="evenodd" d="M5 7h6v2H5z"/></svg></div>
+<div style="position: absolute; left: 1072px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Focus" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M2.5 1h2v14h-2zM5.5 1.75H15l-3 3.5 3 3.5H5.5z"/></svg></div>
+<div style="position: absolute; left: 1128px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Paused" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/><path fill="currentColor" fill-rule="evenodd" d="M5.5 5h1.75v6H5.5zM8.75 5h1.75v6H8.75z"/></svg></div>
+<div style="position: absolute; left: 1184px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Blocked" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM4 7v2h8V7z"/></svg></div>
+<div style="position: absolute; left: 1240px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, filled" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg></div>
+<div style="position: absolute; left: 1296px; top: 1008px; width: 32px; height: 28px; box-sizing: border-box; background: transparent; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: var(--ink)"><svg role="img" aria-label="Reach, empty" width="14" height="14" viewBox="0 0 16 16" style="display: block"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 1064px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 1084px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Rules</div>
+<div style="position: absolute; left: 296px; top: 1084px; width: 336px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Always with a word</b><br>An icon never stands alone. “Not in the plan” does the explaining; the triangle gets it noticed.</div>
+<div style="position: absolute; left: 660px; top: 1084px; width: 336px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Shape first, colour second</b><br>Triangle, octagon, circle and square stay different in greyscale, in print and at 14px.</div>
+<div style="position: absolute; left: 1024px; top: 1084px; width: 336px; font-size: 14px; line-height: 20px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Copy, don’t type</b><br>Use the icon file, and let the profile set its colour. A typed symbol changes with the font on each computer.</div>
+</div>
+</body>
+</html>

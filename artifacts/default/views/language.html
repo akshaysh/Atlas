@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo Atlas diagram language</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+  --font-display: Cinzel, "Trajan Pro", Georgia, "Times New Roman", serif;
+  --font-body: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+  --radius: 12px;
+  --line-1: 1.5px;
+  --line-2: 3px;
+  --line-3: 5px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #101820;
+    --paper-alt: #0a1016;
+    --surface: #17232d;
+    --ink: #f2f0e8;
+    --ink-strong: #f2f0e8;
+    --muted: #a8b3b0;
+    --soft: #9aa6a8;
+    --rule: #2b3b45;
+    --rule-solid: #5e7180;
+    --accent: #c5a46d;
+    --accent-tint: rgba(197, 164, 109, 0.16);
+    --danger: #d6a298;
+    --danger-tint: rgba(214, 162, 152, 0.16);
+    --structure: #c5a46d;
+    --focus: #174d3b;
+    --focus-edge: #6fb78f;
+    --on-focus-muted: #d9e0d8;
+    --on-focus-change: #a9dde1;
+    --change: #7abbc0;
+    --change-fill: #17323a;
+    --warning: #d0b081;
+    --warning-fill: #32291e;
+    --heat-1: #1e2c37;
+    --heat-2: #3a4344;
+    --heat-3: #665f4b;
+    --heat-4: #c5a46d;
+    --on-heat-4: #101820;
+    --action: #60c995;
+    --on-action: #101820;
+  }
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #101820;
+  --paper-alt: #0a1016;
+  --surface: #17232d;
+  --ink: #f2f0e8;
+  --ink-strong: #f2f0e8;
+  --muted: #a8b3b0;
+  --soft: #9aa6a8;
+  --rule: #2b3b45;
+  --rule-solid: #5e7180;
+  --accent: #c5a46d;
+  --accent-tint: rgba(197, 164, 109, 0.16);
+  --danger: #d6a298;
+  --danger-tint: rgba(214, 162, 152, 0.16);
+  --structure: #c5a46d;
+  --focus: #174d3b;
+  --focus-edge: #6fb78f;
+  --on-focus-muted: #d9e0d8;
+  --on-focus-change: #a9dde1;
+  --change: #7abbc0;
+  --change-fill: #17323a;
+  --warning: #d0b081;
+  --warning-fill: #32291e;
+  --heat-1: #1e2c37;
+  --heat-2: #3a4344;
+  --heat-3: #665f4b;
+  --heat-4: #c5a46d;
+  --on-heat-4: #101820;
+  --action: #60c995;
+  --on-action: #101820;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f2f0e8;
+  --paper-alt: #e8e5da;
+  --surface: #fbfaf5;
+  --ink: #14202a;
+  --ink-strong: #14202a;
+  --muted: #4f5a5e;
+  --soft: #6b7275;
+  --rule: #d3cebf;
+  --rule-solid: #7d7663;
+  --accent: #174d3b;
+  --accent-tint: rgba(23, 77, 59, 0.10);
+  --danger: #883e35;
+  --danger-tint: rgba(136, 62, 53, 0.10);
+  --structure: #8c6a33;
+  --focus: #d5e4da;
+  --focus-edge: #174d3b;
+  --on-focus-muted: #4f5a5e;
+  --on-focus-change: #1f5257;
+  --change: #2c6a70;
+  --change-fill: #dcebea;
+  --warning: #795522;
+  --warning-fill: #f5ead7;
+  --heat-1: #fbfaf5;
+  --heat-2: #dad0b6;
+  --heat-3: #c9b78c;
+  --heat-4: #795522;
+  --on-heat-4: #fbfaf5;
+  --action: #174d3b;
+  --on-action: #f2f0e8;
+}
+body { margin: 0; background: var(--paper); }
+a { color: var(--ink); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div style="position: relative; width: 1440px; height: 1560px; box-sizing: border-box; background: var(--paper); color: var(--ink); font-family: var(--font-body)">
+<div style="position: absolute; left: 72px; top: 56px; width: 800px; font-size: 13px; line-height: 16px; color: var(--accent); font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase">Repo Atlas · Design language</div>
+<h1 style="position: absolute; left: 72px; top: 84px; width: 1200px; margin: 0; font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: 0.02em">Meaning is fixed, looks are swappable</h1>
+<div style="position: absolute; left: 72px; top: 144px; width: 820px; font-size: 20px; line-height: 28px; color: var(--ink); ">Every profile must keep the same signals. A profile only decides how each one is drawn.</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 232px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 252px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Five signals</div>
+<div style="position: absolute; left: 296px; top: 252px; width: 200px; height: 112px; box-sizing: border-box; background: var(--surface); border: 2px solid var(--structure); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Structure</b><br>Frames, lines and labels<br>No symbol</span></div>
+<div style="position: absolute; left: 514px; top: 252px; width: 200px; height: 112px; box-sizing: border-box; background: var(--focus); border: 2px solid var(--focus-edge); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Focus</b><br>One area per view<br>Filled or tinted card</span></div>
+<div style="position: absolute; left: 732px; top: 252px; width: 200px; height: 112px; box-sizing: border-box; background: var(--change-fill); border: 2px solid var(--change); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Changed</b><br>In a spec or on a branch<br><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 1 1 0-12.5z"/></svg>planned, <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14z"/></svg>built</span></div>
+<div style="position: absolute; left: 950px; top: 252px; width: 200px; height: 112px; box-sizing: border-box; background: var(--warning-fill); border: 2px solid var(--warning); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Warning</b><br>Look at this<br><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M7.03 1.6a1.1 1.1 0 0 1 1.94 0l6.6 12a1.1 1.1 0 0 1-.97 1.65H1.4a1.1 1.1 0 0 1-.97-1.65zM7 5.5v4.75h2V5.5zM7 11.5v2h2v-2z"/></svg>and an amber box</span></div>
+<div style="position: absolute; left: 1168px; top: 252px; width: 200px; height: 112px; box-sizing: border-box; background: var(--surface); border: 2px dashed var(--danger); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Problem</b><br><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M2 5h11.5M10.5 2l3 3-3 3M14 11H2.5M5.5 8l-3 3 3 3"/></svg>tangle or <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -2px; margin-right: 5px; flex: none"><path fill="currentColor" fill-rule="evenodd" d="M5.1 1h5.8L15 5.1v5.8L10.9 15H5.1L1 10.9V5.1zM11.54 5.88L9.41 8.00L11.54 10.12L10.12 11.54L8.00 9.41L5.88 11.54L4.46 10.12L6.59 8.00L4.46 5.88L5.88 4.46L8.00 6.59L10.12 4.46z"/></svg>error<br>Dashed frame</span></div>
+<div style="position: absolute; left: 296px; top: 376px; width: 1072px; font-size: 14px; line-height: 20px; color: var(--muted); ">Colour never carries a signal alone, so each one survives greyscale printing and colour blindness.</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 424px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 444px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Three voices per area</div>
+<div style="position: absolute; left: 296px; top: 444px; width: 336px; height: 120px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 12px 20px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Independent checks</b><br>Tests, lint, secret scan and diff guard<br><span style="font-family: var(--font-mono); font-size: 12px; color: var(--muted)">checks · 6 files · 1,264 lines</span></span></div>
+<div style="position: absolute; left: 672px; top: 448px; width: 696px; font-size: 14px; line-height: 18px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Plain name</b><br>What a newcomer would call it. Never the root package.</div>
+<div style="position: absolute; left: 672px; top: 488px; width: 696px; font-size: 14px; line-height: 18px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Role</b><br>One line starting with what it does, up to 50 characters.</div>
+<div style="position: absolute; left: 672px; top: 528px; width: 696px; font-size: 14px; line-height: 18px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Evidence</b><br>The real path and size. Always there, always quiet.</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 608px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 628px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Lines earn their place</div>
+<svg role="img" aria-label="Sample line for 1 or 2 imports" width="120" height="8" viewBox="0 0 120 8" preserveAspectRatio="none" style="position: absolute; left: 296px; top: 640px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 117 4" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+<div style="position: absolute; left: 296px; top: 664px; width: 160px; font-size: 14px; line-height: 20px; color: var(--muted); ">1 or 2 imports</div>
+<svg role="img" aria-label="Sample line for 3 to 5" width="120" height="8" viewBox="0 0 120 8" preserveAspectRatio="none" style="position: absolute; left: 496px; top: 640px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 3; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 114 4" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+<div style="position: absolute; left: 496px; top: 664px; width: 160px; font-size: 14px; line-height: 20px; color: var(--muted); ">3 to 5</div>
+<svg role="img" aria-label="Sample line for 6 or more" width="120" height="8" viewBox="0 0 120 8" preserveAspectRatio="none" style="position: absolute; left: 696px; top: 640px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 110 4" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+<div style="position: absolute; left: 696px; top: 664px; width: 160px; font-size: 14px; line-height: 20px; color: var(--muted); ">6 or more</div>
+<svg role="img" aria-label="Sample line, one way" width="120" height="8" viewBox="0 0 120 8" preserveAspectRatio="none" style="position: absolute; left: 1016px; top: 632px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--danger)"/></marker></defs><path d="M 0 4 L 117 4" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+<svg role="img" aria-label="Sample line, the other way" width="120" height="8" viewBox="0 0 120 8" preserveAspectRatio="none" style="position: absolute; left: 1016px; top: 648px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--danger); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-5" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--danger)"/></marker></defs><path d="M 120 4 L 3 4" marker-end="url(#dc-arrow-head-filled-5)"></path></svg>
+<div style="position: absolute; left: 1016px; top: 664px; width: 340px; font-size: 14px; line-height: 20px; color: var(--muted); ">They depend on each other: drawn as a problem</div>
+<div style="position: absolute; left: 296px; top: 700px; width: 1072px; font-size: 14px; line-height: 20px; color: var(--muted); ">If two areas are tangled, their lines out leave from the frame around both. Heavily used foundations get dots, not lines: <span style="color: var(--accent); letter-spacing: 0.1em"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="currentColor" fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10a5 5 0 1 1 0-10z"/></svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" style="display: inline-block; vertical-align: -1px; margin-right: 2px"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 3.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 1 1 0-8.5z"/></svg></span> means used by 6 of 7 areas.</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 768px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 788px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Limits for the linter to enforce</div>
+<div style="position: absolute; left: 296px; top: 784px; width: 200px; font-size: 14px; line-height: 20px; color: var(--ink); "><b style="font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; color: var(--accent)">9</b><br>areas on a view, or it splits</div>
+<div style="position: absolute; left: 512px; top: 784px; width: 200px; font-size: 14px; line-height: 20px; color: var(--ink); "><b style="font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; color: var(--accent)">12</b><br>lines on a view</div>
+<div style="position: absolute; left: 728px; top: 784px; width: 200px; font-size: 14px; line-height: 20px; color: var(--ink); "><b style="font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; color: var(--accent)">8</b><br>steps in a route</div>
+<div style="position: absolute; left: 944px; top: 784px; width: 200px; font-size: 14px; line-height: 20px; color: var(--ink); "><b style="font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; color: var(--accent)">1</b><br>focus and 1 problem</div>
+<div style="position: absolute; left: 1160px; top: 784px; width: 200px; font-size: 14px; line-height: 20px; color: var(--ink); "><b style="font-family: var(--font-display); font-size: 40px; line-height: 48px; font-weight: 600; color: var(--accent)">0</b><br>hidden cuts: every omission is counted</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 912px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 932px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Four zoom levels</div>
+<svg role="img" aria-label="From World to Region" width="47" height="8" viewBox="0 0 47 8" preserveAspectRatio="none" style="position: absolute; left: 528px; top: 980px; width: 47px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-6" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 44 4" marker-end="url(#dc-arrow-head-filled-6)"></path></svg>
+<svg role="img" aria-label="From Region to Route" width="47" height="8" viewBox="0 0 47 8" preserveAspectRatio="none" style="position: absolute; left: 808px; top: 980px; width: 47px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-7" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 44 4" marker-end="url(#dc-arrow-head-filled-7)"></path></svg>
+<svg role="img" aria-label="From Route to Index" width="47" height="8" viewBox="0 0 47 8" preserveAspectRatio="none" style="position: absolute; left: 1088px; top: 980px; width: 47px; height: 8px; overflow: visible; fill: none; stroke: var(--structure); stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-8" orient="auto" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" style="stroke: none; fill: var(--structure)"/></marker></defs><path d="M 0 4 L 44 4" marker-end="url(#dc-arrow-head-filled-8)"></path></svg>
+<div style="position: absolute; left: 296px; top: 932px; width: 232px; height: 104px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 12px 20px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">World</b><br>What is this system?<br><span style="color: var(--muted)">Layered map or territory map</span></span></div>
+<div style="position: absolute; left: 576px; top: 932px; width: 232px; height: 104px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 12px 20px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Region</b><br>What is inside this area?<br><span style="color: var(--muted)">Its files and its neighbours</span></span></div>
+<div style="position: absolute; left: 856px; top: 932px; width: 232px; height: 104px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 12px 20px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Route</b><br>What happens when I do X?<br><span style="color: var(--muted)">Main route</span></span></div>
+<div style="position: absolute; left: 1136px; top: 932px; width: 232px; height: 104px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--rule-solid); border-radius: var(--radius); padding: 12px 20px; display: flex; align-items: center; font-size: 14px; line-height: 20px"><span><b style="font-size: 20px; line-height: 28px; font-weight: 600">Index</b><br>Where exactly is it?<br><span style="color: var(--muted)">Full table and matrix</span></span></div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 1080px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 1100px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">What a profile sets</div>
+<div style="position: absolute; left: 296px; top: 1100px; width: 120px; font-size: 16px; line-height: 24px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Colours</b></div>
+<div style="position: absolute; left: 424px; top: 1100px; width: 440px; font-size: 16px; line-height: 24px; color: var(--ink); ">paper, paper_alt, surface, ink, muted, rule, rule_solid</div>
+<div style="position: absolute; left: 888px; top: 1100px; width: 480px; font-size: 14px; line-height: 24px; color: var(--muted); ">the names repo-atlas uses today</div>
+<div aria-hidden="true" style="position: absolute; left: 296px; top: 1138px; width: 1072px; height: 1px; background: var(--rule)"></div>
+<div style="position: absolute; left: 296px; top: 1156px; width: 120px; font-size: 16px; line-height: 24px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Signals</b></div>
+<div style="position: absolute; left: 424px; top: 1156px; width: 440px; font-size: 16px; line-height: 24px; color: var(--ink); ">structure, focus, change, warning, problem</div>
+<div style="position: absolute; left: 888px; top: 1156px; width: 480px; font-size: 14px; line-height: 24px; color: var(--muted); ">new, except problem, which is today’s danger</div>
+<div aria-hidden="true" style="position: absolute; left: 296px; top: 1194px; width: 1072px; height: 1px; background: var(--rule)"></div>
+<div style="position: absolute; left: 296px; top: 1212px; width: 120px; font-size: 16px; line-height: 24px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Type</b></div>
+<div style="position: absolute; left: 424px; top: 1212px; width: 440px; font-size: 16px; line-height: 24px; color: var(--ink); ">display, body, mono</div>
+<div style="position: absolute; left: 888px; top: 1212px; width: 480px; font-size: 14px; line-height: 24px; color: var(--muted); ">each needs an offline fallback</div>
+<div aria-hidden="true" style="position: absolute; left: 296px; top: 1250px; width: 1072px; height: 1px; background: var(--rule)"></div>
+<div style="position: absolute; left: 296px; top: 1268px; width: 120px; font-size: 16px; line-height: 24px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Shape</b></div>
+<div style="position: absolute; left: 424px; top: 1268px; width: 440px; font-size: 16px; line-height: 24px; color: var(--ink); ">radius, frame style, three line weights</div>
+<div style="position: absolute; left: 888px; top: 1268px; width: 480px; font-size: 14px; line-height: 24px; color: var(--muted); ">weights are new; today there is one stroke width</div>
+<div aria-hidden="true" style="position: absolute; left: 296px; top: 1306px; width: 1072px; height: 1px; background: var(--rule)"></div>
+<div style="position: absolute; left: 296px; top: 1324px; width: 120px; font-size: 16px; line-height: 24px; color: var(--muted); "><b style="font-weight: 600; color: var(--ink)">Never</b></div>
+<div style="position: absolute; left: 424px; top: 1324px; width: 440px; font-size: 16px; line-height: 24px; color: var(--ink); ">what a signal means, its icon, reading order, limits</div>
+<div style="position: absolute; left: 888px; top: 1324px; width: 480px; font-size: 14px; line-height: 24px; color: var(--muted); ">fixed in code, so a profile cannot break them</div>
+<div aria-hidden="true" style="position: absolute; left: 72px; top: 1400px; width: 1296px; height: 1px; background: var(--structure)"></div>
+<div style="position: absolute; left: 72px; top: 1420px; width: 200px; font-size: 20px; line-height: 28px; color: var(--ink); font-weight: 600">Who does what</div>
+<div style="position: absolute; left: 296px; top: 1420px; width: 1072px; font-size: 16px; line-height: 24px; color: var(--ink); "><b style="font-weight: 600; color: var(--ink)">Code</b> finds files, imports and call paths. <b style="font-weight: 600; color: var(--ink)">An agent</b> drafts names, roles, groups and route steps into a story file you can edit. <b style="font-weight: 600; color: var(--ink)">Code again</b> rejects any area without files, any line without an import, and any step without a call behind it.</div>
+</div>
+</body>
+</html>
