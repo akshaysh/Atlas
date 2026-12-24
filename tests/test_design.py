@@ -18,6 +18,7 @@ from repo_atlas.design import (  # noqa: E402
     load_profile,
     render_style_guide_md,
     render_tokens_css,
+    weak_contrast,
 )
 
 
@@ -36,9 +37,11 @@ class _TempDirTest(unittest.TestCase):
 
 
 class PresetTests(unittest.TestCase):
-    def test_default_is_claude_editorial(self):
-        profile = load_profile(None)
-        self.assertEqual(profile, BUILTIN_PRESETS["claude-editorial"])
+    def test_default_is_yggdrasil(self):
+        self.assertIs(load_profile(None), BUILTIN_PRESETS["yggdrasil"])
+
+    def test_claude_editorial(self):
+        profile = load_profile("claude-editorial")
         self.assertEqual(
             (profile.light.paper, profile.light.paper_alt, profile.light.surface,
              profile.light.ink, profile.light.accent, profile.light.danger),
@@ -85,11 +88,11 @@ class LoadTests(_TempDirTest):
         self.assertEqual((profile.layout.radius, profile.layout.max_accents), (8, 3))
 
     def test_auto_discovery_and_explicit_spec_precedence(self):
-        self.assertEqual(load_profile(repo_root=self.root).name, "claude-editorial")
+        self.assertEqual(load_profile(repo_root=self.root).name, "yggdrasil")
         self.write(".atlas-design.json", {"name": "repo", "dark": {"ink": "#fff"}})
         found = load_profile(repo_root=self.root)
         self.assertEqual((found.name, found.dark.ink, found.light.paper),
-                         ("repo", "#fff", "#f5f4ed"))
+                         ("repo", "#fff", "#f2f0e8"))
         self.assertEqual(
             load_profile("cool-editorial", repo_root=self.root).name, "cool-editorial")
 
@@ -262,9 +265,104 @@ class LoadTests(_TempDirTest):
             replace(load_profile().light, accent="red;}")
 
 
+class PartialProfileTests(_TempDirTest):
+    def load(self, data, name="p.json"):
+        return load_profile(self.write(name, data))
+
+    def assert_changes(self, profile, parent, **themes):
+        """``profile`` has the colors of ``parent``, apart from the given ones."""
+        for theme in ("light", "dark"):
+            expected = replace(getattr(parent.filled(), theme), **themes.get(theme, {}))
+            self.assertEqual(getattr(profile, theme), expected)
+
+    def test_left_out_values_come_from_yggdrasil(self):
+        default = BUILTIN_PRESETS["yggdrasil"]
+        self.assertEqual(self.load({}), default)
+        self.assertEqual(self.load({"light": {}, "layout": {}}), default)
+        self.assertEqual(
+            self.load({"typography": {"body": "serif"}}),
+            replace(default, typography=replace(default.typography, body="serif")))
+        self.assertEqual(self.load({"dark": {"ink": "#fff"}}),
+                         replace(default, dark=replace(default.dark, ink="#fff")))
+
+    def test_accent_decides_its_linked_colors_in_the_same_theme(self):
+        default = BUILTIN_PRESETS["yggdrasil"]
+        for theme, tint in (("light", "rgba(18, 52, 86, 0.10)"),
+                            ("dark", "rgba(18, 52, 86, 0.16)")):
+            linked = {"accent": "#123456", "accent_tint": tint,
+                      "focus": tint, "focus_edge": "#123456"}
+            with self.subTest(theme):
+                self.assert_changes(self.load({theme: {"accent": "#123456"}}),
+                                    default, **{theme: linked})
+                own = {"accent": "#123456", "focus": "#abcdef"}
+                self.assert_changes(self.load({theme: own}), default,
+                                    **{theme: {**linked, **own}})
+
+    def test_other_linked_colors(self):
+        default = BUILTIN_PRESETS["yggdrasil"]
+        self.assert_changes(self.load({"light": {"accent_tint": "#eee"}}), default,
+                            light={"accent_tint": "#eee", "focus": "#eee"})
+        self.assert_changes(self.load({"dark": {"change": "#9cf"}}), default,
+                            dark={"change": "#9cf", "on_focus_change": "#9cf"})
+        self.assert_changes(
+            self.load({"light": {"change": "#036", "on_focus_change": "#025"}}), default,
+            light={"change": "#036", "on_focus_change": "#025"})
+
+    def test_tint_of_every_color_form(self):
+        for color, channels in (("#abc", "170, 187, 204"), ("#01020380", "1, 2, 3"),
+                                ("rgb(100%, 0%, 20%)", "255, 0, 51"),
+                                ("rgba(1 2 3 / 50%)", "1, 2, 3")):
+            with self.subTest(color):
+                self.assertEqual(self.load({"light": {"accent": color}}).light.accent_tint,
+                                 f"rgba({channels}, 0.10)")
+
+    def test_links_apply_to_each_file_of_a_chain(self):
+        self.write("base.json", {"light": {"accent": "#123456", "focus": "#eeeeee"}})
+        kept = self.load({"extends": "base.json", "light": {"ink": "#000"}})
+        self.assertEqual((kept.light.focus, kept.light.focus_edge), ("#eeeeee", "#123456"))
+        decided = self.load({"extends": "base.json", "light": {"accent": "#654321"}})
+        self.assertEqual((decided.light.focus, decided.light.focus_edge),
+                         ("rgba(101, 67, 33, 0.10)", "#654321"))
+
+    def test_left_out_values_come_from_the_named_parent(self):
+        for name, parent in BUILTIN_PRESETS.items():
+            with self.subTest(name):
+                profile = self.load({"extends": name, "light": {"muted": "#333"}})
+                # Also the colors that the preset itself leaves to filled().
+                self.assert_changes(profile, parent, light={"muted": "#333"})
+                self.assertEqual((profile.typography, profile.layout, profile.brand),
+                                 (parent.typography, parent.layout, parent.brand))
+
+
+class ContrastTests(_TempDirTest):
+    def test_presets(self):
+        for name in ("yggdrasil", "parchment"):
+            self.assertEqual(weak_contrast(BUILTIN_PRESETS[name]), [])
+        self.assertIn(
+            "light theme: accent (#c96442) on paper (#f5f4ed) has a contrast of 3.53:1, "
+            "below 4.5:1", weak_contrast(BUILTIN_PRESETS["claude-editorial"]))
+
+    def test_translucent_colors_are_blended(self):
+        default = BUILTIN_PRESETS["yggdrasil"]
+        # Clear fills show the paper, on which the text is readable.
+        clear = replace(default, dark=replace(default.dark, focus="rgba(255, 255, 255, 0)"))
+        self.assertEqual(weak_contrast(clear), [])
+        faint = replace(default, dark=replace(default.dark, danger="rgba(255, 255, 255, 0.1)"))
+        self.assertEqual([message.split(" (")[0] for message in weak_contrast(faint)],
+                         ["dark theme: danger"] * 2)
+
+    def test_lowest_value_depends_on_the_pair(self):
+        # #808080 on white has 3.94:1, enough for a line but not for text.
+        light = replace(BUILTIN_PRESETS["yggdrasil"].light, paper="#fff",
+                        structure="#808080", accent="#808080")
+        weak = weak_contrast(replace(BUILTIN_PRESETS["yggdrasil"], light=light))
+        self.assertEqual(len(weak), 1)
+        self.assertIn("accent (#808080) on paper (#fff) has a contrast of 3.94:1", weak[0])
+
+
 class CompilerTests(_TempDirTest):
     def test_tokens_css(self):
-        profile = load_profile()
+        profile = load_profile("claude-editorial")
         css = render_tokens_css(profile)
         root, rest = css.split("@media (prefers-color-scheme: dark)")
         for name in ("paper", "paper-alt", "surface", "ink", "ink-strong", "muted",
@@ -282,7 +380,7 @@ class CompilerTests(_TempDirTest):
         self.assertEqual(css.count("{"), css.count("}"))
 
     def test_style_guide(self):
-        guide = render_style_guide_md(load_profile())
+        guide = render_style_guide_md(load_profile("claude-editorial"))
         for text in ("Design Contract: claude-editorial", "| `--accent` | `#c96442` | `#d97757` |",
                      "4px grid", "at most 2 focal", "No shadows and no gradients",
                      "offline", "inline SVG", "Claude, Codex, Gemini"):
@@ -293,7 +391,7 @@ class CompilerTests(_TempDirTest):
         profile = load_profile(self.write("acme.json", template))
         self.assertEqual((profile.name, profile.extends, profile.light.paper),
                          ("acme", "cool-editorial", "#f5f5f5"))
-        self.assertEqual(create_profile_template("x")["extends"], "claude-editorial")
+        self.assertEqual(create_profile_template("x")["extends"], "yggdrasil")
         with self.assertRaises(ValueError):
             create_profile_template("a<b")
 
@@ -302,7 +400,7 @@ class CompilerTests(_TempDirTest):
         data = profile.to_dict()
         self.assertEqual(load_profile(self.write("full.json", data)), profile)
         data["light"]["paper"] = "#000"
-        self.assertEqual(profile.light.paper, "#f5f4ed")
+        self.assertEqual(profile.light.paper, "#f2f0e8")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ from repo_atlas.design import (
     load_profile,
     render_style_guide_md,
     render_tokens_css,
+    weak_contrast,
 )
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
 from repo_atlas.render import render_html, render_markdown
@@ -104,6 +105,14 @@ def _fail(message: object) -> int:
     return 1
 
 
+def _warn_contrast(profile: DesignProfile) -> None:
+    """Warn about faint colors, unless ``profile`` is a preset itself and not a file."""
+    if any(profile is preset for preset in BUILTIN_PRESETS.values()):
+        return
+    for message in weak_contrast(profile):
+        print(f"repo-atlas: warning: {message}", file=sys.stderr)
+
+
 def _printable(text: object) -> str:
     """``text`` with anything a terminal may not print, or may obey, escaped."""
     return "".join(c if " " <= c <= "~" else ascii(c)[1:-1] for c in str(text))
@@ -149,6 +158,7 @@ def _analyze(args: argparse.Namespace) -> int:
         profile = _repo_profile(repo) if args.design is None else load_profile(args.design)
     except ValueError as error:
         return _fail(error)
+    _warn_contrast(profile)
     graph = analyze_repo(repo, max_depth=args.max_depth)
     files: dict[str, str | bytes] = {
         "graph.json": _json(graph.to_dict()),
@@ -189,10 +199,11 @@ def _export_style(args: argparse.Namespace) -> int:
         profile = load_profile(args.design)
     except ValueError as error:
         return _fail(error)
-    exported = profile
+    _warn_contrast(profile)
+    exported = profile.filled()
     if profile.extends not in BUILTIN_PRESETS:
         # The export is complete, and a relative parent path would not resolve there.
-        exported = replace(profile, extends=None)
+        exported = replace(exported, extends=None)
     return _write(Path(args.out), {
         "tokens.css": render_tokens_css(profile),
         "STYLE-GUIDE.md": render_style_guide_md(profile),

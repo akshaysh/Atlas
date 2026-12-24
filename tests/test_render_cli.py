@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import replace
+from dataclasses import fields, replace
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
@@ -17,7 +17,12 @@ if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 from repo_atlas.cli import main  # noqa: E402
-from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css  # noqa: E402
+from repo_atlas.design import (  # noqa: E402
+    BUILTIN_PRESETS,
+    ColorTokens,
+    load_profile,
+    render_tokens_css,
+)
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
 from repo_atlas.render import (  # noqa: E402
     render_architecture_mermaid,
@@ -385,6 +390,28 @@ class TestCli(unittest.TestCase):
         self.assertEqual(self.run_main(*base, "--design", str(custom))[0], 0)
         self.assertIn("--accent: #abcdef;", self.report())
 
+    def test_default_design(self):
+        self.assertEqual(self.run_main(str(self.repo), "--out", str(self.out)), (0, ""))
+        self.assertIn(render_tokens_css(BUILTIN_PRESETS["yggdrasil"]), self.report())
+
+    def test_faint_colors_give_a_warning(self):
+        discovered = self.repo / ".atlas-design.json"
+        self.write_profile(discovered, "#eeeeee")
+        analyze = [str(self.repo), "--out", str(self.out)]
+        export = ["export-style", "--out", str(self.out)]
+        for argv in (analyze, [*analyze, "--design", str(discovered)],
+                     [*export, "--design", str(discovered)]):
+            with self.subTest(argv=argv):
+                status, errors = self.run_main(*argv)
+                self.assertEqual(status, 0)
+                self.assertIn("repo-atlas: warning: light theme: accent (#eeeeee) on paper "
+                              "(#f2f0e8)", errors)
+                self.assertNotIn("dark theme", errors)
+        # A preset is used as it is, even one with a faint accent.
+        for argv in (analyze, export):
+            for name in BUILTIN_PRESETS:
+                self.assertEqual(self.run_main(*argv, "--design", name), (0, ""))
+
     def test_invalid_design_fails_without_output(self):
         base = [str(self.repo), "--out", str(self.out)]
         for design in ("missing", ""):
@@ -403,6 +430,9 @@ class TestCli(unittest.TestCase):
             (0, ""))
         profile = load_profile(path)
         self.assertEqual((profile.name, profile.extends), ("Acme", "cool-editorial"))
+        plain = self.root / "plain.json"
+        self.assertEqual(self.run_main("init-profile", str(plain)), (0, ""))
+        self.assertEqual(load_profile(plain).extends, "yggdrasil")
         before = path.read_bytes()
         status, errors = self.run_main("init-profile", str(path))
         self.assertEqual(status, 1)
@@ -431,8 +461,8 @@ class TestCli(unittest.TestCase):
     def test_export_style(self):
         parent, child = self.root / "parent.json", self.root / "child.json"
         self.write_profile(parent, "#123456")
-        self.write_profile(child, "#abcdef", extends="parent.json", name="child")
-        for spec in ("claude-editorial", str(parent), str(child)):
+        self.write_profile(child, "#654321", extends="parent.json", name="child")
+        for spec in (*BUILTIN_PRESETS, str(parent), str(child)):
             with self.subTest(spec=spec):
                 status, errors = self.run_main(
                     "export-style", "--out", str(self.out), "--design", spec)
@@ -445,7 +475,12 @@ class TestCli(unittest.TestCase):
                 # The export stands alone, without the profile's parents.
                 exported = load_profile(self.out / "profile.json")
                 self.assertEqual(replace(exported, extends=None),
-                                 replace(profile, extends=None))
+                                 replace(profile.filled(), extends=None))
+                self.assertEqual(render_tokens_css(exported), render_tokens_css(profile))
+                data = json.loads((self.out / "profile.json").read_text(encoding="utf-8"))
+                for theme in ("light", "dark"):
+                    self.assertEqual(set(data[theme]),
+                                     {field.name for field in fields(ColorTokens)})
         self.assertEqual(self.run_main("export-style")[0], 2)
 
     def test_python_dash_m(self):

@@ -20,7 +20,8 @@ from repo_atlas.assets import read_asset
 
 SCHEMA_VERSION = 2
 _VERSIONS = (1, 2)
-DEFAULT_PRESET = "claude-editorial"
+# The look of a run without a profile, and the parent of a file that names none.
+DEFAULT_PRESET = "yggdrasil"
 PROFILE_FILENAME = ".atlas-design.json"
 
 # -- Validation ------------------------------------------------------------
@@ -80,6 +81,19 @@ def _check_color(key: str, value: object) -> None:
     raise ValueError(f"{key} is not a safe CSS color: {value!r}")
 
 
+def _rgba(color: str) -> tuple[float, ...]:
+    """Red, green and blue from 0 to 255 and opacity from 0 to 1 of a valid color."""
+    if color.startswith("#"):
+        digits = color[1:]
+        if len(digits) == 3:
+            digits = "".join(digit * 2 for digit in digits)
+        red, green, blue, alpha = bytes.fromhex(digits.ljust(8, "f"))
+        return red, green, blue, alpha / 255
+    parts = [part for part in _RGB.fullmatch(color).groups() if part is not None]
+    return tuple(float(part[:-1]) * full / 100 if part.endswith("%") else float(part)
+                 for part, full in zip([*parts, "1"], (255, 255, 255, 1)))
+
+
 def _check_number(key: str, value: object, valid, rule: str,
                   types: tuple[type, ...] = (int, float)) -> None:
     # bool is an int subclass, but "true" is not a length or a count.
@@ -106,6 +120,10 @@ _FIXED = {
              "warning": "#d0b081", "warning_fill": "#32291e"},
 }
 _FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"])
+# Colors that a profile file decides together with the one they follow, so that a
+# partial palette fits together. An accent also decides its tint, at this opacity.
+_LINKED = ("focus", "focus_edge", "on_focus_change")
+_TINT_OPACITY = {"light": "0.10", "dark": "0.16"}
 
 
 @dataclass(frozen=True)
@@ -229,6 +247,10 @@ class DesignProfile:
             if not isinstance(self.extends, str) or not self.extends:
                 raise ValueError("extends must be a non-empty string")
 
+    def filled(self) -> DesignProfile:
+        """This profile with every color of both themes set."""
+        return replace(self, light=self.light.filled("light"), dark=self.dark.filled("dark"))
+
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict without the colors that are not set."""
         data = asdict(self)
@@ -247,7 +269,7 @@ def _check_version(value: object) -> None:
 
 _CLAUDE = DesignProfile(
     schema_version=SCHEMA_VERSION,
-    name=DEFAULT_PRESET,
+    name="claude-editorial",
     description="Warm parchment editorial style with a terracotta accent.",
     extends=None,
     brand=BrandMeta(label="Repo Atlas", footer=""),
@@ -403,6 +425,20 @@ def _find(spec: str, base: Path) -> Path:
     raise ValueError(f"unknown preset or missing profile file: {spec!r}")
 
 
+def _with_linked(colors: dict, theme: str) -> dict:
+    """The colors that one file sets for ``theme``, and those that they decide."""
+    colors = dict(colors)
+    if "accent" in colors and "accent_tint" not in colors:
+        _check_color("accent", colors["accent"])
+        red, green, blue, _ = _rgba(colors["accent"])
+        colors["accent_tint"] = (
+            f"rgba({red:.0f}, {green:.0f}, {blue:.0f}, {_TINT_OPACITY[theme]})")
+    for name in _LINKED:
+        if _FOLLOWS[name] in colors:
+            colors.setdefault(name, colors[_FOLLOWS[name]])
+    return colors
+
+
 def _load_file(path: Path) -> DesignProfile:
     """Follow ``extends`` up to a preset, then apply the overrides back down."""
     chain: list[dict] = []
@@ -420,10 +456,13 @@ def _load_file(path: Path) -> DesignProfile:
             break
         path = _find(parent, path.parent)
 
-    merged = BUILTIN_PRESETS[parent].to_dict()
+    # Every color of the parent, so that only linked colors follow an override.
+    merged = BUILTIN_PRESETS[parent].filled().to_dict()
     for data in reversed(chain):
         for key, value in data.items():
-            if key in _SECTIONS:
+            if key in _TINT_OPACITY:
+                merged[key].update(_with_linked(value, key))
+            elif key in _SECTIONS:
                 merged[key].update(value)
             else:
                 merged[key] = value
@@ -440,7 +479,9 @@ def load_profile(spec: str | Path | None = None, *,
     """Load a profile.
 
     ``spec`` is a preset name or a JSON file path. Without it, the repository's
-    ``.atlas-design.json`` is used if present, else the default preset. Raises
+    ``.atlas-design.json`` is used if present, else the default preset. A file may
+    be partial: what it leaves out comes from the profile it extends, or from the
+    default preset, except for the colors linked to an accent or change color. Raises
     ``ValueError`` for anything that cannot be loaded or fails validation,
     including network (UNC) paths, which are rejected without being accessed.
     """
@@ -475,6 +516,64 @@ def create_profile_template(name: str, *, extends: str = DEFAULT_PRESET) -> dict
         "typography": {},
         "layout": {},
     }
+
+
+# -- Contrast --------------------------------------------------------------
+
+# Color, background and lowest contrast ratio: 4.5 for text, 3 for lines and frames.
+# The same list as ``contrast`` in the design language.
+_CONTRAST = (
+    *((color, on, 4.5) for color, backgrounds in (
+        ("ink", ("paper", "paper_alt", "surface", "focus", "change_fill", "warning_fill",
+                 "heat_1", "heat_2", "heat_3")),
+        ("muted", ("paper", "paper_alt", "surface", "change_fill", "warning_fill")),
+        ("accent", ("paper",)),
+        ("danger", ("paper", "surface")),
+        ("change", ("paper", "change_fill")),
+        ("warning", ("paper", "warning_fill")),
+        ("on_focus_muted", ("focus",)),
+        ("on_focus_change", ("focus",)),
+        ("on_heat_4", ("heat_4",)),
+        ("on_action", ("action",)),
+    ) for on in backgrounds),
+    ("structure", "paper", 3),
+    ("focus_edge", "paper", 3),
+)
+
+
+def _over(color: str, backdrop: tuple[float, ...]) -> tuple[float, ...]:
+    """``color`` as opaque red, green and blue, on top of ``backdrop``."""
+    *channels, alpha = _rgba(color)
+    return tuple(top * alpha + below * (1 - alpha) for top, below in zip(channels, backdrop))
+
+
+def _luminance(channels: tuple[float, ...]) -> float:
+    """The WCAG relative luminance of an opaque color."""
+    red, green, blue = (
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in (channel / 255 for channel in channels))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def weak_contrast(profile: DesignProfile) -> list[str]:
+    """One message for each pair of colors that is too faint to read, in either theme."""
+    weak = []
+    for theme, tokens, canvas in (("light", profile.light, (255, 255, 255)),
+                                  ("dark", profile.dark, (0, 0, 0))):
+        colors = asdict(tokens.filled(theme))
+        # Cards lie on the paper, which shows through a translucent fill.
+        paper = _over(colors["paper"], canvas)
+        for name, on, at_least in _CONTRAST:
+            background = paper if on == "paper" else _over(colors[on], paper)
+            low, high = sorted((_luminance(background),
+                                _luminance(_over(colors[name], background))))
+            ratio = (high + 0.05) / (low + 0.05)
+            if ratio < at_least:
+                # Rounded down, so that it never reads as the lowest value itself.
+                weak.append(f"{theme} theme: {name} ({colors[name]}) on {on} ({colors[on]}) has "
+                            f"a contrast of {math.floor(ratio * 100) / 100:.2f}:1, "
+                            f"below {at_least}:1")
+    return weak
 
 
 # -- Compilers -------------------------------------------------------------

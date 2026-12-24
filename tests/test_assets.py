@@ -11,7 +11,12 @@ if str(_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_ROOT / "src"))
 
 from repo_atlas.assets import icon, icon_html, read_asset  # noqa: E402
-from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css  # noqa: E402
+from repo_atlas.design import (  # noqa: E402
+    _CONTRAST,
+    BUILTIN_PRESETS,
+    load_profile,
+    render_tokens_css,
+)
 
 _SOURCE = _ROOT / "artifacts" / "default"
 _VARIABLE = re.compile(r"^ *(--[\w-]+): (.*);$", re.MULTILINE)
@@ -46,6 +51,12 @@ class TestIcons(unittest.TestCase):
             packaged = json.loads(
                 files("repo_atlas").joinpath("assets", name).read_text(encoding="utf-8"))
             self.assertEqual(packaged, json.loads((_SOURCE / source).read_text(encoding="utf-8")))
+
+    def test_contrast_pairs_match_the_design_language(self):
+        language = json.loads((_SOURCE / "language.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            sorted(_CONTRAST),
+            sorted((pair["color"], pair["on"], pair["at_least"]) for pair in language["contrast"]))
 
 
 class TestFormat2(unittest.TestCase):

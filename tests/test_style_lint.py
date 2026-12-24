@@ -255,7 +255,7 @@ class TestCheckStyle(unittest.TestCase):
         status, output, _ = self.run_main(path, "--json")
         self.assertEqual(status, 1)
         self.assertEqual(json.loads(output),
-                         [v.to_dict() for v in lint_file(Path(path), CLAUDE)])
+                         [v.to_dict() for v in lint_file(Path(path), load_profile())])
 
     def test_text_shadow(self):
         path = self.write("<style>h1{text-shadow:1px 1px 2px}</style>")
