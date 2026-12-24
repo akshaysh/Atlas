@@ -458,7 +458,7 @@ class TestCommands(RepoCase):
         self.assertFalse(result.valid)
 
     def test_skill(self):
-        skill = (_ROOT / ".agents/skills/repo-atlas/SKILL.md").read_text(encoding="utf-8")
+        skill = (_ROOT / ".agents/skills/atlas/SKILL.md").read_text(encoding="utf-8")
         for text in ("atlas context", "atlas validate-arch", "--strict",
                      "Architecture Completeness Checklist", "Actors + return paths",
                      "Control flow", "Artifact/isolation handoffs", "Feedback loops"):
