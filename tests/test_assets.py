@@ -31,9 +31,6 @@ class TestIcons(unittest.TestCase):
                 self.assertIn("currentColor", shape.svg)
                 for profile in BUILTIN_PRESETS.values():
                     self.assertIn(f"{shape.token}: ", render_tokens_css(profile))
-                self.assertEqual({len(row) for row in shape.bitmap}, {14})
-                self.assertEqual(len(shape.bitmap), 14)
-                self.assertLessEqual(set("".join(shape.bitmap)), set("#."))
 
     def test_html_is_hidden_from_screen_readers_and_well_formed(self):
         element = ElementTree.fromstring(icon_html("warning", 24))

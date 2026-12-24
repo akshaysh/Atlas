@@ -84,7 +84,7 @@ _PIPE_LABEL = re.compile(rf'\|(?:{_QUOTED}|(?P<plain>[^|"\n]*))\|\s*')
 
 _BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _MARKUP = re.compile(
-    r"</?(?:b|i|u|em|strong|small|sub|sup|code|span|div|p|center|font)" r"(?:\s[^<>]*)?/?>",
+    r"</?(?:b|i|u|em|strong|small|sub|sup|code|span|div|p|center|font)(?:\s[^<>]*)?/?>",
     re.IGNORECASE,
 )
 _ICON = re.compile(r"\bfa[bklrs]?:fa-[\w-]+")
@@ -271,7 +271,7 @@ class _Parser:
         header = self._take(_HEADER)
         if header is None:
             raise self._error(
-                "expected 'flowchart' or 'graph' with a direction " "(LR, RL, TD, TB or BT), not"
+                "expected 'flowchart' or 'graph' with a direction (LR, RL, TD, TB or BT), not"
             )
         self.chart.direction = header[1] or "TB"
         self._end_statement()

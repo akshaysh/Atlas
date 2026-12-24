@@ -15,11 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from repo_atlas import dione, maia
+from repo_atlas import dione
 from repo_atlas.arch_view import ARCH_FILENAME, load_arch_spec
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.design import DesignProfile, _resolve_local
-from repo_atlas.export import TARGET_SIZES
+from repo_atlas.export import TARGET_SIZES, export_figures
 from repo_atlas.hesperia.config import AgentConfig, load_agent_config
 from repo_atlas.hesperia.publish import (
     ArtifactPublisher,
@@ -34,7 +34,6 @@ from repo_atlas.render import (
     _original_names,
     _renamed_links,
     atlas_profile,
-    export_figures,
     load_content,
     render_reports,
 )
@@ -245,7 +244,7 @@ def _open_session(repo: Path, brief: AtlasBrief | None, session_path: Path | Non
     session = load_session(session_path)
     if _resolve_local(Path(session.repo_root)) != _resolve_local(repo):
         raise ValueError(
-            f"the session {session_path} is for another repository: " f"{session.repo_root}"
+            f"the session {session_path} is for another repository: {session.repo_root}"
         )
     return session
 
@@ -360,12 +359,7 @@ def _render(
     }
     if content.brief.target not in TARGET_SIZES:
         return artifacts, []
-    figures, notice = export_figures(
-        content,
-        profile,
-        find_browser=maia.find_headless_browser,
-        export_fn=maia.export_static_artifacts,
-    )
+    figures, notice = export_figures(content, profile)
     return artifacts | figures, [notice] if notice else []
 
 

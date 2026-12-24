@@ -227,27 +227,14 @@ class _Linter(HTMLParser):
         if not self._allow_shadows:
             for match in _DROP_SHADOW.finditer(value):
                 yield match.start(), NO_SHADOWS, "drop-shadow is not allowed by the profile"
-        for match in _HEX.finditer(value):
-            if _normalize(match[0]) not in self._palette:
-                yield (
-                    match.start(),
-                    PALETTE_COMPLIANCE,
-                    f"color {match[0]} is not in the {self._profile_name!r} palette",
-                )
-        for match in _RGB.finditer(value):
-            if _normalize(match[0]) not in self._palette:
-                yield (
-                    match.start(),
-                    PALETTE_COMPLIANCE,
-                    f"color {match[0]} is not in the {self._profile_name!r} palette",
-                )
-        for match in _NAME.finditer(value) if named else ():
-            if _NAMED[match[0].lower()] not in self._palette:
-                yield (
-                    match.start(),
-                    PALETTE_COMPLIANCE,
-                    f"color {match[0]} is not in the {self._profile_name!r} palette",
-                )
+        for pattern in (_HEX, _RGB, _NAME) if named else (_HEX, _RGB):
+            for match in pattern.finditer(value):
+                if (_NAMED.get(match[0].lower()) or _normalize(match[0])) not in self._palette:
+                    yield (
+                        match.start(),
+                        PALETTE_COMPLIANCE,
+                        f"color {match[0]} is not in the {self._profile_name!r} palette",
+                    )
         for match in _COLOR_FUNCTION.finditer(value):
             yield (
                 match.start(),

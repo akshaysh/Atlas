@@ -25,9 +25,11 @@ Instead of letting AI models hand-draw inconsistent HTML or SVG from scratch, At
 
 ## Installation
 
-Install from a local checkout:
+Install from a local checkout. Atlas is not on PyPI: the package called `atlas` there is an unrelated project.
 
 ```bash
+git clone https://github.com/akshaysh/Atlas.git
+cd Atlas
 pip install -e .
 ```
 

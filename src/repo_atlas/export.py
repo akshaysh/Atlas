@@ -26,11 +26,11 @@ from pathlib import Path
 
 from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
 from repo_atlas.brief import AtlasBrief, _check_positive
-from repo_atlas.design import DesignProfile, _colors, _length
+from repo_atlas.design import DesignProfile, _colors, _shared_variables
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.map_view import docstring_hints
 from repo_atlas.models import RepoGraph
-from repo_atlas.render import _with_hints
+from repo_atlas.render import AtlasContent, _with_hints
 from repo_atlas.system_map import SystemMap
 from repo_atlas.views import AtlasViews, build_atlas_views
 
@@ -65,16 +65,8 @@ _BUTTON = re.compile(r' data-area="[^"]*" tabindex="0" role="button" aria-label=
 
 def _tokens(profile: DesignProfile, theme: str) -> dict[str, str]:
     """The CSS variables of ``design.render_tokens_css`` as they are in one theme."""
-    fonts, layout = profile.typography, profile.layout
-    return {
-        **dict(_colors(getattr(profile, theme).filled(theme))),
-        "--font-display": fonts.display,
-        "--font-body": fonts.body,
-        "--font-mono": fonts.mono,
-        "--radius": _length(layout.radius),
-        "--stroke-width": _length(layout.stroke_width),
-        **{f"--line-{index}": _length(width) for index, width in enumerate(layout.line_widths, 1)},
-    }
+    colors = _colors(getattr(profile, theme).filled(theme))
+    return dict([*colors, *_shared_variables(profile)])
 
 
 def _resolve(text: str, tokens: dict[str, str]) -> str:
@@ -381,3 +373,46 @@ def export_static_artifacts(
                 svg, fmt=fmt, width=across, height=down, browser=browser
             )
     return files
+
+
+def export_figures(
+    content: AtlasContent,
+    profile: DesignProfile,
+    *,
+    theme: str = "light",
+    png: bool = True,
+    image_format: str = "png",
+) -> tuple[dict[str, bytes], str | None]:
+    """The SVG figures of ``content``, and with ``png`` an image of each in ``image_format``.
+
+    Returns ``(artifacts, notice)``. If no image can be made, there are only the SVG figures,
+    and ``notice`` says why.
+    """
+
+    def export(*formats: str, browser: Path | None = None) -> dict[str, bytes]:
+        return export_static_artifacts(
+            content.graph,
+            content.system_map,
+            profile=profile,
+            brief=content.brief,
+            arch_spec=content.arch_spec,
+            views=content.views,
+            theme=theme,
+            formats=formats,
+            browser=browser,
+        )
+
+    if not png:
+        return export("svg"), None
+    browser = find_headless_browser()
+    if browser is None:
+        reason = (
+            f"no Edge or Chrome was found; install one or set {BROWSER_VARIABLE} to the path "
+            "of its program"
+        )
+    else:
+        try:
+            return export("svg", image_format, browser=browser), None
+        except ExportError as error:
+            reason = str(error)
+    return export("svg"), f"only SVG figures, no {image_format.upper()}: {reason}"

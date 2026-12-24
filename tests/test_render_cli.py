@@ -17,6 +17,7 @@ _SRC = str(Path(__file__).resolve().parents[1] / "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
+from repo_atlas import __version__  # noqa: E402
 from repo_atlas.brief import AtlasBrief, load_brief  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.design import (  # noqa: E402
@@ -415,7 +416,7 @@ class TestViewer(DemoCase):
             "Legend Depends on More imports Tangled".split(),
         )
         self.assertIn(
-            "<summary>Not drawn</summary>\n" "<ul><li>Outside the map: 1 file</li></ul>", text
+            "<summary>Not drawn</summary>\n<ul><li>Outside the map: 1 file</li></ul>", text
         )
         everything = RepoGraph(
             "/tmp/two",
@@ -970,7 +971,7 @@ class TestCli(unittest.TestCase):
                 status, errors = self.run_main(*argv)
                 self.assertEqual(status, 0)
                 self.assertIn(
-                    "atlas: warning: light theme: accent (#eeeeee) on paper " "(#f2f0e8)", errors
+                    "atlas: warning: light theme: accent (#eeeeee) on paper (#f2f0e8)", errors
                 )
                 self.assertNotIn("dark theme", errors)
         # A preset is used as it is, even one with a faint accent.
@@ -1082,12 +1083,40 @@ class TestCli(unittest.TestCase):
             self.assertTrue((self.out / name).is_file(), name)
 
 
+class TestMessages(DemoCase):
+    def run_main(self, *argv):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = main(list(map(str, argv)))
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_version(self):
+        self.assertEqual(self.run_main("--version"), (0, f"atlas {__version__}\n", ""))
+
+    def test_errors_never_reach_the_terminal_unescaped(self):
+        profile = self.root / "bad.json"
+        profile.write_text('{"\\u001b[31mred": 1}', encoding="utf-8")
+        page = self.root / "page.html"
+        page.write_text("<p>", encoding="utf-8")
+        for argv in (
+            ("export-style", "--out", self.root / "kit", "--design", profile),
+            ("check-style", page, "--design", profile),
+            ("init-profile", self.root / "new.json", "--extends", profile),
+            (self.repo, "--out", self.root / "out", "--design", profile),
+        ):
+            with self.subTest(command=argv[0]):
+                status, _, stderr = self.run_main(*argv)
+                self.assertEqual(status, 1)
+                self.assertIn(r"\x1b[31mred", stderr)
+                self.assertNotIn("\x1b", stderr)
+
+
 class TestSessionCli(DemoCase):
     def setUp(self):
         super().setUp()
         self.out = self.root / "out"
         self.file = self.root / "my.json"
-        patch = mock.patch("repo_atlas.cli.find_headless_browser", return_value=None)
+        patch = mock.patch("repo_atlas.export.find_headless_browser", return_value=None)
         self.browser = patch.start()
         self.addCleanup(patch.stop)
 

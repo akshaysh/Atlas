@@ -18,7 +18,6 @@ class Icon:
     title: str
     token: str  # the CSS variable for its color, such as "--warning"
     svg: str  # what goes inside a 16 x 16 <svg>, drawn in currentColor
-    bitmap: tuple[str, ...]  # 14 rows of "#" and "." for the GIFs
 
 
 def read_asset(name: str) -> dict:
@@ -29,7 +28,7 @@ def read_asset(name: str) -> dict:
 @cache
 def _icons() -> dict[str, Icon]:
     return {
-        name: Icon(name, data["title"], data["color"], data["svg"], tuple(data["bitmap"]))
+        name: Icon(name, data["title"], data["color"], data["svg"])
         for name, data in read_asset("icons.json").items()
     }
 

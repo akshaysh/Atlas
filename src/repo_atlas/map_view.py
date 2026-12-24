@@ -377,7 +377,7 @@ def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
                     frames.append(MapFrame(node.x, node.top, node.width, node.bottom - node.top))
 
             lines += [_down_line(link, channel, lanes, tangle_of) for link in links]
-            lines += _side_lines(row, nodes, cards[-len(row) :], connections, tangle_of)
+            lines += _side_lines(nodes, cards[-len(row) :], connections, tangle_of)
             band_y = band_y or top
             bottom = max(node.bottom for node in nodes)
             above = nodes
@@ -609,7 +609,6 @@ def _down_line(
 
 
 def _side_lines(
-    row: tuple[str, ...],
     nodes: list[_Node],
     cards: list[MapCard],
     connections: list[Connection],
@@ -958,7 +957,7 @@ def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, 
         ),
         (
             True,
-            "Bands run from where the code is entered, at the top, to what the rest stands " "on.",
+            "Bands run from where the code is entered, at the top, to what the rest stands on.",
         ),
     ]
     into, named = _not_drawn(system_map)

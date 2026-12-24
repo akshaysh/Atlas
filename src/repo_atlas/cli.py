@@ -20,8 +20,17 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
+from repo_atlas import __version__
 from repo_atlas.arch_view import ARCH_FILENAME
-from repo_atlas.brief import AUDIENCES, BRIEF_FILENAME, SCOPES, TARGETS, load_brief
+from repo_atlas.brief import (
+    _AREA_PREFIX,
+    AUDIENCES,
+    BRIEF_FILENAME,
+    SCOPES,
+    TARGETS,
+    AtlasBrief,
+    load_brief,
+)
 from repo_atlas.calypso import build_llm_context, import_mermaid
 from repo_atlas.design import (
     BUILTIN_PRESETS,
@@ -39,7 +48,7 @@ from repo_atlas.export import (
     TARGET_SIZES,
     THEMES,
     ExportError,
-    find_headless_browser,
+    export_figures,
 )
 from repo_atlas.hesperia import (
     BACKENDS,
@@ -54,7 +63,6 @@ from repo_atlas.mermaid_import import MODES
 from repo_atlas.render import (
     AtlasContent,
     atlas_profile,
-    export_figures,
     load_content,
     render_reports,
 )
@@ -70,7 +78,6 @@ from repo_atlas.style_lint import lint_file
 from repo_atlas.system_map import AREAS_FILENAME, DETAIL_LEVELS, STORY_FILENAME
 
 SESSION_FILENAME = "atlas-session.json"
-_AREA_SCOPE = "area:"
 
 
 def _depth(value: str) -> int:
@@ -97,17 +104,17 @@ def _add_brief(parser: argparse.ArgumentParser, default: str) -> None:
     parser.add_argument(
         "--audience",
         metavar="AUDIENCE",
-        help=f"who the report is for: {', '.join(AUDIENCES)} " f"(default: {default})",
+        help=f"who the report is for: {', '.join(AUDIENCES)} (default: {default})",
     )
     parser.add_argument(
         "--target",
         metavar="TARGET",
-        help=f"where the atlas is shown: {', '.join(TARGETS)} " f"(default: {default})",
+        help=f"where the atlas is shown: {', '.join(TARGETS)} (default: {default})",
     )
     parser.add_argument(
         "--scope",
         metavar="SCOPE",
-        help=f"what it is about: {', '.join(SCOPES)} or {_AREA_SCOPE}<name> "
+        help=f"what it is about: {', '.join(SCOPES)} or {_AREA_PREFIX}<name> "
         f"(default: {default})",
     )
 
@@ -127,6 +134,7 @@ def _parser() -> argparse.ArgumentParser:
         "'atlas validate-arch' checks one. "
         "Use a path such as ./init-profile to analyze a directory of that name.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
         "target_repo",
         help="directory of the repository to analyze; its files "
@@ -163,7 +171,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="AREA",
-        help="list all files of this area on the system map; " "may be repeated",
+        help="list all files of this area on the system map; may be repeated",
     )
     parser.add_argument(
         "--brief",
@@ -185,7 +193,7 @@ def _init_parser() -> argparse.ArgumentParser:
         prog="atlas init-profile", description="Write a starter design profile."
     )
     parser.add_argument(
-        "path", help=f"JSON file to create, or a directory to create " f"{PROFILE_FILENAME} in"
+        "path", help=f"JSON file to create, or a directory to create {PROFILE_FILENAME} in"
     )
     parser.add_argument(
         "--name", default="custom", help="name of the profile (default: %(default)s)"
@@ -256,7 +264,7 @@ def _images_parser() -> argparse.ArgumentParser:
     )
     _add_design(
         parser,
-        f"that of the brief, else the repository's {PROFILE_FILENAME}, " f"else {DEFAULT_PRESET}",
+        f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}",
     )
     return parser
 
@@ -304,7 +312,7 @@ def _import_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out",
         metavar="PATH",
-        help="JSON file to write, which replaces an existing one " "(default: print the JSON)",
+        help="JSON file to write, which replaces an existing one (default: print the JSON)",
     )
     parser.add_argument(
         "--mode",
@@ -356,7 +364,7 @@ def _session_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH",
-        help="leave out this file or folder of the repository; " "may be repeated",
+        help="leave out this file or folder of the repository; may be repeated",
     )
     refine.add_argument(
         "--rename",
@@ -441,11 +449,6 @@ def _agent_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _fail(message: object) -> int:
-    print(f"atlas: error: {message}", file=sys.stderr)
-    return 1
-
-
 def _warn_contrast(profile: DesignProfile) -> None:
     """Warn about faint colors, unless ``profile`` is a preset itself and not a file."""
     if any(profile is preset for preset in BUILTIN_PRESETS.values()):
@@ -457,6 +460,30 @@ def _warn_contrast(profile: DesignProfile) -> None:
 def _printable(text: object) -> str:
     """``text`` with anything a terminal may not print, or may obey, escaped."""
     return "".join(c if " " <= c <= "~" else ascii(c)[1:-1] for c in str(text))
+
+
+def _fail(message: object) -> int:
+    # It may quote names and contents from the repository.
+    print(f"atlas: error: {_printable(message)}", file=sys.stderr)
+    return 1
+
+
+def _repository(path: str) -> Path:
+    # Path("") means the current directory, which an empty argument does not.
+    if not path or not Path(path).is_dir():
+        raise ValueError(f"target is not a directory: {path!r}")
+    return Path(path)
+
+
+def _check_given(args: argparse.Namespace, *options: str) -> None:
+    """Raise ``ValueError`` if one of ``options`` is there without a value."""
+    for option in options:
+        if getattr(args, option) == "":
+            raise ValueError(f"--{option.replace('_', '-')} must not be empty")
+
+
+def _chosen_profile(args: argparse.Namespace, repo: Path, brief: AtlasBrief) -> DesignProfile:
+    return atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
 
 
 def _report(names: str, path: Path) -> int:
@@ -471,9 +498,6 @@ def _json(data: dict | list) -> str:
 def _write(out: Path, files: Mapping[str, str | bytes]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
-        if isinstance(content, bytes):
-            (out / name).write_bytes(content)
-            continue
         (out / name).write_bytes(encode_artifact(content))
     return _report(", ".join(files), out)
 
@@ -488,24 +512,16 @@ def _brief_options(args: argparse.Namespace) -> dict[str, str]:
 
 
 def _analyze(args: argparse.Namespace) -> int:
-    # Path("") means the current directory, which an empty argument does not.
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    if not args.out:
-        return _fail("--out must not be empty")
-
-    repo = Path(args.target_repo)
-    try:
-        brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
-        profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
-        content = load_content(
-            repo, brief=brief, max_depth=args.max_depth, detail=args.detail, expand=args.expand
-        )
-        files: dict[str, str | bytes] = {**render_reports(content, profile)}
-        if brief.target in TARGET_SIZES:
-            files |= _figures(content, profile)
-    except ValueError as error:
-        return _fail(_printable(error))  # it may quote names from the repository
+    repo = _repository(args.target_repo)
+    _check_given(args, "out")
+    brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
+    profile = _chosen_profile(args, repo, brief)
+    content = load_content(
+        repo, brief=brief, max_depth=args.max_depth, detail=args.detail, expand=args.expand
+    )
+    files: dict[str, str | bytes] = {**render_reports(content, profile)}
+    if brief.target in TARGET_SIZES:
+        files |= _figures(content, profile)
     _warn_contrast(profile)
     return _write(Path(args.out), files)
 
@@ -525,7 +541,6 @@ def _figures(
         theme=theme,
         png=png,
         image_format=image_format,
-        find_browser=find_headless_browser,
     )
     if notice:
         print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
@@ -533,27 +548,19 @@ def _figures(
 
 
 def _export_images(args: argparse.Namespace) -> int:
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    if not args.out:
-        return _fail("--out must not be empty")
-    repo = Path(args.target_repo)
-    try:
-        brief = load_brief(repo_root=repo)
-        if args.target is not None:
-            brief = replace(brief, target=args.target)
-        profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
-        raster = brief.target in TARGET_SIZES if args.format is None else args.format != "svg"
-        image_format = "png" if args.format in (None, "svg") else args.format
-        files = _figures(
-            load_content(repo, brief=brief),
-            profile,
-            theme=args.theme,
-            png=raster,
-            image_format=image_format,
-        )
-    except (ValueError, ExportError) as error:
-        return _fail(_printable(error))
+    repo = _repository(args.target_repo)
+    _check_given(args, "out")
+    brief = load_brief(repo_root=repo)
+    if args.target is not None:
+        brief = replace(brief, target=args.target)
+    profile = _chosen_profile(args, repo, brief)
+    files = _figures(
+        load_content(repo, brief=brief),
+        profile,
+        theme=args.theme,
+        png=brief.target in TARGET_SIZES if args.format is None else args.format != "svg",
+        image_format="jpeg" if args.format == "jpeg" else "png",
+    )
     _warn_contrast(profile)
     return _write(Path(args.out), files)
 
@@ -564,12 +571,9 @@ def _init_profile(args: argparse.Namespace) -> int:
     path = Path(args.path)
     if path.is_dir():
         path /= PROFILE_FILENAME
-    try:
-        content = _json(create_profile_template(args.name, extends=args.extends))
-        if args.extends not in BUILTIN_PRESETS:
-            load_profile(path.parent / args.extends)  # check it before writing
-    except ValueError as error:
-        return _fail(error)
+    content = _json(create_profile_template(args.name, extends=args.extends))
+    if args.extends not in BUILTIN_PRESETS:
+        load_profile(path.parent / args.extends)  # check it before writing
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with path.open("x", encoding="utf-8") as file:
@@ -580,12 +584,8 @@ def _init_profile(args: argparse.Namespace) -> int:
 
 
 def _export_style(args: argparse.Namespace) -> int:
-    if not args.out:
-        return _fail("--out must not be empty")
-    try:
-        profile = load_profile(args.design)
-    except ValueError as error:
-        return _fail(error)
+    _check_given(args, "out")
+    profile = load_profile(args.design)
     _warn_contrast(profile)
     exported = profile.filled()
     if profile.extends not in BUILTIN_PRESETS:
@@ -605,21 +605,17 @@ def _check_style(args: argparse.Namespace) -> int:
     path = Path(args.file)
     if not args.file or not path.is_file():
         return _fail(f"not a file: {args.file!r}")
+    profile = load_profile(args.design)
     try:
-        profile = load_profile(args.design)
         violations = lint_file(path, profile)
     except UnicodeDecodeError as error:
         return _fail(f"{args.file!r} is not UTF-8 text: {error}")
-    except ValueError as error:
-        return _fail(error)
     if args.json:
         print(_json([violation.to_dict() for violation in violations]), end="")
     else:
         for found in violations:
             print(
-                _printable(
-                    f"{path}:{found.line}: [{found.rule}] {found.message}: " f"{found.snippet}"
-                )
+                _printable(f"{path}:{found.line}: [{found.rule}] {found.message}: {found.snippet}")
             )
         print(
             _printable(
@@ -631,12 +627,7 @@ def _check_style(args: argparse.Namespace) -> int:
 
 
 def _context(args: argparse.Namespace) -> int:
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    try:
-        context = build_llm_context(Path(args.target_repo))
-    except ValueError as error:
-        return _fail(_printable(error))
+    context = build_llm_context(_repository(args.target_repo))
     if args.json:
         print(_json(context), end="")
     else:
@@ -675,18 +666,11 @@ def _context_lines(context: dict) -> list[str]:
 
 
 def _validate_arch(args: argparse.Namespace) -> int:
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    if args.arch == "":
-        return _fail("--arch must not be empty")
-    try:
-        result = validate_arch_spec(
-            Path(args.target_repo),
-            arch_path=None if args.arch is None else Path(args.arch),
-            strict=args.strict,
-        )
-    except ValueError as error:
-        return _fail(_printable(error))
+    repo = _repository(args.target_repo)
+    _check_given(args, "arch")
+    result = validate_arch_spec(
+        repo, arch_path=None if args.arch is None else Path(args.arch), strict=args.strict
+    )
     if args.json:
         print(_json(result.to_dict()), end="")
     else:
@@ -702,14 +686,12 @@ def _validate_arch(args: argparse.Namespace) -> int:
 def _import_mermaid(args: argparse.Namespace) -> int:
     if not args.file or not Path(args.file).is_file():
         return _fail(f"not a file: {args.file!r}")
-    if args.out == "":
-        return _fail("--out must not be empty")
+    _check_given(args, "out")
     try:
-        content = _json(import_mermaid(Path(args.file).read_text(encoding="utf-8"), mode=args.mode))
+        text = Path(args.file).read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
         return _fail(f"{args.file!r} is not UTF-8 text: {error}")
-    except ValueError as error:
-        return _fail(_printable(error))
+    content = _json(import_mermaid(text, mode=args.mode))
     if args.out is None:
         print(content, end="")
         return 0
@@ -739,73 +721,60 @@ def _render_session(session: AtlasSession) -> dict[str, bytes]:
 
 
 def _start_session(args: argparse.Namespace) -> int:
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    if not args.out:
-        return _fail("--out must not be empty")
-    if args.session_file == "":
-        return _fail("--session-file must not be empty")
-    repo, out = Path(args.target_repo), Path(args.out)
+    repo = _repository(args.target_repo)
+    _check_given(args, "out", "session_file")
+    out = Path(args.out)
     path = out / SESSION_FILENAME if args.session_file is None else Path(args.session_file)
     if os.path.lexists(path):  # it may hold the history of another session
         return _fail(
-            f"session file already exists: {_printable(path)}; use "
+            f"session file already exists: {path}; use "
             "'atlas session refine' or another --session-file"
         )
-    try:
-        changes = _brief_options(args)
-        if args.design is not None:
-            changes["design"] = _design_for(repo, args.design)
-        session = create_session(repo, brief=replace(load_brief(repo_root=repo), **changes))
-        _write(out, _render_session(session))
-        save_session(session, path)
-    except (ValueError, ExportError) as error:
-        return _fail(_printable(error))
+    changes = _brief_options(args)
+    if args.design is not None:
+        changes["design"] = _design_for(repo, args.design)
+    session = create_session(repo, brief=replace(load_brief(repo_root=repo), **changes))
+    _write(out, _render_session(session))
+    save_session(session, path)
     return _report("session", path)
 
 
 def _refine_session(args: argparse.Namespace) -> int:
-    if not args.out:
-        return _fail("--out must not be empty")
+    _check_given(args, "out")
     path = Path(args.session_file)
-    try:
-        session = load_session(args.session_file)
-        repo = Path(session.repo_root)
-        if not repo.is_dir():
-            return _fail(f"the session's repository is not a directory: {_printable(repo)}")
-        brief: dict[str, str] = _brief_options(args)
-        if args.design is not None:
-            brief["design"] = _design_for(repo, args.design)
-        # A patch replaces a whole value, so these start from what the session has.
-        overrides: dict[str, object] = {}
-        if args.exclude:
-            overrides["exclude_paths"] = list(
-                dict.fromkeys((*session.overrides.exclude_paths, *args.exclude))
-            )
-        if args.rename:
-            overrides["rename_areas"] = _merged_renames(
-                dict(session.overrides.rename_areas), args.rename
-            )
-        if args.focus is not None:
-            overrides["focus_area"] = args.focus
-
-        def refined(hashes: dict[str, str]) -> AtlasSession:
-            return refine_session(
-                session,
-                feedback=args.feedback,
-                brief_patch=brief,
-                overrides_patch=overrides,
-                artifact_hashes=hashes,
-            )
-
-        files = _render_session(refined({}))
-        result = refined(
-            {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+    session = load_session(args.session_file)
+    repo = Path(session.repo_root)
+    if not repo.is_dir():
+        return _fail(f"the session's repository is not a directory: {repo}")
+    brief: dict[str, str] = _brief_options(args)
+    if args.design is not None:
+        brief["design"] = _design_for(repo, args.design)
+    # A patch replaces a whole value, so these start from what the session has.
+    overrides: dict[str, object] = {}
+    if args.exclude:
+        overrides["exclude_paths"] = list(
+            dict.fromkeys((*session.overrides.exclude_paths, *args.exclude))
         )
-        _write(Path(args.out), files)
-        save_session(result, path)
-    except (ValueError, ExportError) as error:
-        return _fail(_printable(error))
+    if args.rename:
+        overrides["rename_areas"] = _merged_renames(
+            dict(session.overrides.rename_areas), args.rename
+        )
+    if args.focus is not None:
+        overrides["focus_area"] = args.focus
+
+    def refined(hashes: dict[str, str]) -> AtlasSession:
+        return refine_session(
+            session,
+            feedback=args.feedback,
+            brief_patch=brief,
+            overrides_patch=overrides,
+            artifact_hashes=hashes,
+        )
+
+    files = _render_session(refined({}))
+    result = refined({name: hashlib.sha256(content).hexdigest() for name, content in files.items()})
+    _write(Path(args.out), files)
+    save_session(result, path)
     return _report(f"session {result.revisions[-1].rev_id}", path)
 
 
@@ -821,19 +790,16 @@ def _merged_renames(renames: dict[str, str], added: list[tuple[str, str]]) -> di
 def _export_session(args: argparse.Namespace) -> int:
     if not args.repo or not Path(args.repo).is_dir():
         return _fail(f"--repo is not a directory: {args.repo!r}")
-    try:
-        session = load_session(args.session_file)
-        overrides = session.overrides
-        # Renames are not exported, so an area has its own name again.
-        originals = {new: old for old, new in dict(overrides.rename_areas).items()}
-        area = session.brief.scope.removeprefix(_AREA_SCOPE)
-        if session.brief.scope.startswith(_AREA_SCOPE) and area in originals:
-            session = replace(
-                session, brief=replace(session.brief, scope=_AREA_SCOPE + originals[area])
-            )
-        written = export_repo_config(session, Path(args.repo))
-    except ValueError as error:
-        return _fail(_printable(error))
+    session = load_session(args.session_file)
+    overrides = session.overrides
+    # Renames are not exported, so an area has its own name again.
+    originals = {new: old for old, new in dict(overrides.rename_areas).items()}
+    area = session.brief.scope.removeprefix(_AREA_PREFIX)
+    if session.brief.scope.startswith(_AREA_PREFIX) and area in originals:
+        session = replace(
+            session, brief=replace(session.brief, scope=_AREA_PREFIX + originals[area])
+        )
+    written = export_repo_config(session, Path(args.repo))
     kept = [
         name
         for name, value in (
@@ -849,44 +815,37 @@ def _export_session(args: argparse.Namespace) -> int:
 
 
 def _agent(args: argparse.Namespace) -> int:
-    if not args.target_repo or not Path(args.target_repo).is_dir():
-        return _fail(f"target is not a directory: {args.target_repo!r}")
-    for option in ("out", "session_file"):
-        if getattr(args, option) == "":
-            return _fail(f"--{option.replace('_', '-')} must not be empty")
-    repo = Path(args.target_repo)
+    repo = _repository(args.target_repo)
+    _check_given(args, "out", "session_file")
     session_path = None if args.session_file is None else Path(args.session_file)
-    try:
-        config = replace(
-            load_agent_config(),
-            **{
-                key: getattr(args, key)
-                for key in ("backend", "profile")
-                if getattr(args, key) is not None
-            },
-        )
-        if session_path is not None and os.path.lexists(session_path):
-            brief = load_session(session_path).brief
-        else:
-            brief = load_brief(repo_root=repo)
-        changes = _brief_options(args)
-        if args.design is not None:
-            changes["design"] = _design_for(repo, args.design)
-        brief = replace(brief, **changes)
-        profile = atlas_profile(repo, brief)
-        _warn_contrast(profile)
-        result = run_atlas_agent(
-            repo,
-            brief=brief,
-            config=config,
-            publisher=LocalDirPublisher(Path(args.out)),
-            session_path=session_path,
-            feedback=args.feedback,
-            profile=profile,
-            write_blueprint=args.write_blueprint,
-        )
-    except (ValueError, AgentRunError) as error:
-        return _fail(_printable(error))
+    config = replace(
+        load_agent_config(),
+        **{
+            key: getattr(args, key)
+            for key in ("backend", "profile")
+            if getattr(args, key) is not None
+        },
+    )
+    if session_path is not None and os.path.lexists(session_path):
+        brief = load_session(session_path).brief
+    else:
+        brief = load_brief(repo_root=repo)
+    changes = _brief_options(args)
+    if args.design is not None:
+        changes["design"] = _design_for(repo, args.design)
+    brief = replace(brief, **changes)
+    profile = atlas_profile(repo, brief)
+    _warn_contrast(profile)
+    result = run_atlas_agent(
+        repo,
+        brief=brief,
+        config=config,
+        publisher=LocalDirPublisher(Path(args.out)),
+        session_path=session_path,
+        feedback=args.feedback,
+        profile=profile,
+        write_blueprint=args.write_blueprint,
+    )
     if args.json:
         print(_json(result.to_dict()), end="")
         return 0
@@ -935,5 +894,5 @@ def main(argv: list[str] | None = None) -> int:
         return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
     try:
         return run(args)
-    except OSError as error:
+    except (OSError, ValueError, ExportError, AgentRunError) as error:
         return _fail(error)

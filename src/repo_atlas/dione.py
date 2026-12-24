@@ -414,7 +414,7 @@ def _flow_issues(diagram: FlowchartDiagram, system_map: SystemMap) -> Iterator[A
         if len(leaving) < 2:
             yield _error(
                 "incomplete-decision",
-                f"decision {node.id!r} needs at least 2 outgoing edges, not " f"{len(leaving)}",
+                f"decision {node.id!r} needs at least 2 outgoing edges, not {len(leaving)}",
             )
         for edge in leaving:
             if not edge.label:

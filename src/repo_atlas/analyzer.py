@@ -11,23 +11,21 @@ import fnmatch
 import os
 import re
 import sys
-import tomllib
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
+from repo_atlas.system_map import _pyproject
 
+# Besides hidden ones, whose names start with a dot.
 _SKIP_DIRS = {
-    ".git",
-    ".venv",
     "venv",
     "env",
     "ENV",
     "__pycache__",
     "node_modules",
-    ".rw2-clones",
     "build",
     "dist",
     "site-packages",
@@ -40,7 +38,6 @@ _ROUTER_NAMES = {"app", "router", "bp", "blueprint"}
 _ROUTER_FACTORIES = {"FastAPI", "APIRouter", "Flask", "Blueprint"}
 _CLI_DECORATORS = {"command", "group"}
 _CLI_FACTORIES = {"Group", "Typer"}
-_MAX_PYPROJECT_BYTES = 256 * 1024
 
 _ENTRY_STEMS = {"main", "cli", "app", "manage", "wsgi", "asgi"}
 _LAYER_WORDS = {
@@ -169,7 +166,7 @@ class _IgnoreRule:
 
 
 def _ignore_rules(root: Path) -> list[_IgnoreRule]:
-    """The rules of the repository's root ``.gitignore``, in order."""
+    """The rules of the ``.gitignore`` in the folder ``root``, in order."""
     path = root / ".gitignore"
     try:
         # Like git, do not follow a link.
@@ -467,7 +464,7 @@ class _Analyzer:
         source = self.sources[module]
         for base in reversed(source.scope.stars if source.scope else []):
             found = self._find(source, base or "__init__")
-            if found is None or found in seen or self.sources[found].scope is None:
+            if found is None or found in seen:
                 continue
             target = self.sources[found]
             if target.scope is None:
@@ -1046,7 +1043,7 @@ class _Analyzer:
                 self._router_mounts.setdefault(target_ref, (parent_ref, mount_prefix))
 
     def _resolve_router_ref(self, source: _Source, expr: ast.expr) -> tuple[str, str] | None:
-        """Resolve a router/blueprint expression to ``(module_name, var_name)``."""
+        """Resolve a router/blueprint/Click group expression to ``(module_name, var_name)``."""
         names = _dotted(expr)
         if not names or source.scope is None:
             return None
@@ -1084,19 +1081,7 @@ class _Analyzer:
 
     def _load_scripts(self) -> dict[tuple[str, str], list[str]]:
         """Map ``(module_name, qualname)`` to console/GUI script names from ``pyproject.toml``."""
-        path = self.root / "pyproject.toml"
-        try:
-            if path.is_symlink() or not path.is_file():
-                return {}
-            with path.open("rb") as file:
-                data = file.read(_MAX_PYPROJECT_BYTES + 1)
-            if len(data) > _MAX_PYPROJECT_BYTES:
-                return {}
-            project = tomllib.loads(data.decode("utf-8-sig")).get("project")
-        except (OSError, ValueError, RecursionError):
-            return {}
-        if not isinstance(project, dict):
-            return {}
+        project = _pyproject(self.root)
         found: dict[tuple[str, str], list[str]] = {}
         for section in ("scripts", "gui-scripts"):
             entries = project.get(section)
@@ -1112,6 +1097,38 @@ class _Analyzer:
                 if source is not None and attr.strip() in source.functions:
                     found.setdefault((source.name, attr.strip()), []).append(script_name)
         return found
+
+    def _click_command_name(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef, source: _Source
+    ) -> str | None:
+        """Command name if ``node`` has a Click/Typer command or group decorator."""
+        for decorator in node.decorator_list:
+            call = decorator if isinstance(decorator, ast.Call) else None
+            expression = call.func if call else decorator
+            names = _dotted(expression)
+            if not names or names[-1] not in _CLI_DECORATORS:
+                continue
+            if isinstance(expression, ast.Attribute):
+                known = names[-2] == "click" or self._is_click_group(source, expression.value)
+            else:
+                known = _imports_click(source)
+            if not known:
+                continue
+            given = None
+            if call:
+                given = call.args[0] if call.args else _call_kwarg(call, ("name",))
+            if isinstance(given, ast.Constant) and isinstance(given.value, str) and given.value:
+                return given.value
+            return node.name.lower().replace("_", "-")  # as Click and Typer do
+        return None
+
+    def _is_click_group(self, source: _Source, expression: ast.expr) -> bool:
+        """Whether ``expression`` is a group of ``source``, or one that it imports."""
+        names = _dotted(expression)
+        if names and names[-1] in source.click_groups:
+            return True
+        found = self._resolve_router_ref(source, expression)
+        return found is not None and found[1] in self.sources[found[0]].click_groups
 
     def _route_flows(self, source: _Source) -> list[tuple[Flow, int, Flow]]:
         if source.tree is None or not source.has_route_decorators:
@@ -1180,11 +1197,10 @@ class _Analyzer:
 
         # 2. Click / Typer decorated commands
         if source.has_click_decorators:
-            click_groups = source.click_groups
             for function in source.functions.values():
                 if function.owner is not None or function.ref in traced_refs:
                     continue
-                cmd_name = _click_command_name(function.node, click_groups, source)
+                cmd_name = self._click_command_name(function.node, source)
                 if cmd_name is None:
                     continue
                 traced_refs.add(function.ref)
@@ -1486,42 +1502,13 @@ def _join_url_paths(*parts: str) -> str:
     return result
 
 
-def _click_command_name(
-    node: ast.FunctionDef | ast.AsyncFunctionDef, groups: set[str], source: _Source
-) -> str | None:
-    """Command name if ``node`` has a Click/Typer command or group decorator."""
-    click_imported = False
-    if source.scope is not None:
-        for binding in source.scope.bindings.values():
-            if not binding:
-                continue
-            if binding[0] == "module" and binding[2].partition(".")[0] in ("click", "typer"):
-                click_imported = True
-                break
-            if binding[0] == "import" and binding[2].partition(".")[0] in ("click", "typer"):
-                click_imported = True
-                break
-    for dec in node.decorator_list:
-        expr = dec.func if isinstance(dec, ast.Call) else dec
-        names = _dotted(expr)
-        if not names or names[-1] not in _CLI_DECORATORS:
-            continue
-        if len(names) == 1:
-            if not click_imported:
-                continue
-        else:
-            receiver = names[-2]
-            if receiver not in groups and receiver != "click" and not click_imported:
-                continue
-            if receiver not in groups and receiver != "click":
-                # Require receiver to be a known group, click, or imported from click/typer
-                continue
-        if isinstance(dec, ast.Call):
-            first = dec.args[0] if dec.args else _call_kwarg(dec, ("name",))
-            if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value:
-                return first.value
-        return node.name
-    return None
+def _imports_click(source: _Source) -> bool:
+    return source.scope is not None and any(
+        binding
+        and binding[0] in ("module", "import")
+        and binding[2].partition(".")[0] in ("click", "typer")
+        for binding in source.scope.bindings.values()
+    )
 
 
 def _route_label(
@@ -1563,14 +1550,10 @@ def _route_label(
 
 
 def _is_main_guard(node: ast.AST) -> bool:
-    if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
-        return False
-    test = node.test
-    if len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq):
-        return False
-    sides = [test.left, test.comparators[0]]
-    return any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides) and any(
-        isinstance(s, ast.Constant) and s.value == "__main__" for s in sides
+    return (
+        isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and _truth_as_main(node.test) is True
     )
 
 

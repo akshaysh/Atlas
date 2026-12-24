@@ -46,5 +46,5 @@ atlas agent . --out ./atlas-out --backend claude-cli --target design-doc
    ```
 
 3. Create a subfolder `examples/<sample-name>/` and copy only sanitized, shareable outputs (such as `architecture.png`, `architecture.svg`, `flowchart.png`, `flowchart.svg`, and optionally a sanitized `.atlas-design.json`).
-   - Avoid committing raw `graph.json` or session files that contain local absolute filesystem paths.
+   - Do not commit session files: they contain the absolute path of the repository on your machine.
 4. Add a row for the new sample to the catalog table above.

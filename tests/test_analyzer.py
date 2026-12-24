@@ -144,7 +144,7 @@ class TestImports(AnalyzerTestCase):
                         "ENV",
                         "__pycache__",
                         "node_modules",
-                        ".rw2-clones",
+                        ".clones",
                         ".hidden",
                         "build",
                         "dist",
@@ -551,6 +551,47 @@ class TestFlows(AnalyzerTestCase):
         self.assertIn("cli (demo.commands)", flows)
         self.assertEqual(self.modules(graph)["demo.runner"]["layer"], "entrypoint")
         self.assertEqual(self.modules(graph)["demo.commands"]["layer"], "entrypoint")
+
+    def test_click_groups_of_other_modules_and_default_names(self):
+        graph = self.analyze(
+            {
+                "demo/__init__.py": "",
+                "demo/root.py": """
+                import typer
+                app = typer.Typer()
+
+                @app.command()
+                def sync_all():
+                    pass
+            """,
+                "demo/direct.py": """
+                from demo.root import app
+
+                @app.command()
+                def push_now():
+                    pass
+            """,
+                "demo/dotted.py": """
+                from demo import root
+
+                @root.app.command("named_so")
+                def anything():
+                    pass
+            """,
+                "demo/bot.py": """
+                from demo.chat import bot
+
+                @bot.command()
+                def hello():
+                    pass
+            """,
+                "demo/chat.py": "bot = object()",
+            }
+        )
+        self.assertEqual(
+            set(self.flows(graph)),
+            {"sync-all (demo.root)", "push-now (demo.direct)", "named_so (demo.dotted)"},
+        )
 
     def test_cli_entrypoints(self):
         flows = self.flows(self.analyze(self.FILES))

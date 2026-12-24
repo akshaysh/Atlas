@@ -403,7 +403,7 @@ class TestCli(RepoCase):
         self.fake = fake or FakeBrowser()
         with (
             self.fake.installed(),
-            mock.patch("repo_atlas.cli.find_headless_browser", return_value=browser),
+            mock.patch("repo_atlas.export.find_headless_browser", return_value=browser),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(stderr),
         ):

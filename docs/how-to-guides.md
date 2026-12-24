@@ -23,7 +23,7 @@ Use a shared company profile so every repository and AI-generated diagram uses t
 3. In any project repository, create `.atlas-design.json` that inherits the company profile:
    ```json
    {
-     "schema_version": 1,
+     "schema_version": 2,
      "name": "payments-service",
      "extends": "../company-design.json",
      "brand": {
@@ -142,12 +142,13 @@ Convert a standard Mermaid `flowchart LR` or `flowchart TD` diagram into a valid
 Once `.atlas-arch.json` (and optionally `.atlas-brief.json` and `.atlas-design.json`) is committed to a repository, CI can verify that refactoring has not broken architecture links or brand compliance without calling any LLM:
 
 ```bash
-# 1. Fail CI if an area referenced in .atlas-arch.json was renamed or removed
+# 1. Fail CI if the blueprint no longer matches the code, such as after an area was renamed
 atlas validate-arch . --strict
 
 # 2. Rebuild deterministic HTML, Mermaid, and SVG figures
 atlas . --out ./dist/atlas --target design-doc
 
-# 3. Fail CI if rendered HTML violates the active design profile
-atlas check-style ./dist/atlas/report.html
+# 3. Fail CI if the rendered HTML violates the design profile.
+# Leave out --design if the repository has no .atlas-design.json.
+atlas check-style ./dist/atlas/report.html --design .atlas-design.json
 ```

@@ -18,7 +18,6 @@ import html
 import json
 import os
 import re
-import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -30,7 +29,7 @@ from repo_atlas.arch_view import (
     load_arch_spec,
     render_architecture_panel,
 )
-from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.brief import _AREA_PREFIX, AtlasBrief, load_brief
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     PROFILE_FILENAME,
@@ -40,7 +39,7 @@ from repo_atlas.design import (
     render_tokens_css,
 )
 from repo_atlas.flow_view import FlowchartDiagram, build_flowchart, render_flowchart_panel
-from repo_atlas.map_view import _clean, docstring_hints, render_map
+from repo_atlas.map_view import _clean, _escape, _number, docstring_hints, render_map
 from repo_atlas.models import RepoGraph
 from repo_atlas.session import _MAIN_ROUTE, AtlasSession, SessionOverrides, _story
 from repo_atlas.system_map import (
@@ -48,11 +47,11 @@ from repo_atlas.system_map import (
     Band,
     SystemMap,
     _automatic_scope,
-    _is_link,
     _list,
     _matches,
     _named_scope,
     _object,
+    _pyproject,
     build_map,
     load_map_files,
 )
@@ -516,24 +515,16 @@ _SCRIPT = """
 _NUMBER_CLASS = ' class="num"'
 
 
-def _esc(text: str) -> str:
-    return html.escape(_clean(text))
-
-
-def _count(number: int, noun: str) -> str:
-    return f"{number:,} {noun}" + ("" if number == 1 else "s")
-
-
 def _jump(area: str) -> str:
     """A link to ``area`` in the Areas tab."""
     return (
         f'<button type="button" class="jump" data-goto="{html.escape(area)}">'
-        f"{_esc(area)}</button>"
+        f"{_escape(area)}</button>"
     )
 
 
 def _path(path: str) -> str:
-    return f'<span class="path">{_esc(path)}</span>'
+    return f'<span class="path">{_escape(path)}</span>'
 
 
 def _table(
@@ -582,10 +573,10 @@ def _stage(key: str, card: str) -> str:
 def _map_panel(system_map: SystemMap, hints: Mapping[str, str], facts: FactsSummary) -> str:
     pill = " · ".join(
         [
-            _count(facts.areas, "area"),
-            _count(facts.files, "file"),
-            _count(facts.lines, "line"),
-            _count(facts.tangles, "tangle"),
+            _number(facts.areas, "area"),
+            _number(facts.files, "file"),
+            _number(facts.lines, "line"),
+            _number(facts.tangles, "tangle"),
         ]
     )
     card = f'<div class="canvas-card">\n{render_map(system_map, hints, compact=True)}\n</div>'
@@ -639,7 +630,7 @@ def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
     return (
         "<ul>"
         + "".join(
-            f'<li>{_jump(name)} <span class="count">{_count(imports, "import")}</span></li>'
+            f'<li>{_jump(name)} <span class="count">{_number(imports, "import")}</span></li>'
             for name, imports in areas
         )
         + "</ul>"
@@ -649,12 +640,12 @@ def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
 def _region(area: AreaDetailView, hint: str) -> str:
     files = []
     for file in area.files:
-        doc = f'<span class="doc">{_esc(file["doc"])}</span>' if _clean(file["doc"]) else ""
+        doc = f'<span class="doc">{_escape(file["doc"])}</span>' if _clean(file["doc"]) else ""
         files.append(
             f"<li>{_path(file['path'])} "
-            f'<span class="count">{_count(file["lines"], "line")}</span>{doc}</li>'
+            f'<span class="count">{_number(file["lines"], "line")}</span>{doc}</li>'
         )
-    about = _esc(area.role or hint)
+    about = _escape(area.role or hint)
 
     def card(title: str, content: str) -> str:
         return f'<div class="card-box"><h3>{title}</h3>{content}</div>'
@@ -662,10 +653,10 @@ def _region(area: AreaDetailView, hint: str) -> str:
     return "\n".join(
         [
             f'<article data-region="{html.escape(area.name)}">',
-            f"<h2>{_esc(area.name)}</h2>",
+            f"<h2>{_escape(area.name)}</h2>",
             *([f'<p class="about">{about}</p>'] if about else []),
-            f'<span class="count">{_count(area.file_count, "file")} · '
-            f'{_count(area.line_count, "line")}</span>',
+            f'<span class="count">{_number(area.file_count, "file")} · '
+            f'{_number(area.line_count, "line")}</span>',
             '<div class="region">',
             card("Who uses it", _neighbours(area.callers, "No other area imports it.")),
             card("Files", f"<ul>{''.join(files)}</ul>"),
@@ -683,7 +674,7 @@ def _areas_panel(
         return '<p class="card-box">There are no areas to show.</p>'
     options = "".join(
         f'<option value="{html.escape(area.name)}"{" selected" if area.name == chosen else ""}>'
-        f"{_esc(area.name)}</option>"
+        f"{_escape(area.name)}</option>"
         for area in areas
     )
     return "\n".join(
@@ -697,7 +688,7 @@ def _areas_panel(
 
 def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool) -> str:
     """The health of the code. Names of areas lead to them if ``linked``."""
-    area_link = _jump if linked else _esc
+    area_link = _jump if linked else _escape
 
     def section(title: str, count: int, about: str, content: str, empty: str) -> str:
         shown = (
@@ -739,9 +730,9 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
             ("Apparently unused", len(health.apparently_unused), False),
         )
     )
-    about = f"scope: {_esc(scope)}"
+    about = f"scope: {_escape(scope)}"
     if scope == "full-repo" and left_out:
-        about += f" · {_count(left_out, 'more file')} outside the map"
+        about += f" · {_number(left_out, 'more file')} outside the map"
     return "\n".join(
         [
             f'<ul class="chips" aria-label="Summary">{chips}</ul>',
@@ -761,7 +752,7 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
                 _table(
                     ("File", "Error"),
                     (
-                        _row((_path(entry["path"]), _esc(entry["error"])))
+                        _row((_path(entry["path"]), _escape(entry["error"])))
                         for entry in health.unreadable
                     ),
                 ),
@@ -777,7 +768,7 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
             section(
                 "Apparently unused",
                 len(health.apparently_unused),
-                _esc(health.unused_note),
+                _escape(health.unused_note),
                 files(health.apparently_unused),
                 "Every file is imported somewhere or starts something.",
             ),
@@ -797,8 +788,8 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
     numeric = (2,) if full else (2, 3, 4)
     rows = []
     for row in index:
-        doc = f'<span class="doc">{_esc(row.doc)}</span>' if _clean(row.doc) else ""
-        name = f'<span class="doc">{_esc(row.name)}</span>' if full else ""
+        doc = f'<span class="doc">{_escape(row.doc)}</span>' if _clean(row.doc) else ""
+        name = f'<span class="doc">{_escape(row.name)}</span>' if full else ""
         cells = (
             _path(row.path) + name + doc,
             _jump(row.area) if row.area else "–",
@@ -806,7 +797,7 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
             modules(row.imports),
             modules(row.imported_by),
         )
-        words = _esc(f"{row.path} {row.name} {row.area} {row.doc}")
+        words = _escape(f"{row.path} {row.name} {row.area} {row.doc}")
         test = " data-test" if row.is_test_or_doc else ""
         rows.append(_row(cells, numeric, f' data-search="{words}"{test}'))
     checked = " checked" if scope == "full-repo" else ""
@@ -841,7 +832,6 @@ _MARK = (
 )
 _DEFAULT_LABELS = frozenset(preset.brand.label for preset in BUILTIN_PRESETS.values())
 _SOURCE_FOLDERS = {"src", "lib", "source", "python"}  # these name no project
-_MAX_PYPROJECT_BYTES = 256 * 1024
 
 
 def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemMap) -> str:
@@ -860,20 +850,12 @@ def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemM
 
 
 def _pyproject_project(repo_root: str | Path) -> dict:
-    """The ``[project]`` table of ``pyproject.toml``, or ``{}`` if missing or unreadable."""
+    """The ``[project]`` table of a repository that may be reached through a link."""
     try:
-        # As for the other files of a repository, links are not followed out of it.
-        path = _resolve_local(Path(repo_root)) / "pyproject.toml"
-        if _is_link(path) or not path.is_file():
-            return {}
-        with path.open("rb") as file:
-            content = file.read(_MAX_PYPROJECT_BYTES + 1)
-        if len(content) > _MAX_PYPROJECT_BYTES:
-            return {}
-        project = tomllib.loads(content.decode("utf-8-sig")).get("project")
-    except (OSError, ValueError, RecursionError):
+        root = _resolve_local(Path(repo_root))
+    except (OSError, ValueError):
         return {}
-    return project if isinstance(project, dict) else {}
+    return _pyproject(root)
 
 
 def _pyproject_name(repo_root: str) -> str:
@@ -957,11 +939,13 @@ def render_html(
         f"{content}\n</section>"
         for key, _, content in overview + details
     )
-    title = _esc(_project_title(graph, profile, system_map))
-    about = _esc(profile.brand.subtitle) or _esc(system_map.sentence)
+    title = _escape(_project_title(graph, profile, system_map))
+    about = _escape(profile.brand.subtitle) or _escape(system_map.sentence)
     subtitle = f'<p class="subtitle" title="{about}">{about}</p>\n' if about else ""
     footer = (
-        f"<footer>{_esc(profile.brand.footer)}</footer>\n" if profile.brand.footer.strip() else ""
+        f"<footer>{_escape(profile.brand.footer)}</footer>\n"
+        if profile.brand.footer.strip()
+        else ""
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -993,8 +977,6 @@ def render_html(
 
 
 # -- The whole atlas -------------------------------------------------------
-
-_AREA_PREFIX = "area:"
 
 
 @dataclass(frozen=True)
@@ -1063,55 +1045,6 @@ def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, s
     }
 
 
-def export_figures(
-    content: AtlasContent,
-    profile: DesignProfile,
-    *,
-    theme: str = "light",
-    png: bool = True,
-    image_format: str = "png",
-    browser: Path | None = None,
-    find_browser=None,
-    export_fn=None,
-) -> tuple[dict[str, bytes], str | None]:
-    """Export static SVG (and optionally PNG or JPEG) figures for ``content``.
-
-    Returns ``(artifacts, notice)`` where ``notice`` is set when raster export fell back
-    to SVG only.
-    """
-    from repo_atlas.export import ExportError, export_static_artifacts, find_headless_browser
-
-    exporter = export_fn or export_static_artifacts
-
-    def export(*formats: str, chosen: Path | None = None) -> dict[str, bytes]:
-        return exporter(
-            content.graph,
-            content.system_map,
-            profile=profile,
-            brief=content.brief,
-            arch_spec=content.arch_spec,
-            views=content.views,
-            theme=theme,
-            formats=formats,
-            browser=chosen,
-        )
-
-    if not png:
-        return export("svg"), None
-    resolved = browser if browser is not None else (find_browser or find_headless_browser)()
-    if resolved is None:
-        reason = (
-            "no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
-            "of its program"
-        )
-    else:
-        try:
-            return export("svg", image_format, chosen=resolved), None
-        except ExportError as error:
-            reason = str(error)
-    return export("svg"), f"only SVG figures, no {image_format.upper()}: {reason}"
-
-
 def load_content(
     repo: Path,
     *,
@@ -1136,7 +1069,7 @@ def load_content(
         name = name if name in names else renames.get(name, name)
         if name not in names:
             raise ValueError(
-                f"{what} is an unknown area: {name!r}; " f"valid: {', '.join(names) or 'none'}"
+                f"{what} is an unknown area: {name!r}; valid: {', '.join(names) or 'none'}"
             )
         return name
 
@@ -1336,7 +1269,7 @@ def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
     for old in renames:
         if old not in names:
             raise ValueError(
-                f"cannot rename unknown area {old!r}; " f"valid: {', '.join(names) or 'none'}"
+                f"cannot rename unknown area {old!r}; valid: {', '.join(names) or 'none'}"
             )
 
     def new(name: str) -> str:

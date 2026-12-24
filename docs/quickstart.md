@@ -26,7 +26,7 @@ pip install -e .
 Verify the installation:
 
 ```bash
-atlas --help
+atlas --version
 ```
 
 ## 2. Generate a zero-config atlas
@@ -81,7 +81,7 @@ atlas agent path/to/your-repo \
 
 ## 5. Verify style compliance
 
-Check any generated HTML or SVG artifact against the active design profile:
+Check any generated HTML or SVG artifact against a design profile. The default is `yggdrasil`; if the report uses another one, name it with `--design`:
 
 ```bash
 atlas check-style ./atlas-out/report.html

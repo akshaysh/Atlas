@@ -328,8 +328,8 @@ class HandlerTests(StrandsCase):
             )
 
         with (
-            mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("edge")),
-            mock.patch("repo_atlas.maia.export_static_artifacts", side_effect=export),
+            mock.patch("repo_atlas.export.find_headless_browser", return_value=Path("edge")),
+            mock.patch("repo_atlas.export.export_static_artifacts", side_effect=export),
         ):
             artifacts = self.handle(SPEC, brief={"target": "slides"})["artifacts"]
         for name in SVG_NAMES:

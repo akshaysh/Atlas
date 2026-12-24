@@ -27,6 +27,7 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 | `--max-depth N` | integer ≥ 0 | `4` | Max call-trace depth for flow discovery |
 | `--detail` | `overview`, `standard` | `overview` | File listing level on Code Map cards |
 | `--expand AREA` | area name (repeatable) | `[]` | Expand all files of named area(s) on Code Map |
+| `--version` | flag | — | Print the version and exit |
 
 ---
 
@@ -68,7 +69,7 @@ Write a starter `.atlas-design.json` profile extending a built-in preset or comp
 Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) for the selected profile.
 
 ### `atlas check-style <file> [--design PRESET|PATH] [--json]`
-Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). Exits `0` on 0 violations, `1` otherwise.
+Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`. Exits `0` on 0 violations, `1` otherwise.
 
 ### `atlas import-mermaid <file.mmd> [--out PATH] [--mode auto|arch|flow]`
 Convert a standard Mermaid `flowchart` / `graph` file into a validated `.atlas-arch.json` blueprint.

@@ -199,7 +199,7 @@ def arch_schema() -> dict:
                     "subtitle": label("node_subtitle"),
                     "badge": {
                         **label(
-                            "node_badge", "Such as EXT, ENTRY, CORE, GATE, REVIEW, " "STORE or SVC."
+                            "node_badge", "Such as EXT, ENTRY, CORE, GATE, REVIEW, STORE or SVC."
                         ),
                         "default": "SVC",
                     },
@@ -321,7 +321,7 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
         column = item.get("column")
         if column is not None and (type(column) is not int or not 0 <= column <= _MAX_COLUMN):
             raise ValueError(
-                f"column of {label} must be a whole number from 0 to " f"{_MAX_COLUMN}: {column!r}"
+                f"column of {label} must be a whole number from 0 to {_MAX_COLUMN}: {column!r}"
             )
         nodes[node_id] = ArchNode(
             id=node_id,
@@ -917,7 +917,7 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
         frozenset((r.source.node.id, r.target.node.id)) for r in routes if r.upright is not None
     }
     frames, height = _stack(stacks, linked, count)
-    _set_ports(routes, boxes.values())
+    _set_ports(boxes.values())
 
     # A gap before each column, and one after the last.
     turning: list[list[_Route]] = [[] for _ in range(count + 1)]
@@ -1056,7 +1056,7 @@ def _stack(
     return frames, _MARGIN + tallest
 
 
-def _set_ports(routes: list[_Route], boxes: Iterable[_Box]) -> None:
+def _set_ports(boxes: Iterable[_Box]) -> None:
     """Spread the lines at each side of a box in the order of where they lead."""
     for box in boxes:
         box.left.sort(key=lambda r: (r.around, r.ends[0].center))

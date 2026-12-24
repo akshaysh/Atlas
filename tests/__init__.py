@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 from pathlib import Path
 
 _src = str(Path(__file__).resolve().parent.parent / "src")

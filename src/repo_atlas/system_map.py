@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import tomllib
 from collections import Counter
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
@@ -285,6 +286,23 @@ def _load(root: Path, filename: str) -> dict | None:
     return _object(data, filename)
 
 
+def _pyproject(root: Path) -> dict:
+    """The ``[project]`` table of ``pyproject.toml``, or ``{}`` if missing or unreadable."""
+    path = root / "pyproject.toml"
+    try:
+        # As for the other files of a repository, links are not followed out of it.
+        if _is_link(path) or not path.is_file():
+            return {}
+        with path.open("rb") as file:
+            content = file.read(_MAX_FILE_BYTES + 1)
+        if len(content) > _MAX_FILE_BYTES:
+            return {}
+        project = tomllib.loads(content.decode("utf-8-sig")).get("project")
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return project if isinstance(project, dict) else {}
+
+
 def _is_link(path: Path) -> bool:
     """Whether ``path`` is a symbolic link, a junction or a hard link."""
     info = path.lstat()
@@ -346,7 +364,7 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     def known_area(value: object, what: str) -> str:
         if not isinstance(value, str) or value not in names:
             raise ValueError(
-                f"{what} is an unknown area: {value!r}; " f"valid: {', '.join(names) or 'none'}"
+                f"{what} is an unknown area: {value!r}; valid: {', '.join(names) or 'none'}"
             )
         return value
 
@@ -376,7 +394,7 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
             band = item["band"]
             if not isinstance(band, str) or band not in bands:
                 raise ValueError(
-                    f"{label} has an unknown band {band!r}; " f"valid: {', '.join(bands) or 'none'}"
+                    f"{label} has an unknown band {band!r}; valid: {', '.join(bands) or 'none'}"
                 )
             band_of[name] = band
 
@@ -561,7 +579,7 @@ def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File],
     items = _list(data.get("areas"), f"areas in {where}")
     if len(items) > limits["areas"]:
         raise ValueError(
-            f"{where} has {len(items)} areas, more than the limit " f"of {limits['areas']}"
+            f"{where} has {len(items)} areas, more than the limit of {limits['areas']}"
         )
     groups: dict[str, _Group] = {}
     owners: dict[str, _Group] = {}

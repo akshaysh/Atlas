@@ -132,7 +132,7 @@ class RepoCase(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         for patch in (
-            mock.patch("repo_atlas.maia.find_headless_browser", return_value=None),
+            mock.patch("repo_atlas.export.find_headless_browser", return_value=None),
             # No setting of whoever runs the tests, and no program of theirs.
             mock.patch("repo_atlas.hesperia.config.os.environ", {}),
             mock.patch(
@@ -668,7 +668,7 @@ class RunnerTests(RepoCase):
 
     def test_png_figures(self):
         with (
-            mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("browser")),
+            mock.patch("repo_atlas.export.find_headless_browser", return_value=Path("browser")),
             mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png") as draw,
         ):
             result = self.run_agent(SPEC, brief=AtlasBrief(target="slides"))

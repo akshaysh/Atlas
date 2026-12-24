@@ -682,6 +682,19 @@ def _colors(colors: ColorTokens) -> list[tuple[str, str]]:
     ]
 
 
+def _shared_variables(profile: DesignProfile) -> list[tuple[str, str]]:
+    """The CSS variables that are the same in both themes."""
+    fonts, layout = profile.typography, profile.layout
+    return [
+        ("--font-display", fonts.display),
+        ("--font-body", fonts.body),
+        ("--font-mono", fonts.mono),
+        ("--radius", _length(layout.radius)),
+        ("--stroke-width", _length(layout.stroke_width)),
+        *((f"--line-{index}", _length(width)) for index, width in enumerate(layout.line_widths, 1)),
+    ]
+
+
 def _block(selector: str, scheme: str, declarations: list[tuple[str, str]]) -> list[str]:
     return [
         f"{selector} {{",
@@ -695,17 +708,7 @@ def render_tokens_css(profile: DesignProfile) -> str:
     """CSS custom properties for both themes, typography and layout."""
     light = _colors(profile.light.filled("light"))
     dark = _colors(profile.dark.filled("dark"))
-    shared = [
-        ("--font-display", profile.typography.display),
-        ("--font-body", profile.typography.body),
-        ("--font-mono", profile.typography.mono),
-        ("--radius", _length(profile.layout.radius)),
-        ("--stroke-width", _length(profile.layout.stroke_width)),
-        *(
-            (f"--line-{index}", _length(width))
-            for index, width in enumerate(profile.layout.line_widths, 1)
-        ),
-    ]
+    shared = _shared_variables(profile)
     media = [f"  {line}" for line in _block(":root", "dark", dark)]
     # The attribute selectors come last so that they beat the media query.
     return (

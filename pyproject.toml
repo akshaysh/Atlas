@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atlas"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Atlas: deterministic Python repository architecture, request flow, and module dependency visualizer."
 readme = "README.md"
 license = "MIT"
@@ -19,9 +19,11 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Documentation",
     "Topic :: Software Development :: Documentation",
     "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
 ]
 dependencies = []
 
@@ -38,11 +40,14 @@ Issues = "https://github.com/akshaysh/Atlas/issues"
 atlas = "repo_atlas.cli:main"
 repo-atlas = "repo_atlas.cli:main"
 
+[tool.setuptools.dynamic]
+version = { attr = "repo_atlas.__version__" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-repo_atlas = ["assets/*.json"]
+repo_atlas = ["assets/*.json", "py.typed"]
 
 [tool.black]
 line-length = 100
