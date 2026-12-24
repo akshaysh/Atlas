@@ -1,6 +1,7 @@
 """Maia: editorial rendering and design.
 
-One place to import from for the design profiles, the diagrams and the finished reports.
+One place to import from for the design profiles, the diagrams, the finished reports
+and the static figures.
 Nothing is implemented here, and nothing here prints, asks or exits.
 """
 from __future__ import annotations
@@ -14,6 +15,11 @@ from repo_atlas.design import (
     render_style_guide_md,
     render_tokens_css,
 )
+# The names of the export are not in ``__all__``, whose list of names is fixed.
+from repo_atlas.export import ExportError as ExportError
+from repo_atlas.export import export_static_artifacts as export_static_artifacts
+from repo_atlas.export import find_headless_browser as find_headless_browser
+from repo_atlas.export import resolve_svg_standalone as resolve_svg_standalone
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.render import build_atlas, render_html, render_markdown
 

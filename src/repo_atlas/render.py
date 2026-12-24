@@ -19,7 +19,7 @@ import os
 import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from repo_atlas.analyzer import _cycles, analyze_repo
@@ -855,6 +855,16 @@ def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
 _AREA_PREFIX = "area:"
 
 
+@dataclass(frozen=True)
+class AtlasContent:
+    """What all reports and figures of a repository are made from."""
+    graph: RepoGraph
+    system_map: SystemMap
+    brief: AtlasBrief
+    views: AtlasViews
+    arch_spec: dict | None
+
+
 def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
                 profile: DesignProfile | None = None, max_depth: int = 4,
                 detail: str = "overview", expand: Sequence[str] = (),
@@ -883,6 +893,26 @@ def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
         brief = load_brief(repo_root=repo) if session is None else session.brief
     if profile is None:
         profile = atlas_profile(repo, brief)
+    content = load_content(repo, brief=brief, max_depth=max_depth, detail=detail,
+                           expand=expand, session=session)
+    return content.graph, render_reports(content, profile)
+
+
+def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, str]:
+    """The files of ``build_atlas`` for ``content``."""
+    return {
+        "graph.json": json.dumps(content.graph.to_dict(), indent=2) + "\n",
+        "report.md": render_markdown(content.graph),
+        "report.html": render_html(content.graph, profile=profile,
+                                   system_map=content.system_map, brief=content.brief,
+                                   views=content.views, arch_spec=content.arch_spec),
+    }
+
+
+def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
+                 detail: str = "overview", expand: Sequence[str] = (),
+                 session: AtlasSession | None = None) -> AtlasContent:
+    """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
     areas, story = load_map_files(repo)
     arch_spec = load_arch_spec(repo)
@@ -919,13 +949,7 @@ def render_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
     if scoped is not None:
         brief = replace(brief, scope=_AREA_PREFIX + known(scoped, "scope"))
     views = build_atlas_views(graph, system_map, brief=brief, story={"main_route": steps})
-    return graph, {
-        "graph.json": json.dumps(graph.to_dict(), indent=2) + "\n",
-        "report.md": render_markdown(graph),
-        "report.html": render_html(graph, profile=profile, system_map=system_map,
-                                   brief=brief, views=views,
-                                   arch_spec=_renamed_links(arch_spec, renames)),
-    }
+    return AtlasContent(graph, system_map, brief, views, _renamed_links(arch_spec, renames))
 
 
 def atlas_profile(repo: Path, brief: AtlasBrief) -> DesignProfile:
