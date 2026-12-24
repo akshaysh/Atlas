@@ -12,6 +12,7 @@ class Module:
     layer: str  # entrypoint | controller | service | model | storage | other
     external_imports: tuple[str, ...] = ()
     lines: int = 0  # number of lines of the file
+    doc: str = ""  # first line of the docstring, shortened; "" if there is none
 
 
 @dataclass(frozen=True, order=True)
