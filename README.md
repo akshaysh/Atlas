@@ -51,19 +51,19 @@ atlas check-style ./atlas-out/report.html
 
 ## Sample output
 
-Generated directly by running Atlas on this repository (`atlas agent . --out ./atlas-out --backend claude-cli --target design-doc`):
+Generated directly by running Atlas on this repository (`atlas agent . --out ./atlas-out --backend claude-cli --target design-doc`). More samples are collected in **[examples/](examples/README.md)**.
 
 ### Architecture diagram
 
-![Atlas Architecture Diagram](docs/samples/architecture.png)
+![Atlas Architecture Diagram](examples/atlas/architecture.png)
 
-*Also available as standalone vector SVG: [architecture.svg](docs/samples/architecture.svg).*
+*Also available as standalone vector SVG: [architecture.svg](examples/atlas/architecture.svg).*
 
 ### Execution flowchart
 
-![Atlas Execution Flowchart](docs/samples/flowchart.png)
+![Atlas Execution Flowchart](examples/atlas/flowchart.png)
 
-*Also available as standalone vector SVG: [flowchart.svg](docs/samples/flowchart.svg).*
+*Also available as standalone vector SVG: [flowchart.svg](examples/atlas/flowchart.svg).*
 
 ## Subsystems (Children of Atlas)
 
@@ -78,6 +78,7 @@ Generated directly by running Atlas on this repository (`atlas agent . --out ./a
 
 Structured following [The Good Docs Project](https://www.thegooddocsproject.dev/template) templates:
 
+- **[Examples](examples/README.md):** Sample diagrams and artifacts collected across repositories, profiles, and output targets.
 - **[Quickstart](docs/quickstart.md):** Install Atlas and generate your first architecture atlas in under 5 minutes.
 - **[Architecture & Concepts](docs/architecture.md):** How Calypso, Dione, Maia, and Hesperia work together, security invariants, and design principles.
 - **[How-To Guides](docs/how-to-guides.md):** Task-focused guides for company design profiles, doc/slide image export, session iterations, Mermaid import, and CI drift gates.
