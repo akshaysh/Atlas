@@ -38,8 +38,8 @@ class InMemoryPublisher:
 class LocalDirPublisher:
     """Writes the artifacts into a directory, replacing files of the same names.
 
-    ``out_dir`` itself may be reached through a link, but nothing in it that is written to
-    may be one. A file with hard links is refused too, as it also belongs somewhere else.
+    Neither ``out_dir`` nor anything in it that is written to may be a link; only the folders
+    above it may. A file with hard links is refused too, as it also belongs somewhere else.
     """
 
     def __init__(self, out_dir: Path) -> None:
@@ -71,9 +71,12 @@ class LocalDirPublisher:
     def destinations(self, names: Iterable[str]) -> dict[str, Path]:
         """The file that each artifact would be written to. Nothing is written.
 
-        Raises ``ValueError`` for a name that leads outside, for a link or a file with hard
-        links, for anything else that is no regular file, and for two names of one file.
+        Raises ``ValueError`` for a name that leads outside, for a link, also in place of
+        ``out_dir``, or a file with hard links, for anything else that is no regular file, and
+        for two names of one file.
         """
+        # Before it is resolved, which would follow the link.
+        _check_replaceable(self.out_dir.absolute(), "output directory", is_file=False)
         root = self.out_dir.resolve()
         paths: dict[str, Path] = {}
         for name in names:
@@ -84,7 +87,8 @@ class LocalDirPublisher:
             path = root
             for index, part in enumerate(asked.parts, 1):
                 path /= part
-                _check_replaceable(path, name, is_file=index == len(asked.parts))
+                _check_replaceable(path, f"artifact {name!r}",
+                                   is_file=index == len(asked.parts))
             paths[name] = path
         if len({path_key(path) for path in paths.values()}) < len(paths):
             raise ValueError("two artifacts have names of the same file")
@@ -96,15 +100,14 @@ def path_key(path: Path) -> tuple[str, ...]:
     return tuple(part.rstrip(" .").casefold() for part in path.parts)
 
 
-def _check_replaceable(path: Path, name: str, *, is_file: bool) -> None:
+def _check_replaceable(path: Path, what: str, *, is_file: bool) -> None:
     try:
         mode = path.lstat().st_mode
         linked = _is_link(path)
     except FileNotFoundError:
         return
     if linked:
-        raise ValueError(f"refused artifact {name!r}: {str(path)!r} is a link "
-                         "or has hard links")
+        raise ValueError(f"refused {what}: {str(path)!r} is a link or has hard links")
     if not (stat.S_ISREG(mode) if is_file else stat.S_ISDIR(mode)):
-        raise ValueError(f"refused artifact {name!r}: {str(path)!r} is not a "
+        raise ValueError(f"refused {what}: {str(path)!r} is not a "
                          f"{'regular file' if is_file else 'directory'}")

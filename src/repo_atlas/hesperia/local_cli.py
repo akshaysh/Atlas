@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from collections.abc import Mapping
@@ -154,7 +153,8 @@ with labels.
 - Every node is connected to the rest of its diagram.
 - Choose the level of detail for the audience and the scope in "brief".
 {task}
-Answer with the JSON object of the blueprint only: no explanation and no Markdown. Do not write \
+Answer with the JSON object of the blueprint only: no explanation, no Markdown and no code fence. \
+The first character of the answer is {{ and the last one is }}, or it is refused. Do not write \
 any file.
 
 Input:
@@ -187,23 +187,20 @@ def _prompt(context: dict, brief: AtlasBrief, max_file_reads: int, previous_spec
             + json.dumps({key: value for key, value in given.items() if value is not None}))
 
 
-_BRACKET = re.compile(r"[\[\]{}]")
-
-
 def _parse(provider: str, text: str) -> dict:
-    """The one JSON object of an answer, also if there is Markdown or prose around it.
+    """The answer, which has to be one JSON object and nothing else but whitespace.
 
-    It has to start at the first bracket of the answer and end at the last one. So it is
-    never a part of something else, such as an item of an array or of a cut off answer.
+    Nothing is searched for in prose or Markdown: what is found there could be a part of
+    something else, such as an item of an array or of a cut off answer.
     """
-    start = _BRACKET.search(text)
-    if start is not None and start[0] == "{":
-        try:
-            data, end = json.JSONDecoder().raw_decode(text, start.start())
-        except (ValueError, RecursionError):
-            pass
-        else:
-            rest = text[end:]
-            if not _BRACKET.search(rest) and not rest.lstrip().startswith(","):
-                return data
-    raise AgentRunError(f"{_PROGRAMS[provider]} did not answer with a valid JSON object")
+    try:
+        data = json.loads(text, parse_constant=_refuse_constant)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        raise AgentRunError(f"{_PROGRAMS[provider]} did not answer with a valid JSON object")
+    return data
+
+
+def _refuse_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")  # NaN and Infinity, which Python would accept

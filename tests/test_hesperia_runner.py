@@ -213,8 +213,7 @@ class LocalBackendTests(RepoCase):
 
     def test_parses_the_answer(self):
         text = json.dumps(SPEC, indent=2)
-        for answer in (text, f"\n{text}\n", f"```json\n{text}\n```", f"```\n{text}\n```\nDone.",
-                       f"Here it is:\n\n{text}\n\nTell me what to change."):
+        for answer in (text, f"\n{text}\n", json.dumps(SPEC)):
             with self.subTest(answer[:12]):
                 self.assertEqual(self.generate(FakeRun(answer)), SPEC)
         one = json.dumps(SPEC)
@@ -222,7 +221,9 @@ class LocalBackendTests(RepoCase):
                        '{"a":' * 100_000, f"[{one}]", f"[{one}", f"[{one},", f"{one}]",
                        f"{one}, {one}]", f"{one},", f"{one}\n{one}", f"```json\n[{one}]\n```",
                        f"```json\n[{one},\n```", f"Here it is:\n[{one}, {one[:-9]}",
-                       f'"nodes": [{one}]'):
+                       f'"nodes": [{one}]', f"```json\n{text}\n```", f"```\n{text}\n```\nDone.",
+                       f"Here it is:\n\n{text}", f"{text}\n\nTell me what to change.",
+                       '{"nodes": NaN}'):
             with self.subTest(answer[:12] + answer[-12:]), \
                     self.assertRaisesRegex(AgentRunError, "valid JSON"):
                 self.generate(FakeRun(answer))
@@ -302,6 +303,30 @@ class PublisherTests(unittest.TestCase):
                 LocalDirPublisher(out).publish({"good": "", name: ""})
         self.assertEqual(list(other.iterdir()), [])
         self.assertFalse((out / "good").exists())
+
+    def test_refuses_a_linked_output_directory(self):
+        other = self.base / "other"
+        other.mkdir()
+        link_folder(self.base / "out", other)
+        with self.assertRaisesRegex(ValueError, "output directory.*is a link"):
+            LocalDirPublisher(self.base / "out").publish({"good": ""})
+        with (contextlib.chdir(self.base),
+              self.assertRaisesRegex(ValueError, "output directory.*is a link")):
+            LocalDirPublisher(Path("out")).publish({"good": ""})
+        self.assertEqual(list(other.iterdir()), [])
+        # A folder above it may be a link, as the temporary folder of some systems is.
+        LocalDirPublisher(self.base / "out" / "sub").publish({"good": ""})
+        self.assertTrue((other / "sub" / "good").is_file())
+        other.rename(self.base / "moved")  # now the link leads nowhere
+        with self.assertRaisesRegex(ValueError, "output directory.*is a link"):
+            LocalDirPublisher(self.base / "out").publish({"good": ""})
+        self.assertFalse(other.exists())
+
+    def test_refuses_an_output_directory_that_is_a_file(self):
+        (self.base / "out").write_bytes(b"keep")
+        with self.assertRaisesRegex(ValueError, "output directory.*not a directory"):
+            LocalDirPublisher(self.base / "out").publish({"good": ""})
+        self.assertEqual((self.base / "out").read_bytes(), b"keep")
 
     def test_refuses_hard_links(self):
         out = self.base / "out"
@@ -467,6 +492,16 @@ class RunnerTests(RepoCase):
                                **options)
             self.assertEqual(self.backend.calls, [])
             self.assertFalse(self.out.exists() or (self.repo / ARCH_FILENAME).exists())
+
+    def test_linked_output_directory_does_not_reach_the_backend(self):
+        other, session = self.base / "other", self.base / "session.json"
+        other.mkdir()
+        link_folder(self.out, other)
+        with self.assertRaisesRegex(ValueError, "is a link"):
+            self.run_agent(SPEC, session_path=session, publisher=LocalDirPublisher(self.out))
+        self.assertEqual(self.backend.calls, [])
+        self.assertEqual(list(other.iterdir()), [])
+        self.assertFalse(session.exists())
 
     def test_refused_destination_leaves_the_session_alone(self):
         self.out.mkdir()
