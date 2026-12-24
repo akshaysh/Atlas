@@ -26,6 +26,7 @@ from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.design import BUILTIN_PRESETS, load_profile  # noqa: E402
 from repo_atlas.export import (  # noqa: E402
     ExportError,
+    export_figures,
     export_static_artifacts,
     find_headless_browser,
     rasterize_svg_bytes,
@@ -235,7 +236,7 @@ class TestRasterize(unittest.TestCase):
                 '<?xml version="1.0"?>\n<svg id="a{b}"/>',
                 width=640,
                 height=360,
-                scale=3,
+                scale=1,
                 browser=BROWSER,
                 timeout_seconds=7,
             )
@@ -245,7 +246,7 @@ class TestRasterize(unittest.TestCase):
         for option in (
             "--headless=new",
             "--disable-gpu",
-            "--force-device-scale-factor=3",
+            "--force-device-scale-factor=1",
             "--window-size=640,360",
         ):
             self.assertIn(option, command)
@@ -300,7 +301,12 @@ class TestRasterize(unittest.TestCase):
             rasterize_svg_bytes("<svg/>")
 
     def test_invalid(self):
-        for options in ({"fmt": "gif"}, {"width": 0}, {"height": -1}, {"scale": 1.5}):
+        for options in (
+            {"fmt": "gif"},
+            {"width": 0},
+            {"height": -1},
+            *({"scale": scale} for scale in (0, 3, -1, 1.5, 1.0, True, "2", None)),
+        ):
             with self.subTest(options), self.assertRaises(ValueError):
                 rasterize_svg_bytes("<svg/>", browser=BROWSER, **options)
 
@@ -386,6 +392,29 @@ class TestArtifacts(RepoCase):
         with self.assertRaisesRegex(ValueError, "gif"):
             self.export(formats=("gif",))
 
+    def test_scale(self):
+        content = load_content(self.repo, brief=AtlasBrief(target="slides"))
+        for options, factor in (({}, 2), ({"scale": 1}, 1), ({"scale": 2}, 2)):
+            fake = FakeBrowser()
+            with (
+                self.subTest(options),
+                fake.installed(),
+                mock.patch.object(export, "find_headless_browser", return_value=BROWSER),
+            ):
+                files, notice = export_figures(content, load_profile(), **options)
+                self.assertEqual((set(files), notice), (SVG_NAMES | PNG_NAMES, None))
+                self.assertEqual(len(fake.commands), 2)
+                for command in fake.commands:
+                    self.assertIn(f"--force-device-scale-factor={factor}", command)
+                    self.assertIn("--window-size=1600,900", command)
+        for png in (True, False):
+            with (
+                self.subTest(png=png),
+                mock.patch.object(export, "find_headless_browser", return_value=None),
+                self.assertRaisesRegex(ValueError, "scale must be 1 or 2: 3"),
+            ):
+                export_figures(content, load_profile(), png=png, scale=3)
+
     def test_maia(self):
         for name in (
             "export_static_artifacts",
@@ -441,6 +470,14 @@ class TestCli(RepoCase):
     def test_target_adds_images(self):
         self.assertEqual(self.images("--target", "design-doc")[0], SVG_NAMES | PNG_NAMES)
 
+    def test_scale(self):
+        for options, factor in (((), 2), (("--scale", "1"), 1), (("--scale", "2"), 2)):
+            with self.subTest(options):
+                self.assertEqual(self.images("--format", "png", *options)[1], "")
+                self.assertEqual(len(self.fake.commands), 2)
+                for command in self.fake.commands:
+                    self.assertIn(f"--force-device-scale-factor={factor}", command)
+
     def test_theme_and_design(self):
         self.images("--theme", "dark", "--design", "parchment")
         self.assertEqual(
@@ -466,7 +503,12 @@ class TestCli(RepoCase):
             self.run_main("export-images", self.root / "none", "--out", self.out, status=1)[1],
         )
         self.images("--design", "none", status=1)
-        for options in (["--format", "gif"], ["--target", "web"], ["--theme", "x"]):
+        for options in (
+            ["--format", "gif"],
+            ["--target", "web"],
+            ["--theme", "x"],
+            ["--scale", "3"],
+        ):
             self.images(*options, status=2)
         self.assertFalse(self.out.exists())
 

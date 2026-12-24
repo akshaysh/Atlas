@@ -53,6 +53,7 @@ from repo_atlas.design import (
 )
 from repo_atlas.dione import validate_arch_spec
 from repo_atlas.export import (
+    SCALES,
     TARGET_SIZES,
     THEMES,
     ExportError,
@@ -287,6 +288,14 @@ def _images_parser() -> argparse.ArgumentParser:
         choices=THEMES,
         default=THEMES[0],
         help="colors of the figures (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--scale",
+        type=int,
+        choices=SCALES,
+        default=2,
+        help="pixels of a PNG or JPEG per pixel of the figure: 1 for a small preview, "
+        "2 to stay sharp (default: %(default)s)",
     )
     _add_design(
         parser,
@@ -607,6 +616,7 @@ def _figures(
     theme: str = THEMES[0],
     png: bool = True,
     image_format: str = "png",
+    scale: int = 2,
 ) -> dict[str, bytes]:
     """The figures of ``content``; only the SVG files, with a notice, if no image can be made."""
     files, notice = export_figures(
@@ -615,6 +625,7 @@ def _figures(
         theme=theme,
         png=png,
         image_format=image_format,
+        scale=scale,
     )
     if notice:
         print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
@@ -634,6 +645,7 @@ def _export_images(args: argparse.Namespace) -> int:
         theme=args.theme,
         png=brief.target in TARGET_SIZES if args.format is None else args.format != "svg",
         image_format="jpeg" if args.format == "jpeg" else "png",
+        scale=args.scale,
     )
     _warn_contrast(profile)
     return _write(Path(args.out), files)
