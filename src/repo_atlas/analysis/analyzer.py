@@ -16,8 +16,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from repo_atlas.analysis.models import Dependency, Flow, Module, ParseError, RepoGraph
 from repo_atlas.common.files import read_pyproject
-from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
 
 # Besides hidden ones, whose names start with a dot.
 _SKIP_DIRS = {

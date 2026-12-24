@@ -10,8 +10,8 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
+from repo_atlas.analysis.models import Dependency, Flow, Module, RepoGraph
 from repo_atlas.cli import main
-from repo_atlas.models import Dependency, Flow, Module, RepoGraph
 
 ROOT = Path(__file__).resolve().parents[1]
 

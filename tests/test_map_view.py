@@ -5,14 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from repo_atlas.analyzer import analyze_repo
+from repo_atlas.analysis.analyzer import analyze_repo
+from repo_atlas.analysis.models import Module, RepoGraph
+from repo_atlas.analysis.system_map import build_map
 from repo_atlas.common.text import shorten, shorten_path
-from repo_atlas.design import load_profile, render_tokens_css
-from repo_atlas.html_report import render_html
-from repo_atlas.map_view import _weight, layout_map, render_map
-from repo_atlas.models import Module, RepoGraph
-from repo_atlas.style_lint import lint_artifact
-from repo_atlas.system_map import build_map
+from repo_atlas.output.design import load_profile, render_tokens_css
+from repo_atlas.output.html_report import render_html
+from repo_atlas.output.map_view import _weight, layout_map, render_map
+from repo_atlas.output.style_lint import lint_artifact
 from tests.helpers import ROOT, Page, bookshop, example, make_graph, spec
 
 HOSTILE = '<img src=x onerror="alert(1)">&\''

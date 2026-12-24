@@ -13,31 +13,31 @@ from pathlib import Path
 from unittest import mock
 
 from repo_atlas import __version__
-from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.analysis.models import Dependency, Flow, Module, ParseError, RepoGraph
+from repo_atlas.analysis.system_map import build_map
 from repo_atlas.cli import main
-from repo_atlas.design import (
+from repo_atlas.output.design import (
     BUILTIN_PRESETS,
     ColorTokens,
     load_profile,
     render_tokens_css,
 )
-from repo_atlas.html_report import render_html
-from repo_atlas.map_view import render_map
-from repo_atlas.markdown import (
+from repo_atlas.output.html_report import render_html
+from repo_atlas.output.map_view import render_map
+from repo_atlas.output.markdown import (
     render_architecture_mermaid,
     render_dependency_mermaid,
     render_flow_mermaid,
     render_markdown,
 )
-from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
-from repo_atlas.reports import build_atlas
-from repo_atlas.session import (
+from repo_atlas.output.reports import build_atlas
+from repo_atlas.output.style_lint import lint_artifact
+from repo_atlas.project.brief import AtlasBrief, load_brief
+from repo_atlas.project.session import (
     AtlasSession,
     SessionOverrides,
     load_session,
 )
-from repo_atlas.style_lint import lint_artifact
-from repo_atlas.system_map import build_map
 from tests.helpers import ROOT, TempDirCase, run_cli, write_files
 
 HOSTILE = '<script>alert("x")</script> `%%{init}%%`\n```'
@@ -1097,7 +1097,7 @@ class TestSessionCli(DemoCase):
         super().setUp()
         self.out = self.root / "out"
         self.file = self.root / "my.json"
-        patch = mock.patch("repo_atlas.export.find_headless_browser", return_value=None)
+        patch = mock.patch("repo_atlas.output.export.find_headless_browser", return_value=None)
         self.browser = patch.start()
         self.addCleanup(patch.stop)
 
@@ -1216,7 +1216,7 @@ class TestSessionCli(DemoCase):
         self.start("--target", "slides")
         self.assertLessEqual(figures, {path.name for path in self.out.iterdir()})
         self.browser.return_value = Path("browser")
-        with mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png"):
+        with mock.patch("repo_atlas.output.export.rasterize_svg_bytes", return_value=b"png"):
             self.refine("--rename", "core=Brain")
         hashes = load_session(self.file).revisions[-1].artifact_hashes
         self.assertLessEqual(figures | {"architecture.png", "flowchart.png"}, set(hashes))

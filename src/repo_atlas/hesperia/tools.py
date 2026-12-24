@@ -18,18 +18,24 @@ from dataclasses import fields, is_dataclass, replace
 from pathlib import Path, PureWindowsPath
 from typing import Any, cast
 
-from repo_atlas.analyzer import _ignore_rules, _is_ignored_in_levels, analyze_repo
-from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.analysis.analyzer import _ignore_rules, _is_ignored_in_levels, analyze_repo
+from repo_atlas.analysis.models import RepoGraph
 from repo_atlas.calypso import build_llm_context
 from repo_atlas.common.checks import check_positive
 from repo_atlas.common.files import is_link, resolve_local
-from repo_atlas.content import is_within, load_content
-from repo_atlas.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, _read, load_profile
 from repo_atlas.dione import validate_arch_spec
-from repo_atlas.models import RepoGraph
-from repo_atlas.reports import render_reports
-from repo_atlas.session import AtlasSession
-from repo_atlas.style_lint import lint_artifact
+from repo_atlas.output.design import (
+    BUILTIN_PRESETS,
+    PROFILE_FILENAME,
+    DesignProfile,
+    _read,
+    load_profile,
+)
+from repo_atlas.output.reports import render_reports
+from repo_atlas.output.style_lint import lint_artifact
+from repo_atlas.project.brief import AtlasBrief, load_brief
+from repo_atlas.project.content import is_within, load_content
+from repo_atlas.project.session import AtlasSession
 
 _MAX_FILE_READS = 12
 _MAX_BYTES = 16_384

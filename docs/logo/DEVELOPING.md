@@ -12,7 +12,7 @@ The same shapes ship with the package as `src/repo_atlas/assets/logo.json`, so g
 | `wordmark` | the name; its `means` field says where the mark goes |
 
 ```python
-from repo_atlas.assets import read_asset
+from repo_atlas.output.assets import read_asset
 
 
 def logo_html(name: str = "mark_small", size: int = 20) -> str:

@@ -24,17 +24,17 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.brief import AtlasBrief
+from repo_atlas.analysis.models import RepoGraph
+from repo_atlas.analysis.system_map import SystemMap
+from repo_atlas.analysis.views import AtlasViews, build_atlas_views
 from repo_atlas.common.checks import check_positive
-from repo_atlas.content import AtlasContent
-from repo_atlas.design import DesignProfile, _colors, _shared_variables
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.html_report import with_hints
-from repo_atlas.map_view import docstring_hints
-from repo_atlas.models import RepoGraph
-from repo_atlas.system_map import SystemMap
-from repo_atlas.views import AtlasViews, build_atlas_views
+from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.output.design import DesignProfile, _colors, _shared_variables
+from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.output.html_report import with_hints
+from repo_atlas.output.map_view import docstring_hints
+from repo_atlas.project.brief import AtlasBrief
+from repo_atlas.project.content import AtlasContent
 
 THEMES = ("light", "dark")
 BROWSER_VARIABLE = "ATLAS_BROWSER"

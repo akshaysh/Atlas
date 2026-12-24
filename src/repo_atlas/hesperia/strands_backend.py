@@ -19,7 +19,6 @@ from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
 
-from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.common.checks import as_object, as_text
 from repo_atlas.hesperia.backend import (
     MAX_DETAIL,
@@ -32,7 +31,8 @@ from repo_atlas.hesperia.config import AgentConfig, load_agent_config
 from repo_atlas.hesperia.publish import InMemoryPublisher, encode_artifact
 from repo_atlas.hesperia.runner import BLUEPRINT_ARTIFACT, run_atlas_agent
 from repo_atlas.hesperia.tools import AtlasToolset, redact_secrets
-from repo_atlas.session import AtlasSession, load_session, save_session
+from repo_atlas.project.brief import AtlasBrief, load_brief
+from repo_atlas.project.session import AtlasSession, load_session, save_session
 
 # -- backend ---------------------------------------------------------------
 

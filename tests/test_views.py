@@ -4,11 +4,11 @@ import unittest
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
-from repo_atlas.analyzer import analyze_repo
-from repo_atlas.brief import AtlasBrief
-from repo_atlas.models import Flow, Module, RepoGraph
-from repo_atlas.system_map import build_map
-from repo_atlas.views import RouteStep, build_atlas_views
+from repo_atlas.analysis.analyzer import analyze_repo
+from repo_atlas.analysis.models import Flow, Module, RepoGraph
+from repo_atlas.analysis.system_map import build_map
+from repo_atlas.analysis.views import RouteStep, build_atlas_views
+from repo_atlas.project.brief import AtlasBrief
 from tests.helpers import write_files
 
 FULL = AtlasBrief(scope="full-repo")

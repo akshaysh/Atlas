@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from itertools import product
 
-from repo_atlas.blueprint import architecture_from_blueprint, flow_from_blueprint
+from repo_atlas.blueprint.spec import architecture_from_blueprint, flow_from_blueprint
 from repo_atlas.common.text import clean_text
 
 MODES = ("auto", "arch", "flow")

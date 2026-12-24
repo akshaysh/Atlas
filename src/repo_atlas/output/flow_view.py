@@ -18,7 +18,8 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from repo_atlas.blueprint import (
+from repo_atlas.analysis.views import MainRouteView
+from repo_atlas.blueprint.spec import (
     ARCH_FILENAME,
     FlowchartDiagram,
     FlowEdge,
@@ -27,7 +28,7 @@ from repo_atlas.blueprint import (
 )
 from repo_atlas.common.checks import as_object
 from repo_atlas.common.text import clean_text, highest, text_width
-from repo_atlas.svg import (
+from repo_atlas.output.svg import (
     MIN_WIDTH,
     diagram_panel,
     draw_arrow,
@@ -40,7 +41,6 @@ from repo_atlas.svg import (
     pill_width,
     shape_swatch,
 )
-from repo_atlas.views import MainRouteView
 
 # -- Content ---------------------------------------------------------------
 

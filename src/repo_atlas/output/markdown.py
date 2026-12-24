@@ -12,8 +12,8 @@ import re
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
+from repo_atlas.analysis.models import RepoGraph
 from repo_atlas.common.text import clean_text
-from repo_atlas.models import RepoGraph
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
 _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"

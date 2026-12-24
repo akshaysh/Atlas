@@ -13,10 +13,8 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.blueprint import ARCH_FILENAME
-from repo_atlas.brief import AtlasBrief
+from repo_atlas.blueprint.spec import ARCH_FILENAME
 from repo_atlas.cli import main
-from repo_atlas.export import ExportError
 from repo_atlas.hesperia import (
     AgentAnswerError,
     AgentConfig,
@@ -27,14 +25,16 @@ from repo_atlas.hesperia import (
     LocalDirPublisher,
     run_atlas_agent,
 )
-from repo_atlas.reports import build_atlas
-from repo_atlas.session import (
+from repo_atlas.output.export import ExportError
+from repo_atlas.output.reports import build_atlas
+from repo_atlas.output.style_lint import StyleViolation
+from repo_atlas.project.brief import AtlasBrief
+from repo_atlas.project.session import (
     create_session,
     load_session,
     refine_session,
     save_session,
 )
-from repo_atlas.style_lint import StyleViolation
 from tests.helpers import TempDirCase, write_files
 
 FILES = {
@@ -124,7 +124,7 @@ class RepoCase(TempDirCase):
         self.repo, self.out = self.root / "shop", self.root / "out"
         write_files(self.repo, FILES)
         for patch in (
-            mock.patch("repo_atlas.export.find_headless_browser", return_value=None),
+            mock.patch("repo_atlas.output.export.find_headless_browser", return_value=None),
             # No setting of whoever runs the tests, and no program of theirs.
             mock.patch("repo_atlas.hesperia.config.os.environ", {}),
             mock.patch(
@@ -658,8 +658,10 @@ class RunnerTests(RepoCase):
 
     def test_png_figures(self):
         with (
-            mock.patch("repo_atlas.export.find_headless_browser", return_value=Path("browser")),
-            mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png") as draw,
+            mock.patch(
+                "repo_atlas.output.export.find_headless_browser", return_value=Path("browser")
+            ),
+            mock.patch("repo_atlas.output.export.rasterize_svg_bytes", return_value=b"png") as draw,
         ):
             result = self.run_agent(SPEC, brief=AtlasBrief(target="slides"))
             self.assertEqual(result.artifacts["architecture.png"], b"png")
@@ -741,7 +743,7 @@ class RunnerTests(RepoCase):
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
 
     def test_renders_with_maia(self):
-        from repo_atlas.reports import render_reports
+        from repo_atlas.output.reports import render_reports
 
         with mock.patch(
             "repo_atlas.hesperia.runner.render_reports", wraps=render_reports
@@ -835,7 +837,7 @@ class RunnerTests(RepoCase):
         self.assertFalse(session.exists() or blueprint.exists())
 
     def test_analyzes_the_repository_once_per_run(self):
-        from repo_atlas import analyzer as analyzer_mod
+        from repo_atlas.analysis import analyzer as analyzer_mod
 
         calls = 0
         real = analyzer_mod.analyze_repo
@@ -847,9 +849,9 @@ class RunnerTests(RepoCase):
 
         with (
             mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.content.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.project.content.analyze_repo", side_effect=counted),
             mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.dione.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.blueprint.validation.analyze_repo", side_effect=counted),
         ):
             result = self.run_agent(SPEC)
         self.assertTrue(result.valid)

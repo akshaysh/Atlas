@@ -7,8 +7,8 @@ Nothing is implemented here, and nothing here prints, asks or exits.
 
 from __future__ import annotations
 
-from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.design import (
+from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.output.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
     DesignProfile,
@@ -18,14 +18,14 @@ from repo_atlas.design import (
 )
 
 # The names of the export are not in ``__all__``, whose list of names is fixed.
-from repo_atlas.export import ExportError as ExportError
-from repo_atlas.export import export_static_artifacts as export_static_artifacts
-from repo_atlas.export import find_headless_browser as find_headless_browser
-from repo_atlas.export import resolve_svg_standalone as resolve_svg_standalone
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.html_report import render_html
-from repo_atlas.markdown import render_markdown
-from repo_atlas.reports import build_atlas
+from repo_atlas.output.export import ExportError as ExportError
+from repo_atlas.output.export import export_static_artifacts as export_static_artifacts
+from repo_atlas.output.export import find_headless_browser as find_headless_browser
+from repo_atlas.output.export import resolve_svg_standalone as resolve_svg_standalone
+from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.output.html_report import render_html
+from repo_atlas.output.markdown import render_markdown
+from repo_atlas.output.reports import build_atlas
 
 __all__ = [
     "BUILTIN_PRESETS",

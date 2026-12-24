@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from repo_atlas.brief import BRIEF_FILENAME, AtlasBrief
+from repo_atlas.analysis.system_map import STORY_FILENAME
 from repo_atlas.common.checks import (
     SENTENCE_CHARS,
     SUBJECT_CHARS,
@@ -22,7 +22,7 @@ from repo_atlas.common.checks import (
     json_copy,
 )
 from repo_atlas.common.files import read_json, read_repo_json, resolve_local, write_json
-from repo_atlas.system_map import STORY_FILENAME
+from repo_atlas.project.brief import BRIEF_FILENAME, AtlasBrief
 
 MAIN_ROUTE = "Main route"
 

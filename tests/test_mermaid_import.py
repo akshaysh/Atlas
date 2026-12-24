@@ -2,12 +2,12 @@ import json
 import unittest
 
 from repo_atlas import calypso
-from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.blueprint import ARCH_FILENAME, load_arch_spec
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.markdown import render_dependency_mermaid, render_flow_mermaid
-from repo_atlas.mermaid_import import import_mermaid
-from repo_atlas.models import Dependency, Flow, RepoGraph
+from repo_atlas.analysis.models import Dependency, Flow, RepoGraph
+from repo_atlas.blueprint.mermaid_import import import_mermaid
+from repo_atlas.blueprint.spec import ARCH_FILENAME, load_arch_spec
+from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.output.markdown import render_dependency_mermaid, render_flow_mermaid
 from tests.helpers import TempDirCase, run_cli
 
 ARCH = """\

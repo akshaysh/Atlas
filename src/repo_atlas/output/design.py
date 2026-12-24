@@ -16,8 +16,8 @@ from dataclasses import asdict, dataclass, fields, replace
 from decimal import Decimal
 from pathlib import Path
 
-from repo_atlas.assets import read_asset
 from repo_atlas.common.files import read_json, reject_network, resolve_local
+from repo_atlas.output.assets import read_asset
 
 SCHEMA_VERSION = 2
 _VERSIONS = (1, 2)

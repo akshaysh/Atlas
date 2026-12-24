@@ -16,25 +16,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import PurePosixPath
 
-from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.blueprint import ArchitectureDiagram, FlowchartDiagram
-from repo_atlas.brief import AtlasBrief
-from repo_atlas.common.text import clean_text, counted, escape_text
-from repo_atlas.content import pyproject_of, scoped_area
-from repo_atlas.design import (
-    BUILTIN_PRESETS,
-    DesignProfile,
-    load_profile,
-    render_tokens_css,
-)
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.map_view import docstring_hints, render_map
-from repo_atlas.models import RepoGraph
-from repo_atlas.system_map import (
-    SystemMap,
-    build_map,
-)
-from repo_atlas.views import (
+from repo_atlas.analysis.models import RepoGraph
+from repo_atlas.analysis.system_map import SystemMap, build_map
+from repo_atlas.analysis.views import (
     AreaDetailView,
     AtlasViews,
     FactsSummary,
@@ -43,6 +27,19 @@ from repo_atlas.views import (
     MainRouteView,
     build_atlas_views,
 )
+from repo_atlas.blueprint.spec import ArchitectureDiagram, FlowchartDiagram
+from repo_atlas.common.text import clean_text, counted, escape_text
+from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.output.design import (
+    BUILTIN_PRESETS,
+    DesignProfile,
+    load_profile,
+    render_tokens_css,
+)
+from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.output.map_view import docstring_hints, render_map
+from repo_atlas.project.brief import AtlasBrief
+from repo_atlas.project.content import pyproject_of, scoped_area
 
 # Follows the profile's tokens. Every color here has to be one of those variables.
 _CSS = """

@@ -10,14 +10,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
-from repo_atlas.analyzer import _cycles, analyze_repo
-from repo_atlas.blueprint import load_arch_spec
-from repo_atlas.brief import AREA_PREFIX, AtlasBrief
-from repo_atlas.common.checks import as_list, as_object
-from repo_atlas.common.files import read_pyproject, resolve_local
-from repo_atlas.models import RepoGraph
-from repo_atlas.session import MAIN_ROUTE, AtlasSession, SessionOverrides, _story
-from repo_atlas.system_map import (
+from repo_atlas.analysis.analyzer import _cycles, analyze_repo
+from repo_atlas.analysis.models import RepoGraph
+from repo_atlas.analysis.system_map import (
     STORY_FILENAME,
     Band,
     SystemMap,
@@ -27,7 +22,12 @@ from repo_atlas.system_map import (
     build_map,
     load_map_files,
 )
-from repo_atlas.views import AtlasViews, build_atlas_views
+from repo_atlas.analysis.views import AtlasViews, build_atlas_views
+from repo_atlas.blueprint.spec import load_arch_spec
+from repo_atlas.common.checks import as_list, as_object
+from repo_atlas.common.files import read_pyproject, resolve_local
+from repo_atlas.project.brief import AREA_PREFIX, AtlasBrief
+from repo_atlas.project.session import MAIN_ROUTE, AtlasSession, SessionOverrides, _story
 
 
 @dataclass(frozen=True)

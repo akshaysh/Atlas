@@ -21,19 +21,21 @@ from dataclasses import replace
 from pathlib import Path
 
 from repo_atlas import __version__
-from repo_atlas.blueprint import ARCH_FILENAME
-from repo_atlas.brief import (
-    AREA_PREFIX,
-    AUDIENCES,
-    BRIEF_FILENAME,
-    SCOPES,
-    TARGETS,
-    AtlasBrief,
-    load_brief,
-)
+from repo_atlas.analysis.system_map import AREAS_FILENAME, DETAIL_LEVELS, STORY_FILENAME
+from repo_atlas.blueprint.mermaid_import import MODES
+from repo_atlas.blueprint.spec import ARCH_FILENAME
 from repo_atlas.calypso import build_llm_context, import_mermaid
-from repo_atlas.content import AtlasContent, load_content
-from repo_atlas.design import (
+from repo_atlas.dione import validate_arch_spec
+from repo_atlas.hesperia import (
+    BACKENDS,
+    AgentRunError,
+    AgentRunResult,
+    LocalDirPublisher,
+    load_agent_config,
+    run_atlas_agent,
+)
+from repo_atlas.hesperia.publish import encode_artifact
+from repo_atlas.output.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
     PROFILE_FILENAME,
@@ -44,25 +46,25 @@ from repo_atlas.design import (
     render_tokens_css,
     weak_contrast,
 )
-from repo_atlas.dione import validate_arch_spec
-from repo_atlas.export import (
+from repo_atlas.output.export import (
     TARGET_SIZES,
     THEMES,
     ExportError,
     export_figures,
 )
-from repo_atlas.hesperia import (
-    BACKENDS,
-    AgentRunError,
-    AgentRunResult,
-    LocalDirPublisher,
-    load_agent_config,
-    run_atlas_agent,
+from repo_atlas.output.reports import atlas_profile, render_reports
+from repo_atlas.output.style_lint import lint_file
+from repo_atlas.project.brief import (
+    AREA_PREFIX,
+    AUDIENCES,
+    BRIEF_FILENAME,
+    SCOPES,
+    TARGETS,
+    AtlasBrief,
+    load_brief,
 )
-from repo_atlas.hesperia.publish import encode_artifact
-from repo_atlas.mermaid_import import MODES
-from repo_atlas.reports import atlas_profile, render_reports
-from repo_atlas.session import (
+from repo_atlas.project.content import AtlasContent, load_content
+from repo_atlas.project.session import (
     AtlasSession,
     create_session,
     export_repo_config,
@@ -70,8 +72,6 @@ from repo_atlas.session import (
     refine_session,
     save_session,
 )
-from repo_atlas.style_lint import lint_file
-from repo_atlas.system_map import AREAS_FILENAME, DETAIL_LEVELS, STORY_FILENAME
 
 SESSION_FILENAME = "atlas-session.json"
 

@@ -8,9 +8,11 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import brief as brief_module
-from repo_atlas import session as session_module
-from repo_atlas.brief import (
+from repo_atlas.analysis.models import Module, RepoGraph
+from repo_atlas.analysis.system_map import build_map, load_map_files
+from repo_atlas.project import brief as brief_module
+from repo_atlas.project import session as session_module
+from repo_atlas.project.brief import (
     AUDIENCES,
     BRIEF_FILENAME,
     SCOPES,
@@ -18,8 +20,7 @@ from repo_atlas.brief import (
     AtlasBrief,
     load_brief,
 )
-from repo_atlas.models import Module, RepoGraph
-from repo_atlas.session import (
+from repo_atlas.project.session import (
     AtlasSession,
     SessionOverrides,
     SessionRevision,
@@ -29,7 +30,6 @@ from repo_atlas.session import (
     refine_session,
     save_session,
 )
-from repo_atlas.system_map import build_map, load_map_files
 from tests.helpers import TempDirCase
 
 STORY = ".atlas-story.json"

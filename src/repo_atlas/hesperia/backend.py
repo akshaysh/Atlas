@@ -6,8 +6,8 @@ import json
 import re
 from typing import Protocol
 
-from repo_atlas.brief import AtlasBrief
 from repo_atlas.hesperia.tools import AtlasToolset
+from repo_atlas.project.brief import AtlasBrief
 
 MAX_DETAIL = 500
 

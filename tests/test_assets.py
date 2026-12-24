@@ -4,8 +4,8 @@ import unittest
 from importlib.resources import files
 from xml.etree import ElementTree
 
-from repo_atlas.assets import icon, icon_html, read_asset
-from repo_atlas.design import (
+from repo_atlas.output.assets import icon, icon_html, read_asset
+from repo_atlas.output.design import (
     _CONTRAST,
     BUILTIN_PRESETS,
     load_profile,

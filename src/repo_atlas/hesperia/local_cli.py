@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
-from repo_atlas.brief import AtlasBrief
 from repo_atlas.common.checks import check_choice
 from repo_atlas.common.files import resolve_local
 from repo_atlas.hesperia.backend import (
@@ -27,6 +26,7 @@ from repo_atlas.hesperia.backend import (
 )
 from repo_atlas.hesperia.config import AgentConfig
 from repo_atlas.hesperia.tools import _SENSITIVE_NAMES, AtlasToolset, redact_secrets
+from repo_atlas.project.brief import AtlasBrief
 
 # -- environment and command -----------------------------------------------
 

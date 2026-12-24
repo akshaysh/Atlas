@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from repo_atlas import hesperia
-from repo_atlas.blueprint import ARCH_FILENAME
+from repo_atlas.analysis.models import RepoGraph
+from repo_atlas.blueprint.spec import ARCH_FILENAME
 from repo_atlas.hesperia import (
     BACKENDS,
     CONFIG_FILENAME,
@@ -20,8 +21,7 @@ from repo_atlas.hesperia import (
     read_repo_file,
     redact_secrets,
 )
-from repo_atlas.models import RepoGraph
-from repo_atlas.session import create_session, refine_session
+from repo_atlas.project.session import create_session, refine_session
 from tests.helpers import TempDirCase, make_reparse_point
 
 # Put together here, so that no scanner takes them for real ones.

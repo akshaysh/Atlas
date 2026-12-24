@@ -9,9 +9,10 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas import arch_view, flow_view
-from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.blueprint import (
+from repo_atlas.analysis.models import Dependency, Flow, Module, RepoGraph
+from repo_atlas.analysis.system_map import build_map
+from repo_atlas.analysis.views import MainRouteView, RouteStep, build_atlas_views
+from repo_atlas.blueprint.spec import (
     ARCH_EDGE_KINDS,
     ARCH_FILENAME,
     ARCH_NODE_KINDS,
@@ -27,12 +28,11 @@ from repo_atlas.blueprint import (
     load_arch_spec,
 )
 from repo_atlas.common.text import text_width
-from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile
-from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.models import Dependency, Flow, Module, RepoGraph
-from repo_atlas.style_lint import lint_artifact
-from repo_atlas.system_map import build_map
-from repo_atlas.views import MainRouteView, RouteStep, build_atlas_views
+from repo_atlas.output import arch_view, flow_view
+from repo_atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.output.design import BUILTIN_PRESETS, BrandMeta, load_profile
+from repo_atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.output.style_lint import lint_artifact
 from tests.helpers import Page, TempDirCase, make_reparse_point
 
 EVIL = "<script>alert('x')</script>\"&"

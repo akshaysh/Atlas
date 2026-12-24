@@ -16,19 +16,24 @@ import warnings
 from collections import defaultdict
 from pathlib import Path
 
-from repo_atlas.analyzer import analyze_repo
-from repo_atlas.blueprint import arch_schema
-from repo_atlas.common.files import MAX_FILE_BYTES, is_link, resolve_local
-from repo_atlas.common.text import clean_text
-from repo_atlas.content import mapped_repo, pyproject_of
-from repo_atlas.map_view import docstring_hints
+from repo_atlas.analysis.analyzer import analyze_repo
+from repo_atlas.analysis.models import Module, RepoGraph
+from repo_atlas.analysis.system_map import SystemMap, build_map
+from repo_atlas.analysis.views import (
+    _areas_passed,
+    _is_test_or_doc,
+    _locate_areas,
+    build_atlas_views,
+)
 
 # Not in ``__all__``, whose list of names is fixed.
-from repo_atlas.mermaid_import import import_mermaid as import_mermaid
-from repo_atlas.models import Module, RepoGraph
-from repo_atlas.session import AtlasSession
-from repo_atlas.system_map import SystemMap, build_map
-from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
+from repo_atlas.blueprint.mermaid_import import import_mermaid as import_mermaid
+from repo_atlas.blueprint.spec import arch_schema
+from repo_atlas.common.files import MAX_FILE_BYTES, is_link, resolve_local
+from repo_atlas.common.text import clean_text
+from repo_atlas.output.map_view import docstring_hints
+from repo_atlas.project.content import mapped_repo, pyproject_of
+from repo_atlas.project.session import AtlasSession
 
 __all__ = [
     "RepoGraph",

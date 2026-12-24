@@ -20,7 +20,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from repo_atlas.assets import icon_html
+from repo_atlas.analysis.system_map import Area, Band, Connection, SystemMap
 from repo_atlas.common.text import (
     ELLIPSIS,
     clean_text,
@@ -33,7 +33,7 @@ from repo_atlas.common.text import (
     shorten_path,
     text_width,
 )
-from repo_atlas.system_map import Area, Band, Connection, SystemMap
+from repo_atlas.output.assets import icon_html
 
 # Every measurement is in pixels, and those of the layout are on a 4px grid.
 _GRID = 4

@@ -13,6 +13,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from repo_atlas.analysis.models import RepoGraph
 from repo_atlas.common.checks import (
     SENTENCE_CHARS,
     SUBJECT_CHARS,
@@ -23,7 +24,6 @@ from repo_atlas.common.checks import (
     optional_text,
 )
 from repo_atlas.common.files import read_repo_json
-from repo_atlas.models import RepoGraph
 
 AREAS_FILENAME = ".atlas-areas.json"
 STORY_FILENAME = ".atlas-story.json"

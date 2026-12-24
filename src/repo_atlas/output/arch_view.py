@@ -23,7 +23,10 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from repo_atlas.blueprint import (
+from repo_atlas.analysis.models import Module, RepoGraph
+from repo_atlas.analysis.system_map import _ENTRY_POINTS, SystemMap, _is_test
+from repo_atlas.analysis.views import _locate_areas
+from repo_atlas.blueprint.spec import (
     ARCH_FILENAME,
     ArchEdge,
     ArchitectureDiagram,
@@ -33,8 +36,7 @@ from repo_atlas.blueprint import (
 )
 from repo_atlas.common.checks import as_object
 from repo_atlas.common.text import counted, escape_text
-from repo_atlas.models import Module, RepoGraph
-from repo_atlas.svg import (
+from repo_atlas.output.svg import (
     MIN_WIDTH,
     diagram_panel,
     draw_arrow,
@@ -47,8 +49,6 @@ from repo_atlas.svg import (
     pill_width,
     shape_swatch,
 )
-from repo_atlas.system_map import _ENTRY_POINTS, SystemMap, _is_test
-from repo_atlas.views import _locate_areas
 
 _LAST_COLUMN = 3  # the highest that is worked out here
 _MAX_SUBSYSTEMS = 4

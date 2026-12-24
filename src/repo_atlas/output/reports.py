@@ -7,12 +7,12 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from repo_atlas.brief import AtlasBrief, load_brief
-from repo_atlas.content import AtlasContent, load_content
-from repo_atlas.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, load_profile
-from repo_atlas.html_report import render_html
-from repo_atlas.markdown import render_markdown
-from repo_atlas.session import AtlasSession
+from repo_atlas.output.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, load_profile
+from repo_atlas.output.html_report import render_html
+from repo_atlas.output.markdown import render_markdown
+from repo_atlas.project.brief import AtlasBrief, load_brief
+from repo_atlas.project.content import AtlasContent, load_content
+from repo_atlas.project.session import AtlasSession
 
 
 def build_atlas(

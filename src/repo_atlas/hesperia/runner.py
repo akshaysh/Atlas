@@ -16,13 +16,10 @@ from pathlib import Path
 from typing import Literal, cast
 
 from repo_atlas import dione
-from repo_atlas.blueprint import ARCH_FILENAME, load_arch_spec
-from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.analysis.models import RepoGraph
+from repo_atlas.blueprint.spec import ARCH_FILENAME, load_arch_spec
 from repo_atlas.common.checks import json_copy
 from repo_atlas.common.files import resolve_local, write_json
-from repo_atlas.content import load_content, original_names, renamed_links
-from repo_atlas.design import DesignProfile
-from repo_atlas.export import TARGET_SIZES, export_figures
 from repo_atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
 from repo_atlas.hesperia.config import AgentConfig, load_agent_config
 from repo_atlas.hesperia.local_cli import LocalCLIBackend
@@ -34,9 +31,12 @@ from repo_atlas.hesperia.publish import (
     path_key,
 )
 from repo_atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
-from repo_atlas.models import RepoGraph
-from repo_atlas.reports import atlas_profile, render_reports
-from repo_atlas.session import (
+from repo_atlas.output.design import DesignProfile
+from repo_atlas.output.export import TARGET_SIZES, export_figures
+from repo_atlas.output.reports import atlas_profile, render_reports
+from repo_atlas.project.brief import AtlasBrief, load_brief
+from repo_atlas.project.content import load_content, original_names, renamed_links
+from repo_atlas.project.session import (
     AtlasSession,
     create_session,
     load_session,

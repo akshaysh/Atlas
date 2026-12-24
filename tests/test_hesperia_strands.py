@@ -11,17 +11,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.brief import AtlasBrief
 from repo_atlas.hesperia import (
     AgentConfig,
     AgentRunError,
     AtlasToolset,
     run_atlas_agent,
 )
-from repo_atlas.hesperia.strands_backend import (
-    StrandsBedrockBackend,
-    agentcore_handler,
-)
+from repo_atlas.hesperia.strands_backend import StrandsBedrockBackend, agentcore_handler
+from repo_atlas.project.brief import AtlasBrief
 from tests.helpers import ROOT
 from tests.test_hesperia_runner import (
     BROKEN,
@@ -327,8 +324,8 @@ class HandlerTests(StrandsCase):
             )
 
         with (
-            mock.patch("repo_atlas.export.find_headless_browser", return_value=Path("edge")),
-            mock.patch("repo_atlas.export.export_static_artifacts", side_effect=export),
+            mock.patch("repo_atlas.output.export.find_headless_browser", return_value=Path("edge")),
+            mock.patch("repo_atlas.output.export.export_static_artifacts", side_effect=export),
         ):
             artifacts = self.handle(SPEC, brief={"target": "slides"})["artifacts"]
         for name in SVG_NAMES:

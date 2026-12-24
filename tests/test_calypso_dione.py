@@ -8,14 +8,14 @@ from dataclasses import FrozenInstanceError
 from unittest import mock
 
 from repo_atlas import calypso, dione, maia
-from repo_atlas.blueprint import (
+from repo_atlas.blueprint.spec import (
     ARCH_FILENAME,
     FLOW_EDGE_KINDS,
     FLOW_NODE_KINDS,
     arch_schema,
     load_arch_spec,
 )
-from repo_atlas.session import create_session, refine_session
+from repo_atlas.project.session import create_session, refine_session
 from tests.helpers import ROOT, TempDirCase, run_cli
 
 FILES = {

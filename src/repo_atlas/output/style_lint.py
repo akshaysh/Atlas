@@ -21,7 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 
-from repo_atlas.design import DesignProfile
+from repo_atlas.output.design import DesignProfile
 
 NO_EXTERNAL_ASSETS = "no-external-assets"
 NO_SHADOWS = "no-shadows"

@@ -4,7 +4,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from repo_atlas.analyzer import analyze_repo
+from repo_atlas.analysis.analyzer import analyze_repo
 from tests.helpers import write_files
 
 

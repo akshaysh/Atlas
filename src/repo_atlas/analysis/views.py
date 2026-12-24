@@ -12,10 +12,8 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 
-from repo_atlas.brief import AtlasBrief
-from repo_atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
-from repo_atlas.models import Flow, Module, RepoGraph
-from repo_atlas.system_map import (
+from repo_atlas.analysis.models import Flow, Module, RepoGraph
+from repo_atlas.analysis.system_map import (
     STORY_FILENAME,
     SystemMap,
     _automatic_scope,
@@ -26,6 +24,8 @@ from repo_atlas.system_map import (
     _is_test,
     _matches,
 )
+from repo_atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
+from repo_atlas.project.brief import AtlasBrief
 
 _MAX_ROUTE_STEPS = 8
 _TEST_FILES = {"test.py", "tests.py"}

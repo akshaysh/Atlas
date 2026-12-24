@@ -23,6 +23,21 @@ If you are also working on the optional AWS Bedrock / Strands backend:
 pip install -e ".[strands,dev]"
 ```
 
+## Where things are
+
+| In `src/repo_atlas/` | What it holds |
+| --- | --- |
+| `cli.py` | The `atlas` command |
+| `calypso.py`, `dione.py`, `maia.py` | The documented Python API; import from here, as other modules may move |
+| `analysis/` | Reading a repository: modules, calls, entrypoints, areas |
+| `blueprint/` | The format of `.atlas-arch.json`, checking it, importing Mermaid |
+| `project/` | The brief, sessions, and the content that all reports share |
+| `output/` | Design profiles, diagrams, reports, figures, the style check |
+| `hesperia/` | The agent and its backends; the package itself is also part of the documented API |
+| `common/` | Safe file access, checks of JSON data, text measuring; imports no other part of Atlas |
+
+Tests share their setup in `tests/helpers.py`.
+
 ## Python coding style guide
 
 All Python code in `src/` and `tests/` follows these references, in order of precedence:
