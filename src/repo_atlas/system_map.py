@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from collections import Counter
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
@@ -25,6 +26,13 @@ _LIMITS = {"areas": 9, "lines": 12}
 _AREAS_PER_ROW = 4
 _NAME_WORDS = 3
 _ROLE_CHARS = 50
+_SUBJECT_CHARS = 60
+_BAND_NAME_CHARS = 60
+_SENTENCE_CHARS = 200
+_NOTE_CHARS = 100
+_MAX_FILE_BYTES = 256 * 1024
+# Windows sets this bit in the tag of everything that stands for another file.
+_NAME_SURROGATE = 0x20000000
 _MIN_AREAS_FOR_FOUNDATIONS = 4
 
 _ENTRY_STEMS = {"__main__", "main", "cli", "app"}
@@ -170,7 +178,10 @@ class _Story:
 
 
 def load_map_files(repo_root: Path | str) -> tuple[dict | None, dict | None]:
-    """The areas and story files of a repository, or None for a missing one."""
+    """The areas and story files of a repository, or None for a missing one.
+
+    Raises ``ValueError`` for a file that is a link, too large or not a JSON object.
+    """
     root = Path(repo_root)
     return _load(root, AREAS_FILENAME), _load(root, STORY_FILENAME)
 
@@ -236,14 +247,26 @@ def _load(root: Path, filename: str) -> dict | None:
     if not os.path.lexists(root / filename):
         return None
     try:
-        # Neither contact a network share nor read a file outside the repository.
-        path = _resolve_local(root / filename)
-        if not path.is_relative_to(_resolve_local(root)):
-            raise ValueError("it is a link that leads out of the repository")
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        # The root may be reached through a link, but not one to a network share.
+        path = _resolve_local(root) / filename
+        if _is_link(path):
+            raise ValueError("it is a link")
+        with path.open("rb") as file:
+            content = file.read(_MAX_FILE_BYTES + 1)
+        if len(content) > _MAX_FILE_BYTES:
+            raise ValueError(f"it is larger than {_MAX_FILE_BYTES} bytes")
+        data = json.loads(content.decode("utf-8-sig"))
     except (OSError, ValueError, RecursionError) as error:
         raise ValueError(f"cannot read {filename}: {error}") from error
     return _object(data, filename)
+
+
+def _is_link(path: Path) -> bool:
+    """Whether ``path`` is a symbolic link, a junction or a hard link."""
+    info = path.lstat()
+    return (stat.S_ISLNK(info.st_mode)
+            or bool(getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
+            or stat.S_ISREG(info.st_mode) and info.st_nlink > 1)
 
 
 def _object(value: object, where: str, allowed: Iterable[str] | None = None) -> dict:
@@ -261,21 +284,25 @@ def _list(value: object, where: str) -> list:
     return value
 
 
-def _text(value: object, where: str) -> str:
+def _text(value: object, where: str, max_chars: int | None = None) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{where} must be a non-empty string")
+    if max_chars is not None and len(value) > max_chars:
+        raise ValueError(f"{where} has more than {max_chars} characters")
     if not value.isprintable():
         raise ValueError(f"{where} contains characters that cannot be printed: {value!r}")
     return value
 
 
-def _optional_text(data: dict, key: str, where: str) -> str:
+def _optional_text(data: dict, key: str, where: str, max_chars: int) -> str:
     """The text at ``key``, which may be missing or empty."""
-    return _text(data[key], f"{key} of {where}") if data.get(key, "") != "" else ""
+    if data.get(key, "") == "":
+        return ""
+    return _text(data[key], f"{key} of {where}", max_chars)
 
 
-def _name(value: object, where: str) -> str:
-    name = _text(value, where)
+def _name(value: object, where: str, max_chars: int | None = None) -> str:
+    name = _text(value, where, max_chars)
     if len(name.split()) > _NAME_WORDS:
         raise ValueError(f"{where} has more than {_NAME_WORDS} words: {name!r}")
     return name
@@ -301,8 +328,9 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
         band_id = _text(item.get("id"), f"id of {label}")
         if band_id in bands:
             raise ValueError(f"{where} has two bands with the id {band_id!r}")
-        bands[band_id] = _StoryBand(band_id, _name(item.get("name"), f"name of {label}"),
-                                    _optional_text(item, "note", label))
+        bands[band_id] = _StoryBand(
+            band_id, _name(item.get("name"), f"name of {label}", _BAND_NAME_CHARS),
+            _optional_text(item, "note", label, _NOTE_CHARS))
 
     roles: dict[str, str] = {}
     band_of: dict[str, str] = {}
@@ -312,9 +340,7 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
         label = f"area {name!r} in {where}"
         if name in roles:
             raise ValueError(f"{label} is listed twice")
-        roles[name] = _optional_text(item, "role", label)
-        if len(roles[name]) > _ROLE_CHARS:
-            raise ValueError(f"role of {label} has more than {_ROLE_CHARS} characters")
+        roles[name] = _optional_text(item, "role", label, _ROLE_CHARS)
         if "band" in item:
             band = item["band"]
             if not isinstance(band, str) or band not in bands:
@@ -330,8 +356,9 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
 
     focus = data.get("focus")
     return _Story(
-        subject=_text(data["subject"], f"subject of {where}") if "subject" in data else None,
-        sentence=_optional_text(data, "sentence", where),
+        subject=(_text(data["subject"], f"subject of {where}", _SUBJECT_CHARS)
+                 if "subject" in data else None),
+        sentence=_optional_text(data, "sentence", where, _SENTENCE_CHARS),
         focus=None if focus is None else known_area(focus, f"focus of {where}"),
         bands=tuple(bands.values()),
         roles=roles,

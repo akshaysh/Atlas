@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import sys
@@ -492,6 +493,26 @@ class TestInvalidFiles(unittest.TestCase):
         self.assertEqual(build_map(self.graph, areas=self.areas, story=story).areas[0].role,
                          "x" * 50)
 
+    def test_limits_of_the_story_texts(self):
+        def story(field, text):
+            if field in ("subject", "sentence"):
+                return {field: text}
+            return {"bands": [{"id": "x", "name": "X", field: text}],
+                    "areas": [{"name": name, "band": "x"} for name in ("A", "Sub")]}
+
+        for field, limit, label in (
+                ("subject", 60, "subject of"), ("sentence", 200, "sentence of"),
+                ("name", 60, "name of band 1 in"), ("note", 100, "note of band 1 in")):
+            with self.subTest(field=field):
+                longest = "é" * limit
+                data = build_map(self.graph, areas=self.areas, story=story(field, longest))
+                self.assertIn(longest, (data.title, data.sentence,
+                                        *(b.name for b in data.bands),
+                                        *(b.note for b in data.bands)))
+                with self.assertRaisesRegex(
+                        ValueError, f"^{label} .atlas-story.json has more than {limit} char"):
+                    build_map(self.graph, areas=self.areas, story=story(field, longest + "é"))
+
 
 class TestLoadMapFiles(unittest.TestCase):
     def setUp(self):
@@ -518,22 +539,67 @@ class TestLoadMapFiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "atlas-areas"):
             load_map_files(self.root)
 
-    def test_link_out_of_the_repository(self):
-        outside = self.root.parent / "outside.json"
-        outside.write_text("{}", encoding="utf-8")
-        link = self.root / ".atlas-areas.json"
-        link.write_text("{}", encoding="utf-8")
-        real_readlink = os.readlink
+    def link(self, link, target):
+        """Link to a file or folder, with a junction where Windows allows no more."""
+        try:
+            link.symlink_to(target, target_is_directory=target.is_dir())
+        except OSError:
+            if os.name != "nt":
+                raise
+            import _winapi
+            _winapi.CreateJunction(str(target if target.is_dir() else target.parent), str(link))
 
-        def readlink(path, **kwargs):
-            # Not every system lets a test create a link, so this file acts as one.
-            if Path(path).name == link.name:
-                return str(outside)
-            return real_readlink(path, **kwargs)
+    def test_a_link_is_refused_wherever_it_leads(self):
+        inside, outside = self.root / "inside.json", self.root.parent / "outside.json"
+        for target in (inside, outside):
+            target.write_text("{}", encoding="utf-8")
+        gone = self.root / "gone"
+        for name in (".atlas-areas.json", ".atlas-story.json"):
+            path = self.root / name
+            for kind, make, target in (
+                    ("inside", self.link, inside), ("outside", self.link, outside),
+                    ("folder", self.link, self.root.parent), ("dangling", self.link, gone),
+                    ("hard link", lambda link, to: link.hardlink_to(to), inside)):
+                with self.subTest(name=name, kind=kind):
+                    if target == gone:
+                        gone.mkdir()
+                    make(path, target)
+                    if target == gone:
+                        gone.rmdir()
+                    with self.assertRaisesRegex(ValueError, f"{name}: it is a link"):
+                        load_map_files(self.root)
+                    # A junction is removed like a folder on some versions of Windows.
+                    try:
+                        path.unlink()
+                    except OSError:
+                        path.rmdir()
 
-        with mock.patch("os.readlink", readlink), self.assertRaisesRegex(
-                ValueError, "atlas-areas.*out of the repository"):
+    def test_a_root_reached_through_a_link_works(self):
+        (self.root / ".atlas-story.json").write_text("{}", encoding="utf-8")
+        linked = self.root.parent / "linked"
+        self.link(linked, self.root)
+        self.assertEqual(load_map_files(linked), (None, {}))
+
+    def test_size_limit(self):
+        for name in (".atlas-areas.json", ".atlas-story.json"):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(b"{}".ljust(262_144))
+                self.assertIn({}, load_map_files(self.root))
+                path.write_bytes(b"{}".ljust(262_145))
+                with self.assertRaisesRegex(ValueError, f"{name}.*larger than 262144 bytes"):
+                    load_map_files(self.root)
+                path.unlink()
+
+    def test_a_file_that_is_too_large_is_not_read_to_the_end(self):
+        path = self.root / ".atlas-areas.json"
+        path.write_bytes(b"{}")
+        stream = mock.MagicMock(wraps=io.BytesIO(b" " * 1_000_000))
+        stream.__enter__.return_value = stream
+        with mock.patch.object(Path, "open", return_value=stream), self.assertRaisesRegex(
+                ValueError, "atlas-areas.*larger"):
             load_map_files(self.root)
+        stream.read.assert_called_once_with(262_145)
 
 
 if __name__ == "__main__":
