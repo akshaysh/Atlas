@@ -37,6 +37,8 @@ from repo_atlas.project.brief import AtlasBrief
 from repo_atlas.project.content import AtlasContent
 
 THEMES = ("light", "dark")
+# Pixels of an image per pixel of the figure: 1 for a preview, 2 to stay sharp.
+SCALES = (1, 2)
 BROWSER_VARIABLE = "ATLAS_BROWSER"
 # Width and height of a figure for each target; None for the height that the drawing needs.
 TARGET_SIZES: dict[str, tuple[int, int | None]] = {
@@ -156,6 +158,11 @@ def resolve_svg_standalone(
     )
 
 
+def _check_scale(scale: int) -> None:
+    if type(scale) is not int or scale not in SCALES:
+        raise ValueError(f"scale must be {' or '.join(map(str, SCALES))}: {scale!r}")
+
+
 def _check_theme(theme: str) -> None:
     if theme not in THEMES:
         raise ValueError(f"unknown theme {theme!r}; valid: {', '.join(THEMES)}")
@@ -259,18 +266,23 @@ def rasterize_svg_bytes(
     width: int = 1200,
     height: int = 750,
     scale: int = 2,
+    image_format: str | None = None,
     browser: Path | None = None,
     timeout_seconds: float = 30.0,
 ) -> bytes:
     """``svg_text`` as a PNG or JPEG of ``width`` and ``height`` times ``scale`` pixels.
 
+    ``scale`` is 1, for a small preview, or 2. Raises ``ValueError`` for any other.
+    ``image_format`` is ``fmt`` by its name in ``export_figures``, and replaces it if given.
     ``browser`` is the one to use instead of that of ``find_headless_browser``. Raises
     ``ExportError`` if there is none or if it does not deliver an image in time.
     """
+    fmt = fmt if image_format is None else image_format
     if fmt not in _IMAGES:
         raise ValueError(f"unknown image format {fmt!r}; valid: {', '.join(_IMAGES)}")
-    for name, value in (("width", width), ("height", height), ("scale", scale)):
+    for name, value in (("width", width), ("height", height)):
         check_positive(name, value)
+    _check_scale(scale)
     browser = browser or find_headless_browser()
     if browser is None:
         raise ExportError(
@@ -335,14 +347,17 @@ def export_static_artifacts(
     views: AtlasViews | None = None,
     theme: str = "light",
     formats: Sequence[str] = ("svg",),
+    scale: int = 2,
     browser: Path | None = None,
 ) -> dict[str, bytes]:
     """``architecture.svg`` and ``flowchart.svg``, and an image of each per other format.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
-    the size for the target of ``brief``. Raises ``ValueError`` for invalid settings and
-    ``ExportError`` if an image is asked for and cannot be made.
+    the size for the target of ``brief``, and the images ``scale`` times as many pixels, 1 or 2.
+    Raises ``ValueError`` for invalid settings and ``ExportError`` if an image is asked for and
+    cannot be made.
     """
+    _check_scale(scale)
     formats = (formats,) if isinstance(formats, str) else tuple(formats)
     for fmt in formats:
         if fmt != "svg" and fmt not in _IMAGES:
@@ -372,7 +387,7 @@ def export_static_artifacts(
             assert size_match is not None
             across, down = map(int, size_match.groups())
             files[f"{name}.{extension}"] = rasterize_svg_bytes(
-                svg, fmt=fmt, width=across, height=down, browser=browser
+                svg, fmt=fmt, width=across, height=down, scale=scale, browser=browser
             )
     return files
 
@@ -384,9 +399,11 @@ def export_figures(
     theme: str = "light",
     png: bool = True,
     image_format: str = "png",
+    scale: int = 2,
 ) -> tuple[dict[str, bytes], str | None]:
     """The SVG figures of ``content``, and with ``png`` an image of each in ``image_format``.
 
+    The images have ``scale`` times the pixels of the figure, 1 or 2: others are a ``ValueError``.
     Returns ``(artifacts, notice)``. If no image can be made, there are only the SVG figures,
     and ``notice`` says why.
     """
@@ -401,6 +418,7 @@ def export_figures(
             views=content.views,
             theme=theme,
             formats=formats,
+            scale=scale,
             browser=browser,
         )
 

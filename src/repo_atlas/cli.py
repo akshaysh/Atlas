@@ -1,10 +1,12 @@
 """Command-line interface: analyze a repository and write its reports.
 
 ``init-profile`` and ``export-style`` manage the design profiles of the reports,
-and ``check-style`` checks an artifact against one. ``session`` keeps the choices behind
+and ``check-style`` checks an artifact against one. ``check-layout`` checks the geometry of
+the diagrams in a report or a figure. ``session`` keeps the choices behind
 the reports in a file, so that they can be refined step by step. ``context`` prints what
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
 ``import-mermaid`` makes a blueprint of a Mermaid flowchart.
+``diff`` compares the architecture of two commits, or of a commit and the working tree.
 ``export-images`` writes the diagrams as figures for a document or for slides.
 ``agent`` has Claude or Codex write the blueprint, and makes the reports of it.
 """
@@ -24,7 +26,13 @@ from repo_atlas import __version__
 from repo_atlas.analysis.system_map import AREAS_FILENAME, DETAIL_LEVELS, STORY_FILENAME
 from repo_atlas.blueprint.mermaid_import import MODES
 from repo_atlas.blueprint.spec import ARCH_FILENAME
-from repo_atlas.calypso import build_llm_context, import_mermaid
+from repo_atlas.calypso import (
+    build_llm_context,
+    diff_repo_refs,
+    import_mermaid,
+    render_diff_html,
+    render_diff_markdown,
+)
 from repo_atlas.dione import validate_arch_spec
 from repo_atlas.hesperia import (
     BACKENDS,
@@ -47,11 +55,13 @@ from repo_atlas.output.design import (
     weak_contrast,
 )
 from repo_atlas.output.export import (
+    SCALES,
     TARGET_SIZES,
     THEMES,
     ExportError,
     export_figures,
 )
+from repo_atlas.output.layout_check import check_layout
 from repo_atlas.output.reports import atlas_profile, render_reports
 from repo_atlas.output.style_lint import lint_file
 from repo_atlas.project.brief import (
@@ -122,12 +132,14 @@ def _parser() -> argparse.ArgumentParser:
         epilog="Other commands: 'atlas init-profile' writes a starter design profile, "
         "'atlas export-style' writes a profile's CSS and style guide, "
         "'atlas check-style' checks a file against a profile, "
+        "'atlas check-layout' checks the geometry of the diagrams in a file, "
         "'atlas export-images' writes the diagrams as SVG, PNG or JPEG figures, "
         "'atlas session' refines the reports step by step, "
         "'atlas agent' has Claude, Codex or Bedrock write the blueprint, "
         "'atlas context' prints the facts for a blueprint, "
-        "'atlas import-mermaid' makes one of a Mermaid flowchart and "
-        "'atlas validate-arch' checks one. "
+        "'atlas import-mermaid' makes one of a Mermaid flowchart, "
+        "'atlas validate-arch' checks one and "
+        "'atlas diff' compares the architecture of two commits. "
         "Use a path such as ./init-profile to analyze a directory of that name.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -231,6 +243,21 @@ def _check_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _layout_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atlas check-layout",
+        description="Check the diagrams in a report.html or an SVG file for boxes, lines and "
+        "labels that overlap, do not fit or are cut off. The exit status is 1 if there are "
+        "errors.",
+    )
+    parser.add_argument("artifact_path", help="HTML or SVG file to check")
+    parser.add_argument(
+        "--strict", action="store_true", help="the exit status is 1 for warnings as well"
+    )
+    parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
+    return parser
+
+
 def _images_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atlas export-images",
@@ -257,6 +284,14 @@ def _images_parser() -> argparse.ArgumentParser:
         choices=THEMES,
         default=THEMES[0],
         help="colors of the figures (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--scale",
+        type=int,
+        choices=SCALES,
+        default=2,
+        help="pixels of a PNG or JPEG per pixel of the figure: 1 for a small preview, "
+        "2 to stay sharp (default: %(default)s)",
     )
     _add_design(
         parser,
@@ -317,6 +352,54 @@ def _import_parser() -> argparse.ArgumentParser:
         help="arch for an architecture, flow for a flow, auto for a flow if the "
         "chart has a decision, or runs from top to bottom and has an oval, "
         "else an architecture (default: %(default)s)",
+    )
+    return parser
+
+
+def _diff_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atlas diff",
+        description="Compare the architecture of a repository at two Git refs: its areas, "
+        "modules, imports between areas and import cycles. The repository is only read.",
+    )
+    parser.add_argument("target_repo", metavar="repo", help="directory of the repository")
+    parser.add_argument("base_ref", help="commit, branch or tag to compare with")
+    parser.add_argument(
+        "head_ref",
+        nargs="?",
+        help="commit, branch or tag with the changes (default: the working tree)",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=SCOPES,
+        default=SCOPES[0],
+        help="full-repo includes tests and docs that are not on the map (default: %(default)s)",
+    )
+    _add_design(
+        parser,
+        f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}; "
+        "for html only",
+    )
+    parser.add_argument(
+        "--out",
+        metavar="FILE",
+        help="file to write, which replaces an existing one (default: print the report)",
+    )
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument(
+        "--format",
+        choices=("md", "html", "json"),
+        default="md",
+        help="md for Markdown with a Mermaid diagram, html for a page in the design profile, "
+        "or json (default: %(default)s)",
+    )
+    formats.add_argument(
+        "--json", action="store_const", const="json", dest="format", help="same as --format json"
+    )
+    parser.add_argument(
+        "--fail-on-new-cycles",
+        action="store_true",
+        help="the exit status is 1 if there are import cycles that the base does not have",
     )
     return parser
 
@@ -529,6 +612,7 @@ def _figures(
     theme: str = THEMES[0],
     png: bool = True,
     image_format: str = "png",
+    scale: int = 2,
 ) -> dict[str, bytes]:
     """The figures of ``content``; only the SVG files, with a notice, if no image can be made."""
     files, notice = export_figures(
@@ -537,6 +621,7 @@ def _figures(
         theme=theme,
         png=png,
         image_format=image_format,
+        scale=scale,
     )
     if notice:
         print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
@@ -556,6 +641,7 @@ def _export_images(args: argparse.Namespace) -> int:
         theme=args.theme,
         png=brief.target in TARGET_SIZES if args.format is None else args.format != "svg",
         image_format="jpeg" if args.format == "jpeg" else "png",
+        scale=args.scale,
     )
     _warn_contrast(profile)
     return _write(Path(args.out), files)
@@ -620,6 +706,30 @@ def _check_style(args: argparse.Namespace) -> int:
             )
         )
     return 1 if violations else 0
+
+
+def _check_layout(args: argparse.Namespace) -> int:
+    path = Path(args.artifact_path)
+    if not args.artifact_path or not path.is_file():
+        return _fail(f"not a file: {args.artifact_path!r}")
+    try:
+        report = check_layout(path)
+    except UnicodeDecodeError as error:
+        return _fail(f"{args.artifact_path!r} is not UTF-8 text: {error}")
+    if args.json:
+        print(_json(report.to_dict()), end="")
+    else:
+        for issue in report.issues:
+            print(_printable(f"{issue.severity}: {issue.diagram}: [{issue.rule}] {issue.message}"))
+            print(_printable(f"  fix: {issue.suggested_fix}"))
+        errors = sum(issue.severity == "error" for issue in report.issues)
+        print(
+            _printable(
+                f"{errors} error(s), {len(report.issues) - errors} warning(s) in "
+                f"{report.diagrams_checked} diagram(s) of {path}"
+            )
+        )
+    return 0 if (report.strict_valid if args.strict else report.valid) else 1
 
 
 def _context(args: argparse.Namespace) -> int:
@@ -695,6 +805,45 @@ def _import_mermaid(args: argparse.Namespace) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(encode_artifact(content))
     return _report("blueprint", path)
+
+
+def _diff(args: argparse.Namespace) -> int:
+    repo = _repository(args.target_repo)
+    _check_given(args, "out")
+    # Before the comparison, which takes longer, so that a wrong design fails at once.
+    profile = (
+        _chosen_profile(args, repo, load_brief(repo_root=repo)) if args.format == "html" else None
+    )
+    diff = diff_repo_refs(repo, args.base_ref, args.head_ref, scope=args.scope)
+    if profile is not None:
+        _warn_contrast(profile)
+        content = render_diff_html(diff, profile)
+    elif args.format == "json":
+        content = _json(diff.to_dict())
+    else:
+        content = render_diff_markdown(diff)
+    if args.out is None:
+        _print_artifact(content)
+    else:
+        path = Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encode_artifact(content))
+        _report("architecture diff", path)
+    if args.fail_on_new_cycles and diff.has_new_cycles:
+        return _fail(f"{len(diff.cycles_added)} new import cycle(s)")
+    return 0
+
+
+def _print_artifact(content: str) -> None:
+    """Print a document as UTF-8, whatever the encoding of a redirected output is."""
+    encoded = encode_artifact(content)
+    binary = getattr(sys.stdout, "buffer", None)
+    if binary is None:  # replaced by a stream of text
+        sys.stdout.write(encoded.decode("utf-8"))
+        return
+    sys.stdout.flush()
+    binary.write(encoded)
+    binary.flush()
 
 
 def _design_for(repo: Path, design: str) -> str:
@@ -869,10 +1018,12 @@ _COMMANDS = {
     "export-style": (_export_parser, _export_style),
     "export-images": (_images_parser, _export_images),
     "check-style": (_check_parser, _check_style),
+    "check-layout": (_layout_parser, _check_layout),
     "session": (_session_parser, _session),
     "context": (_context_parser, _context),
     "import-mermaid": (_import_parser, _import_mermaid),
     "validate-arch": (_validate_parser, _validate_arch),
+    "diff": (_diff_parser, _diff),
     "agent": (_agent_parser, _agent),
 }
 

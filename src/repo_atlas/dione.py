@@ -1,8 +1,8 @@
 """Dione: validation, linting and sessions.
 
-One place to import from for the brief, the sessions and the style linter, and
-``validate_arch_spec``, which checks whether a blueprint tells the whole story and not only
-whether it can be drawn. Nothing here prints, asks or exits.
+One place to import from for the brief, the sessions, the style linter and the layout
+checker, and ``validate_arch_spec``, which checks whether a blueprint tells the whole story
+and not only whether it can be drawn. Nothing here prints, asks or exits.
 """
 
 from __future__ import annotations
@@ -12,6 +12,9 @@ from repo_atlas.blueprint.validation import (
     ArchValidationResult,
     validate_arch_spec,
 )
+from repo_atlas.output.layout_check import LayoutIssue as LayoutIssue
+from repo_atlas.output.layout_check import LayoutReport as LayoutReport
+from repo_atlas.output.layout_check import check_layout as check_layout
 from repo_atlas.output.style_lint import StyleViolation, lint_artifact, lint_file
 from repo_atlas.project.brief import AtlasBrief, load_brief
 from repo_atlas.project.session import (
