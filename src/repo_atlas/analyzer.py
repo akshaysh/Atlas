@@ -38,6 +38,8 @@ _LAYER_WORDS = {
     },
 }
 
+_DOC_CHARS = 120
+
 _FunctionNode = (ast.FunctionDef, ast.AsyncFunctionDef)
 _NestedScope = (*_FunctionNode, ast.ClassDef, ast.Lambda)
 
@@ -225,6 +227,7 @@ class _Analyzer:
                 layer=_layer(source, has_routes=bool(routes)),
                 external_imports=tuple(sorted(external)),
                 lines=source.lines,
+                doc=_doc(source.tree),
             ))
 
         return RepoGraph(
@@ -1061,6 +1064,18 @@ def _is_main_guard(node: ast.AST) -> bool:
     sides = [test.left, test.comparators[0]]
     return (any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
             and any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides))
+
+
+def _doc(tree: ast.Module | None) -> str:
+    """The first non-empty line of a module's docstring, cleaned and shortened."""
+    docstring = ast.get_docstring(tree) if tree else None
+    for line in (docstring or "").splitlines():
+        # Escapes in the docstring can stand for anything, even lone surrogates.
+        printable = "".join(char if char.isprintable() else " " for char in line)
+        text = " ".join(printable.split())
+        if text:
+            return text[:_DOC_CHARS].rstrip()
+    return ""
 
 
 def _layer(source: _Source, *, has_routes: bool) -> str:
