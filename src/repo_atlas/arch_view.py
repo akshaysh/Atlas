@@ -708,10 +708,16 @@ def _columns(diagram: ArchitectureDiagram) -> dict[str, int]:
     columns = {node.id: given.get(node.id, 0) for node in diagram.nodes}
     last = max(_LAST_COLUMN, *given.values()) if given else _LAST_COLUMN
     forward = _without_cycles(list(columns), [(e.source, e.target) for e in diagram.edges])
+    has_out = {source for source, _ in forward}
+    has_in = {target for _, target in forward}
     for _ in range(last):
         for source, target in forward:
             if target not in given:
                 columns[target] = max(columns[target], min(columns[source] + 1, last))
+    for node in diagram.nodes:
+        if node.id not in given and node.id in has_in and node.id not in has_out:
+            if node.kind in ("store", "external"):
+                columns[node.id] = max(columns[node.id], min(last, max(columns.values(), default=0)))
     places = {column: index for index, column in enumerate(sorted(set(columns.values())))}
     return {name: places[column] for name, column in columns.items()}
 

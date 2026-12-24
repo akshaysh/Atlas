@@ -442,6 +442,21 @@ class TestCommands(RepoCase):
             dione.validate_arch_spec(self.repo, {"nodes": 1})
         self.assertEqual(out.getvalue(), "")
 
+    def test_density_warnings(self):
+        nodes = [{"id": "n0", "title": "Core", "kind": "focal", "area": "core", "column": 0}]
+        nodes += [
+            {"id": f"n{i}", "title": f"Svc {i}", "kind": "service", "area": "core", "column": 1}
+            for i in range(1, 13)
+        ]
+        edges = [{"source": "n0", "target": f"n{i}", "label": "CALL", "kind": "primary"} for i in range(1, 13)]
+        edges += [{"source": f"n{i}", "target": f"n{i + 1}", "label": "NEXT", "kind": "secondary"} for i in range(1, 8)]
+        result = dione.validate_arch_spec(self.repo, {"nodes": nodes, "edges": edges}, strict=True)
+        rules = {w.rule for w in result.warnings}
+        self.assertIn("too-many-nodes", rules)
+        self.assertIn("too-many-edges", rules)
+        self.assertIn("crowded-column", rules)
+        self.assertFalse(result.valid)
+
     def test_skill(self):
         skill = (_ROOT / ".agents/skills/repo-atlas/SKILL.md").read_text(encoding="utf-8")
         for text in ("atlas context", "atlas validate-arch", "--strict",

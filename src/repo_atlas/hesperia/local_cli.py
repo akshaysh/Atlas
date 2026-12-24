@@ -141,6 +141,12 @@ Rules:
 - Follow the JSON Schema in context.arch_schema, and keep to its recommended label limits.
 - State only what the code backs up. Never invent a node, an edge or a label.
 - Describe both the architecture (nodes, edges, zones) and the flow.
+- Keep the architecture concise and readable: 7-11 logical subsystems (at most 12 nodes and 18 \
+edges) grouped into 2-4 zones. Put fine-grained step-by-step detail and error branches in "flow", \
+not in the architecture.
+- Assign explicit integer "column" (0..4) on every architecture node left-to-right (e.g. 0: \
+external caller, 1: entry/planning, 2: focal core orchestrator, 3: execution/gates, 4: durable \
+state & external tools), with at most 4 nodes per column.
 - Every internal node has as "area" the exact name of one of context.areas; external nodes have \
 none. Each major area needs a node.
 - Exactly one node is "focal": the core orchestrator.

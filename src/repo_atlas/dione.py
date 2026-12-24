@@ -204,7 +204,40 @@ def _architecture_issues(diagram: ArchitectureDiagram,
                            "earlier node")
 
     yield from _unmapped_issues(diagram.nodes, system_map)
+    yield from _density_issues(diagram)
     yield from _label_issues("edge", diagram.edges)
+
+
+_MAX_RECOMMENDED_NODES = 12
+_MAX_RECOMMENDED_EDGES = 18
+_MAX_COLUMN_NODES = 4
+
+
+def _density_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValidationIssue]:
+    """Warn when an architecture blueprint is too dense or stacks too many boxes in one column."""
+    if len(diagram.nodes) > _MAX_RECOMMENDED_NODES:
+        yield _warning(
+            "too-many-nodes",
+            f"architecture has {len(diagram.nodes)} nodes (recommended <= {_MAX_RECOMMENDED_NODES}); "
+            "group fine-grained components into logical subsystems and keep step-by-step detail in flow",
+        )
+    if len(diagram.edges) > _MAX_RECOMMENDED_EDGES:
+        yield _warning(
+            "too-many-edges",
+            f"architecture has {len(diagram.edges)} edges (recommended <= {_MAX_RECOMMENDED_EDGES}); "
+            "keep primary control, artifact handoffs, and key return paths",
+        )
+    placed = arch_view._columns(diagram)
+    counts: dict[int, int] = {}
+    for col in placed.values():
+        counts[col] = counts.get(col, 0) + 1
+    for col, count in sorted(counts.items()):
+        if count > _MAX_COLUMN_NODES:
+            yield _warning(
+                "crowded-column",
+                f"architecture column {col} stacks {count} nodes (recommended <= {_MAX_COLUMN_NODES}); "
+                "assign explicit column 0..4 left-to-right so the diagram stays readable",
+            )
 
 
 def _unmapped_issues(nodes: Iterable[ArchNode],
