@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path, PureWindowsPath
 
-from repo_atlas.analyzer import _ignore_rules, _IgnoreRule
+from repo_atlas.analyzer import _ignore_rules, _IgnoreRule, _is_ignored_in_levels
 from repo_atlas.arch_view import arch_schema
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.calypso import build_llm_context
@@ -173,7 +173,7 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
         if name == ".git" or any(fnmatch.fnmatchcase(name, p) for p in _SENSITIVE_NAMES):
             raise ValueError(f"refused {rel_path!r}: it may contain credentials")
         is_dir = stat.S_ISDIR(path.lstat().st_mode)
-        if _is_ignored(levels, parts, is_dir):
+        if _is_ignored_in_levels(levels, parts, is_dir=is_dir):
             raise ValueError(f"refused {rel_path!r}: it is ignored by git")
         if not is_dir and index < len(asked.parts):
             raise ValueError(f"there is no file {rel_path!r}")
@@ -186,18 +186,6 @@ def _entry(folder: Path, name: str) -> os.DirEntry[str] | None:
     with os.scandir(folder) as entries:
         return next((entry for entry in entries
                      if os.path.normcase(entry.name) == os.path.normcase(name)), None)
-
-
-def _is_ignored(levels: list[list[_IgnoreRule]], parts: tuple[str, ...], is_dir: bool) -> bool:
-    """Whether git ignores a path, by the rules of each folder on the way to it.
-
-    As in git, the last rule of the innermost folder that has a matching one decides.
-    """
-    for depth, rules in reversed([*enumerate(levels)]):
-        for rule in reversed(rules):
-            if rule.matches(parts[depth:], is_dir):
-                return not rule.negated
-    return False
 
 
 @_redacted_errors()

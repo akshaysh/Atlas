@@ -111,8 +111,9 @@ class TestImports(AnalyzerTestCase):
         graph = self.analyze({
             "keep.py": "import dropped",
             **{f"{d}/dropped.py": "" for d in (
-                ".git", ".venv", "venv", "__pycache__", "node_modules",
-                ".rw2-clones", ".hidden")},
+                ".git", ".venv", "venv", "env", "ENV", "__pycache__", "node_modules",
+                ".rw2-clones", ".hidden", "build", "dist", "site-packages", "htmlcov",
+                "demo.egg-info")},
         })
         self.assertEqual(list(self.modules(graph)), ["keep"])
         self.assertEqual(graph["dependencies"], [])
@@ -125,6 +126,40 @@ class TestImports(AnalyzerTestCase):
             "d.py": "import a",
         })
         self.assertEqual(graph["cycles"], [["a", "b", "c"]])
+
+    def test_type_checking_and_lazy_imports_are_not_cycles(self):
+        graph = self.analyze({
+            "a.py": """
+                from typing import TYPE_CHECKING
+                if TYPE_CHECKING:
+                    import b
+                def run():
+                    import c
+                    return c
+            """,
+            "b.py": "import a",
+            "c.py": "import a",
+        })
+        self.assertEqual(graph["cycles"], [])
+        self.assertIn(("a", "b"), self.edges(graph))
+        self.assertIn(("a", "c"), self.edges(graph))
+
+    def test_not_type_checking_else_branch_is_not_a_cycle(self):
+        graph = self.analyze({
+            "a.py": """
+                import typing
+                if not typing.TYPE_CHECKING:
+                    x = 1
+                else:
+                    import b
+            """,
+            "b.py": "import a",
+        })
+        self.assertEqual(graph["cycles"], [])
+
+    def test_atlas_itself_has_no_cycles(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        self.assertEqual(analyze_repo(repo_root).cycles, ())
 
 
 class TestPackageExports(AnalyzerTestCase):
@@ -337,6 +372,91 @@ class TestFlows(AnalyzerTestCase):
         self.assertEqual(sorted(self.flows(graph)), [
             "GET /default", "GET,POST /items", "HEAD /h", "OPTIONS /o", "TRACE /t",
         ])
+
+    def test_router_and_blueprint_prefixes(self):
+        graph = self.analyze({
+            "app/__init__.py": "",
+            "app/users.py": """
+                from fastapi import APIRouter
+                router = APIRouter(prefix="/users")
+
+                @router.get("/{uid}")
+                def get_user(uid):
+                    pass
+
+                @router.get("/")
+                def list_users():
+                    pass
+            """,
+            "app/api.py": """
+                from fastapi import APIRouter
+                from .users import router as users_router
+                api_router = APIRouter(prefix="/v1")
+                api_router.include_router(users_router)
+            """,
+            "app/web.py": """
+                from flask import Blueprint
+                bp = Blueprint("web", __name__, url_prefix="/pages")
+
+                @bp.route("/home")
+                def home():
+                    pass
+            """,
+            "app/main.py": """
+                from fastapi import FastAPI
+                from flask import Flask
+                from . import api, web
+                app = FastAPI()
+                app.include_router(api.api_router, prefix="/api")
+                flask_app = Flask(__name__)
+                flask_app.register_blueprint(web.bp, url_prefix="/site")
+            """,
+        })
+        routes = sorted(f["label"] for f in graph["flows"] if f["kind"] == "http_route")
+        self.assertEqual(routes, [
+            "GET /api/v1/users/",
+            "GET /api/v1/users/{uid}",
+            "GET /site/pages/home",
+        ])
+
+    def test_pyproject_scripts_and_click_commands(self):
+        graph = self.analyze({
+            "pyproject.toml": """
+                [project]
+                name = "demo"
+                [project.scripts]
+                mytool = "demo.runner:start"
+                mytool-alias = "demo.runner:start"
+            """,
+            "src/demo/__init__.py": "",
+            "src/demo/core.py": "def work():\n    pass",
+            "src/demo/runner.py": """
+                from .core import work
+                def start():
+                    work()
+            """,
+            "src/demo/commands.py": """
+                import click
+                from .core import work
+
+                @click.group()
+                def cli():
+                    pass
+
+                @cli.command("build")
+                def build_cmd():
+                    work()
+            """,
+        })
+        flows = self.flows(graph)
+        self.assertEqual(flows["mytool (demo.runner)"]["steps"],
+                         ["demo.runner:start", "demo.core:work"])
+        self.assertNotIn("mytool-alias (demo.runner)", flows)
+        self.assertEqual(flows["build (demo.commands)"]["steps"],
+                         ["demo.commands:build_cmd", "demo.core:work"])
+        self.assertIn("cli (demo.commands)", flows)
+        self.assertEqual(self.modules(graph)["demo.runner"]["layer"], "entrypoint")
+        self.assertEqual(self.modules(graph)["demo.commands"]["layer"], "entrypoint")
 
     def test_cli_entrypoints(self):
         flows = self.flows(self.analyze(self.FILES))
@@ -633,9 +753,24 @@ class TestGitignore(AnalyzerTestCase):
         self.check("!venv/\n!node_modules/\n",
                    ["venv/a.py", "node_modules/b.py", "c.py"], ["c.py"])
 
-    def test_only_the_root_file_is_read(self):
-        graph = self.analyze({"x/.gitignore": "*.py", "x/a.py": ""})
-        self.assertEqual(len(graph["modules"]), 1)
+    def test_nested_gitignore_files(self):
+        graph = self.analyze({
+            ".gitignore": "*.py\n",
+            "drop.py": "",
+            "x/.gitignore": "!keep.py\n",
+            "x/drop.py": "",
+            "x/keep.py": "",
+            "y/.gitignore": "ignored.py\n",
+            "y/ignored.py": "",
+        })
+        self.assertEqual([m["path"] for m in graph["modules"]], ["x/keep.py"])
+        # A nested .gitignore does not affect sibling directories.
+        graph2 = self.analyze({
+            "x/.gitignore": "*.py\n",
+            "x/a.py": "",
+            "y/b.py": "",
+        })
+        self.assertEqual([m["path"] for m in graph2["modules"]], ["y/b.py"])
 
     def test_pathological_pattern_is_fast(self):
         self.check("*a" * 60 + "b\n" + "**/" * 60 + "b\n",

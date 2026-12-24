@@ -240,8 +240,8 @@ class TestHealth(ViewsTestCase):
     def test_tangles_and_cycles_are_separate(self):
         health = self.views().health
         self.assertEqual(health.area_tangles, (("core", "store"),))
-        self.assertEqual(health.file_cycles, (
-            ("pkg.core.plan", "pkg.core.run", "pkg.store.disk"),))
+        # disk.py imports plan lazily inside save(), so only top-level plan <-> run is a cycle.
+        self.assertEqual(health.file_cycles, (("pkg.core.plan", "pkg.core.run"),))
         self.assertIn(("tests.a", "tests.b"), self.views(brief=FULL).health.file_cycles)
 
     def test_unreadable(self):

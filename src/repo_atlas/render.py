@@ -1043,10 +1043,15 @@ def _without(graph: RepoGraph, paths: Iterable[str]) -> RepoGraph:
     modules = tuple(m for m in graph.modules if m.path not in excluded)
     gone = {m.name for m in graph.modules if m.path in excluded}
     dependencies = tuple(d for d in graph.dependencies if not gone & {d.source, d.target})
+    # Deleting modules cannot create new cycles; restrict to prior cycle members so
+    # lazy / TYPE_CHECKING imports never resurrect excluded cycles.
+    cyclic = {name for cycle in graph.cycles for name in cycle} - gone
     return replace(
         graph, modules=modules, dependencies=dependencies,
-        cycles=_cycles({m.name: m for m in modules},
-                       {(d.source, d.target) for d in dependencies}),
+        cycles=_cycles(
+            {m.name: m for m in modules if m.name in cyclic},
+            {(d.source, d.target) for d in dependencies
+             if d.source in cyclic and d.target in cyclic}),
         flows=tuple(
             replace(flow, steps=tuple(
                 step for step in flow.steps if step.rpartition(":")[0] not in gone))
