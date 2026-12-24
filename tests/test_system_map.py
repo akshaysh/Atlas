@@ -257,15 +257,16 @@ class TestAutomaticGrouping(unittest.TestCase):
         data = self.map_of({"pkg/__init__.py": "", "pkg/__main__.py": "from pkg import a",
                             "pkg/main.py": "", "pkg/a.py": "", "pkg/b.py": ""})
         self.assertEqual({a["name"]: a["paths"] for a in data["areas"]}, {
-            "Entry points": ["__main__.py", "main.py"], "a": ["a.py"], "b": ["b.py"]})
+            "Entry points": ["__main__.py", "main.py"], "a.py": ["a.py"],
+            "b.py": ["b.py"]})
 
     def test_loose_scripts(self):
         files = {"a.py": "import b", "b.py": "", "test_a.py": "", "tests/test_b.py": ""}
         data = self.map_of(files)
-        self.assertEqual((data["title"], list(by_name(data))), ("demo", ["a", "b"]))
+        self.assertEqual((data["title"], list(by_name(data))), ("demo", ["a.py", "b.py"]))
         self.assertEqual(data["left_out"], {"files": 2})
         data = self.map_of({f"src/{path}": text for path, text in files.items()})
-        self.assertEqual(list(by_name(data)), ["a", "b"])
+        self.assertEqual(list(by_name(data)), ["a.py", "b.py"])
 
     def test_nothing_to_map(self):
         cases = (({}, 0), ({"tests/test_a.py": ""}, 1), ({"pkg/__init__.py": ""}, 1))
@@ -286,7 +287,7 @@ class TestAutomaticGrouping(unittest.TestCase):
         lines = {f"m{i:02}.py": 100 + i for i in range(12)} | {"cli.py": 1}
         data = build_map(make_graph(files, lines=lines)).to_dict()
         self.assertEqual(list(by_name(data)), [
-            "Entry points", *(f"m{i:02}" for i in range(5, 12)), "Other"])
+            "Entry points", *(f"m{i:02}.py" for i in range(5, 12)), "Other"])
         self.assertEqual(by_name(data)["Other"]["paths"], [f"m{i:02}.py" for i in range(5)])
         self.assertEqual(by_name(data)["Other"]["line_count"], 510)
 
@@ -300,7 +301,7 @@ class TestAutomaticGrouping(unittest.TestCase):
         files = {"a.py": ["base.py"], "b.py": ["base.py"], "base.py": ()}
         self.assertEqual(build_map(make_graph(files)).foundations, ())
         graph = make_graph({**files, "c.py": ["b.py"]})
-        self.assertEqual(build_map(graph).foundations, ("base",))
+        self.assertEqual(build_map(graph).foundations, ("base.py",))
         graph = make_graph({**files, "c.py": (), "d.py": ()})
         self.assertEqual(build_map(graph).foundations, ())
 
@@ -321,8 +322,9 @@ class TestLayout(unittest.TestCase):
     def test_an_area_is_below_the_lowest_that_uses_it(self):
         graph = make_graph({"a.py": ["b.py", "c.py"], "b.py": ["c.py"], "c.py": ()})
         data = build_map(graph).to_dict()
-        self.assertEqual(bands(data), [("Entry", ["a"]), ("Level 2", ["b"]), ("Level 3", ["c"])])
-        self.assertEqual(drawn(data), {("a", "b"), ("b", "c")})
+        self.assertEqual(bands(data), [
+            ("Entry", ["a.py"]), ("Level 2", ["b.py"]), ("Level 3", ["c.py"])])
+        self.assertEqual(drawn(data), {("a.py", "b.py"), ("b.py", "c.py")})
         self.assertEqual(len(data["connections"]), 3)
 
     def test_long_band_continues_and_keeps_tangles_together(self):
@@ -339,8 +341,9 @@ class TestLayout(unittest.TestCase):
     def test_tangle_longer_than_a_row(self):
         graph = make_graph({f"{a}.py": [f"{b}.py"] for a, b in zip("abcde", "bcdea")})
         result = build_map(graph)
-        self.assertEqual(result.tangles, (tuple("abcde"),))
-        self.assertEqual(result.bands[0].rows, (tuple("abcd"), ("e",)))
+        names = tuple(f"{letter}.py" for letter in "abcde")
+        self.assertEqual(result.tangles, (names,))
+        self.assertEqual(result.bands[0].rows, (names[:4], names[4:]))
 
     def test_foundation_in_a_shared_story_band_stands_at_the_bottom(self):
         graph = make_graph({"a.py": ["b.py"], "b.py": (), "c.py": ()})
@@ -506,11 +509,18 @@ class TestLoadMapFiles(unittest.TestCase):
     def test_link_out_of_the_repository(self):
         outside = self.root.parent / "outside.json"
         outside.write_text("{}", encoding="utf-8")
-        try:
-            os.symlink(outside, self.root / ".atlas-areas.json")
-        except OSError:
-            self.skipTest("cannot create symlinks here")
-        with self.assertRaisesRegex(ValueError, "atlas-areas.*out of the repository"):
+        link = self.root / ".atlas-areas.json"
+        link.write_text("{}", encoding="utf-8")
+        real_readlink = os.readlink
+
+        def readlink(path, **kwargs):
+            # Not every system lets a test create a link, so this file acts as one.
+            if Path(path).name == link.name:
+                return str(outside)
+            return real_readlink(path, **kwargs)
+
+        with mock.patch("os.readlink", readlink), self.assertRaisesRegex(
+                ValueError, "atlas-areas.*out of the repository"):
             load_map_files(self.root)
 
 

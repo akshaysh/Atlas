@@ -450,8 +450,7 @@ def _automatic_groups(files: list[_File]) -> list[_Group]:
     if folders and loose:
         groups.append(_Group(_SHARED_FILES, [file.path for file in loose], loose))
     elif loose:
-        groups.extend(_Group(unique(file.path.removesuffix(".py")), [file.path], [file])
-                      for file in loose)
+        groups.extend(_Group(file.path, [file.path], [file]) for file in loose)
 
     if len(groups) <= _LIMITS["areas"]:
         return groups
