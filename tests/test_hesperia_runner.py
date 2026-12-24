@@ -934,7 +934,8 @@ class RunnerTests(RepoCase):
         # The given blueprint wins, and that of the repository is not even read.
         (self.repo / ARCH_FILENAME).write_text("broken", encoding="utf-8")
         self.assertEqual(
-            build_atlas(self.repo, arch_spec=SPEC)["report.html"], result.artifacts["report.html"]
+            build_atlas(self.repo, arch_spec=WRITTEN)["report.html"],
+            result.artifacts["report.html"],
         )
         with self.assertRaisesRegex(ValueError, "blueprint must be a JSON object"):
             build_atlas(self.repo, arch_spec=[])

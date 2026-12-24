@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from atlas.common.text import clean_text, escape_text, mono_width, shorten, text_width
 
@@ -15,6 +16,7 @@ Point = tuple[float, float]
 _HEAD_LENGTH, _HEAD_HALF = 8, 4
 _PILL_HEIGHT = 16
 MIN_WIDTH = 1200  # so that a small diagram is not blown up
+BYPASS_MARK = " *"  # after the title of a node that can be bypassed
 
 _BASE_CSS = """
 .canvas-card { background: var(--paper); color: var(--ink); border: 1px solid var(--rule);
@@ -55,9 +57,18 @@ def num(value: float) -> str:
     return f"{value:.1f}".removesuffix(".0")
 
 
-def fit_text(text: str, width: float, size: float) -> str:
-    """``text`` as escaped markup, shortened to ``width`` in the body font."""
-    return html.escape(shorten(clean_text(text), lambda t: text_width(t, size) <= width, 1))
+def can_be_bypassed(bypass: str) -> bool:
+    """Whether the ``bypass`` of a node or a rule says how to skip it."""
+    return bypass.strip().lower() not in ("", "none")
+
+
+def fit_text(text: str, width: float, size: float, mark: str = "") -> str:
+    """``text`` as escaped markup, shortened to ``width`` in the body font.
+
+    ``mark`` comes after it and is never cut off.
+    """
+    room = width - text_width(mark, size)
+    return html.escape(shorten(clean_text(text), lambda t: text_width(t, size) <= room, 1) + mark)
 
 
 def fit_mono(text: str, width: float) -> str:
@@ -121,18 +132,29 @@ def open_node(style: str, name: str, area: str) -> str:
     return f'<g class="{style}"{click}><title>{escape_text(name)}</title>'
 
 
-def line_swatch(style: str, text: str) -> str:
-    return (
-        f'<span><svg class="{style}" width="28" height="12" aria-hidden="true">'
-        f"{draw_arrow([(0, 6), (28, 6)])}</svg>{html.escape(text)}</span>"
-    )
+@dataclass(frozen=True)
+class Swatch:
+    """A kind of box or arrow in the legend: a small picture of it and its name."""
+
+    style: str
+    width: int
+    height: int
+    shape: str  # markup
+    text: str
+
+    def to_html(self) -> str:
+        return (
+            f'<span><svg class="{self.style}" width="{self.width}" height="{self.height}" '
+            f'aria-hidden="true">{self.shape}</svg>{html.escape(self.text)}</span>'
+        )
 
 
-def shape_swatch(style: str, shape: str, text: str) -> str:
-    return (
-        f'<span><svg class="{style}" width="24" height="14" aria-hidden="true">'
-        f"{shape}</svg>{html.escape(text)}</span>"
-    )
+def line_swatch(style: str, text: str) -> Swatch:
+    return Swatch(style, 28, 12, draw_arrow([(0, 6), (28, 6)]), text)
+
+
+def shape_swatch(style: str, shape: str, text: str) -> Swatch:
+    return Swatch(style, 24, 14, shape, text)
 
 
 def diagram_panel(
@@ -142,7 +164,7 @@ def diagram_panel(
     height: float,
     parts: Iterable[str],
     legend: str,
-    swatches: Iterable[str],
+    swatches: Iterable[Swatch],
 ) -> str:
     """The card around a drawing of ``width`` and ``height``, which is centered in it."""
     view = max(width, MIN_WIDTH)
@@ -155,7 +177,8 @@ def diagram_panel(
             f'role="group" aria-label="{html.escape(name)}">',
             *(part for part in parts if part),
             "</svg>",
-            f'<div class="legend-bar"><b>{html.escape(legend)}</b>{"".join(swatches)}</div>',
+            f'<div class="legend-bar"><b>{html.escape(legend)}</b>'
+            f"{''.join(swatch.to_html() for swatch in swatches)}</div>",
             "</div>",
         ]
     )

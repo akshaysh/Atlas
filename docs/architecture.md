@@ -48,6 +48,7 @@ Atlas (CLI & Public API)
 - **Six question-driven views:**
   - *Architect & leadership views:* **Architecture** (landscape 5-column left-to-right diagram with zones, role badges, orthogonal pill-labeled edges, and swatch legend) and **Flow** (shape-carries-type flowchart with ovals, rectangles, decision diamonds, and retry/stop branches).
   - *Developer views:* **Code Map** (component-to-code overview with capped Foundations), **Areas** (region view: callers, files + docstrings, dependencies), **Health** (tangles, parse errors, large files, apparently unused files), and **Index** (searchable file and import table).
+- **Notes on every export:** Figures and reports say what a diagram leaves out, which approvals can be bypassed, who wrote the blueprint, whether it passed the check, and the commit.
 - **Machine-friendly backup:** `report.md` always emits clean, unadorned Mermaid without theme directives so GitHub, editors, and coding agents can consume it directly.
 
 ### Hesperia — Standalone Dual-Backend Agent (`atlas.hesperia`)
@@ -57,7 +58,7 @@ Atlas (CLI & Public API)
 
 ## Security & Trust Boundaries
 
-1. **Static analysis only:** Target repositories are treated as untrusted input—parsed via `ast`, never imported or executed.
+1. **Static analysis only:** Target repositories are treated as untrusted input—parsed via `ast`, never imported or executed. Git reads the commit, and the snapshots of `atlas diff`, with the filters, hooks and file system monitor of the repository switched off and without the network.
 2. **Untrusted text escaping & CSS injection defense:** All repository paths, labels, docstrings, and profile tokens are validated and HTML-escaped.
 3. **Secret handling depends on the backend:**
    - *Every backend:* The static context packet, the validation feedback, and `--feedback` text are redacted before they reach a model, and the blueprint and artifacts are redacted again before publishing.

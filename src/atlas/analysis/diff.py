@@ -34,14 +34,13 @@ from atlas.analysis.views import _is_test_or_doc, _locate_areas, _plain
 from atlas.blueprint.spec import ARCH_FILENAME
 from atlas.common.checks import as_text, check_choice
 from atlas.common.files import read_repo_json
+from atlas.common.git import find_git, safe_environment
 from atlas.project.brief import SCOPES
 
 WORKTREE = "WORKTREE"  # the head ref that is shown for the working tree
 
 # All that the analysis reads, besides Python files.
 _CONFIG_FILES = {".gitignore", "pyproject.toml", AREAS_FILENAME, ARCH_FILENAME}
-# Set while a Git hook runs, these would lead Git to another repository or index.
-_GIT_LOCATION = {"GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_WORK_TREE"}
 _MAX_ERROR_CHARS = 500
 
 
@@ -161,58 +160,15 @@ def _check_ref(what: str, ref: object) -> None:
         raise ValueError(f"{what} must not start with '-': {ref!r}")
 
 
-def _find_git() -> str:
-    """The full path of Git.
-
-    Not left to Windows, which would look in the current directory, maybe that of the
-    repository, before anywhere else.
-    """
-    for folder in os.environ.get("PATH", "").split(os.pathsep):
-        if os.path.isabs(folder) and (found := shutil.which(os.path.join(folder, "git"))):
-            return found
-    raise FileNotFoundError("git is not in PATH")
-
-
-def _safe_environment(git: str, repo: Path) -> dict[str, str]:
-    """The variables for a Git that runs no other program and does not use the network.
-
-    A repository that somebody else made can have a ``.git/config`` with filters, which are
-    commands for Git to run on each file, or with a remote to get missing files from.
-    """
-    environment = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION}
-    environment["GIT_ALLOW_PROTOCOL"] = ""  # none
-    listed = subprocess.run(
-        [git, "config", "--null", "--name-only", "--get-regexp", r"^filter\."],
-        cwd=repo,
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    ).stdout.decode("utf-8", errors="surrogateescape")
-    filters = {key.rpartition(".")[0] for key in listed.split("\0") if key}
-    off = [
-        (f"{name}.{key}", value)
-        for name in sorted(filters)
-        for key, value in (("smudge", ""), ("process", ""), ("required", "false"))
-    ]
-    first = int(environment.get("GIT_CONFIG_COUNT") or 0)
-    for index, (key, value) in enumerate(off, first):
-        environment[f"GIT_CONFIG_KEY_{index}"] = key
-        environment[f"GIT_CONFIG_VALUE_{index}"] = value
-    environment["GIT_CONFIG_COUNT"] = str(first + len(off))
-    return environment
-
-
 def _extract_ref(repo: Path, ref: str, target: Path) -> Path:
     """Write what the analysis needs of ``ref`` into the new folder ``target``."""
     target.mkdir()
-    git = _find_git()
+    git = find_git()
     with tempfile.TemporaryFile() as archive:
         done = subprocess.run(
             [git, "archive", "--format=tar", ref],
             cwd=repo,
-            env=_safe_environment(git, repo),
+            env=safe_environment(git, repo),
             stdin=subprocess.DEVNULL,
             stdout=archive,
             stderr=subprocess.PIPE,

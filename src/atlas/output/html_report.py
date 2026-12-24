@@ -38,8 +38,9 @@ from atlas.output.design import (
 )
 from atlas.output.flow_view import build_flowchart, render_flowchart_panel
 from atlas.output.map_view import docstring_hints, render_map
+from atlas.output.notes import DiagramNotes, architecture_notes, flowchart_notes, notes_html
 from atlas.project.brief import AtlasBrief
-from atlas.project.content import pyproject_of, scoped_area
+from atlas.project.content import Origin, pyproject_of, scoped_area
 
 # Follows the profile's tokens. Every color here has to be one of those variables.
 _CSS = """
@@ -96,6 +97,13 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .card-box + .card-box, .stage + .card-box { margin-top: 16px; }
 .card-box ul { margin: 0; padding: 0; list-style: none; }
 .card-box li { padding: 4px 0; overflow-wrap: anywhere; }
+.diagram-notes { display: grid; gap: 16px 28px; font-size: 14px; line-height: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.diagram-notes h3 { margin: 0; font-size: 14px; line-height: 20px; }
+.diagram-notes p { margin: 0; padding: 4px 0; }
+.diagram-notes ul { padding-left: 16px; list-style: disc; }
+.diagram-notes .marked { list-style: "* "; }
+.diagram-notes .origin { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
 .jump { padding: 0; border: 0; background: none; color: var(--accent); text-align: left;
   text-decoration: underline; overflow-wrap: anywhere; }
 .jump:hover { background: var(--accent-tint); }
@@ -328,8 +336,10 @@ def _map_panel(system_map: SystemMap, hints: Mapping[str, str], facts: FactsSumm
     return f'<p class="facts" id="facts">{pill}</p>\n{_stage("map", card)}'
 
 
-def _flow_panel(diagram: FlowchartDiagram, route: MainRouteView, audience: str) -> str:
-    panel = _stage("route", render_flowchart_panel(diagram))
+def _flow_panel(
+    diagram: FlowchartDiagram, notes: DiagramNotes, route: MainRouteView, audience: str
+) -> str:
+    panel = f"{_stage('route', render_flowchart_panel(diagram))}\n{notes_html(notes)}"
     if len(route.entrypoints) > 1 or (route.entrypoints and not route.selected):
         opened = " open" if audience == "maintainer" else ""
         listed = "".join(f"<li>{_path(name)}</li>" for name in route.entrypoints)
@@ -655,6 +665,7 @@ def render_html(
     brief: AtlasBrief | None = None,
     views: AtlasViews | None = None,
     arch_spec: dict | None = None,
+    origin: Origin | None = None,
 ) -> str:
     """A single-file viewer with a tab for each question of a reader.
 
@@ -665,6 +676,7 @@ def render_html(
     tab for areas, the viewer opens there. ``views`` are what the tabs say; the default is
     worked out from the rest. ``arch_spec`` is a blueprint, see ``load_arch_spec``; without
     one, the diagrams follow from the graph. Raises ``ValueError`` if it is invalid.
+    ``origin`` tells what was checked and the commit; without it, the report claims neither.
     """
     if profile is None:
         profile = load_profile()
@@ -683,13 +695,19 @@ def render_html(
 
     # Without the tab of the areas, nothing leads to them.
     links = () if executive else names
-    architecture = _linked(
-        build_architecture_diagram(graph, system_map, arch_spec=arch_spec), links
-    )
-    flow = _linked(build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec), links)
+    architecture = build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
+    flow = build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
+    origin = Origin() if origin is None else origin
+    about_architecture = architecture_notes(architecture, system_map, arch_spec, origin)
+    about_flow = flowchart_notes(flow, arch_spec, origin)
+    card = _stage("arch", render_architecture_panel(_linked(architecture, links)))
     overview = [
-        ("arch", "Architecture", _stage("arch", render_architecture_panel(architecture))),
-        ("route", "Flow", _flow_panel(flow, views.main_route, brief.audience)),
+        ("arch", "Architecture", f"{card}\n{notes_html(about_architecture)}"),
+        (
+            "route",
+            "Flow",
+            _flow_panel(_linked(flow, links), about_flow, views.main_route, brief.audience),
+        ),
     ]
     health = (
         "health",

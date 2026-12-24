@@ -26,8 +26,17 @@ from atlas.analysis.views import AtlasViews, build_atlas_views
 from atlas.blueprint.spec import load_arch_spec
 from atlas.common.checks import as_list, as_object
 from atlas.common.files import read_pyproject, resolve_local
+from atlas.common.git import read_commit
 from atlas.project.brief import AREA_PREFIX, AtlasBrief
 from atlas.project.session import MAIN_ROUTE, AtlasSession, SessionOverrides, _story
+
+
+@dataclass(frozen=True)
+class Origin:
+    """What is known about the source of the diagrams, besides who wrote the blueprint."""
+
+    valid: bool | None = None  # whether the blueprint has no error; None if nobody checked
+    commit: str = ""  # see ``read_commit``
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,7 @@ class AtlasContent:
     brief: AtlasBrief
     views: AtlasViews
     arch_spec: dict | None
+    origin: Origin = Origin()
 
 
 def load_content(
@@ -52,7 +62,14 @@ def load_content(
     arch_spec: dict | None = None,
     graph: RepoGraph | None = None,
 ) -> AtlasContent:
-    """Analyze a repository, with the settings of ``build_atlas``."""
+    """Analyze a repository, with the settings of ``build_atlas``.
+
+    The blueprint is checked against the code, but one with errors is no error here:
+    ``origin`` tells, for the reports to say so.
+    """
+    # It imports this module.
+    from atlas.blueprint.validation import validate_arch_spec
+
     overrides = SessionOverrides() if session is None else session.overrides
     arch_spec = load_arch_spec(repo) if arch_spec is None else as_object(arch_spec, "the blueprint")
     raw = analyze_repo(repo, max_depth=max_depth) if graph is None else graph
@@ -75,7 +92,19 @@ def load_content(
     if scoped is not None:
         brief = replace(brief, scope=AREA_PREFIX + known(scoped, "scope"))
     views = build_atlas_views(graph, system_map, brief=brief, story={"main_route": steps})
-    return AtlasContent(graph, system_map, brief, views, renamed_links(arch_spec, renames))
+    valid = (
+        None
+        if arch_spec is None
+        else validate_arch_spec(repo, arch_spec, session=session, graph=raw).valid
+    )
+    return AtlasContent(
+        graph,
+        system_map,
+        brief,
+        views,
+        renamed_links(arch_spec, renames),
+        Origin(valid, read_commit(repo)),
+    )
 
 
 def mapped_repo(

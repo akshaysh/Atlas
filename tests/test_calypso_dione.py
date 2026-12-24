@@ -3,6 +3,7 @@ import copy
 import io
 import json
 import os
+import re
 import time
 import tomllib
 import unittest
@@ -936,15 +937,23 @@ class TestNotes(RepoCase):
         result = dione.validate_arch_spec(ROOT, strict=True, require_omissions=True)
         self.assertTrue(result.valid, result)
 
-    def test_notes_do_not_change_the_reports(self):
+    def test_notes_do_not_change_the_drawings(self):
         plain = copy.deepcopy(self.spec)
         del plain["omitted"], plain["nodes"][3]["bypass"]
+        self.spec["nodes"][3]["bypass"] = "FORCE=1"
         self.spec["guarantees"] = [{"text": "<script>", "bypass": "<b>"}]
         self.spec["written_by"] = "agent"
-        self.assertEqual(
-            maia.build_atlas(self.repo, arch_spec=self.spec),
-            maia.build_atlas(self.repo, arch_spec=plain),
-        )
+        noted, other = (maia.build_atlas(self.repo, arch_spec=spec) for spec in (self.spec, plain))
+        self.assertEqual(noted["graph.json"], other["graph.json"])
+        drawings = [
+            re.findall(r'<svg class="diagram-svg".*?</svg>', reports["report.html"], re.DOTALL)
+            for reports in (noted, other)
+        ]
+        self.assertEqual(len(drawings[0]), 2)
+        # Only a mark says that a node can be bypassed.
+        self.assertIn(" *</text>", drawings[0][0])
+        self.assertEqual([d.replace(" *</text>", "</text>") for d in drawings[0]], drawings[1])
+        self.assertIn("&lt;script&gt; unless &lt;b&gt;", noted["report.html"])
 
 
 class TestCommands(RepoCase):

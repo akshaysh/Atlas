@@ -99,7 +99,7 @@ The first three examples on this page belong together. They describe a small sho
 
 ### Flow
 
-**`flow`** is the flowchart. It has `nodes`, `edges`, and optionally a `note` that is shown below it.
+**`flow`** is the flowchart. It has `nodes`, `edges`, and optionally a `note` that is shown below it, in the report and on the figure.
 
 - Node keys: `id`, `label`, `subtitle`, `area` and `kind`, which is `start`, `step` *(default)*, `decision`, `end` or `stop`. These are optional too:
   - `actor`: `system` *(default)*, or `person` for a step that a person has to do.
@@ -110,7 +110,7 @@ The first three examples on this page belong together. They describe a small sho
 
 ### What is left out
 
-A diagram cannot show everything. These lists at the top level say what it does not show. They are checked, but not drawn.
+A diagram cannot show everything. These lists at the top level say what it does not show. They are checked, and [shown with each diagram](#what-stands-with-a-diagram).
 
 **`omitted`** has at most 40 items. An empty list states that nothing is left out, which is not the same as no list.
 
@@ -132,6 +132,31 @@ A diagram cannot show everything. These lists at the top level say what it does 
 With an `omitted` list, each `step` of the flow has to say how it fails, in one of three ways: a second arrow out of it with one of the kinds `branch`, `loop` or `stop`; an omission of the kind `failure` that names it as `flow_node`; or `"can_fail": false`, if the code shows that it cannot.
 
 A text in these fields has at most 200 characters.
+
+### What stands with a diagram
+
+`architecture.svg` and `flowchart.svg`, and so the images of them, have these notes with the drawing. `report.html` has them below each diagram, and `report.md` in the section "What the diagrams leave out". A part without content is not there.
+
+| Part | On | Content |
+| --- | --- | --- |
+| Legend | both | The kinds of boxes and arrows that occur |
+| Can be bypassed | both | Each node with a `bypass` other than `none`. Its title has a `*` in the drawing. |
+| Left out | both | `omitted`, with the kinds `bypass` and `failure` first. An item with a `node` is on the architecture, one with a `flow_node` on the flowchart, and one with neither on both. Without an `omitted` list, it says "Not declared by the blueprint". |
+| Guarantees | architecture | `guarantees`, each with what turns it off |
+| Import loop | architecture | The areas that import each other in a circle, if one of them is drawn |
+| Note | flowchart | The `note` of the flow |
+| Origin | both | Who wrote the blueprint, what was checked, and the commit |
+
+A figure shows at most 6 items of each part, then "and N more in the report". For `--target design-doc` the figure grows in height, and the drawing keeps its scale. For `--target slides` the size is fixed, so the notes get at most a quarter of it and may show fewer items. The reports always have all items.
+
+The line on the origin starts with "AI-written", "Written by a person" or "Author not stated", as `written_by` says. Then comes one of these:
+
+- "structure and imports checked, completeness not checked": the blueprint had no error when it was drawn. The check cannot know what is missing.
+- "not valid: see atlas validate-arch": it had an error.
+
+A diagram without a blueprint says "Drawn from the imports, without a blueprint", or "Drawn from the story, without a blueprint" for the steps of [`.atlas-story.json`](#story-atlas-storyjson).
+
+At the end is the commit of the repository, with "and local changes" if a tracked file differs from it or a Python file is not tracked. It is "commit unknown" without a Git repository or without Git. To read it, Atlas runs Git without the filters, hooks and other programs that the repository configures, and without the network.
 
 ### Text lengths
 

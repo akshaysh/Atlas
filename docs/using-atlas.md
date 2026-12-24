@@ -46,7 +46,7 @@ Your code and the small JSON files are the source. The report is a result that y
 | Find overlaps and cut off text in the diagrams | `atlas check-layout <file>` |
 | See what a change does to the architecture | `atlas diff <repo> <base_ref>` |
 
-Only `atlas agent` uses AI. Every other command runs on your machine and gives the same result for the same code.
+Only `atlas agent` uses AI. Every other command runs on your machine and gives the same result for the same code and commit.
 
 ## Step 1: Look at the code
 
@@ -121,6 +121,8 @@ An agent's blueprint can pass every check and still tell the wrong story. The ch
 | Slides | Add `--target slides` for 16:9 images |
 | Leadership | Add `--audience executive` to show only Architecture, Flow and Health |
 | A coding agent | Give it `report.md` |
+
+Each image also says what it leaves out, which approvals can be bypassed, who wrote the blueprint, and for which commit it was made. So it can stand alone in a document. [What the notes mean](file-formats.md#what-stands-with-a-diagram)
 
 The report shows file names, area names and first lines of docstrings. Look through it before you send it outside your company.
 

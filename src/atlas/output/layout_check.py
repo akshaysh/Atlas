@@ -18,6 +18,7 @@ from typing import Literal
 from atlas.common.text import clean_text
 from atlas.output.drawing import Diagram, Label, Line, Shape, container_of, read_diagrams
 from atlas.output.geometry import TOLERANCE, Box, Point, bounds
+from atlas.output.svg import BYPASS_MARK
 
 Severity = Literal["error", "warning"]
 
@@ -265,7 +266,7 @@ def _overflowing_labels(diagram: Diagram) -> Iterator[LayoutIssue]:
         is_title = label.is_title or shape.order not in titled
         if shape.role == "node":
             titled.add(shape.order)
-            if is_title and label.text.endswith(("…", "...")):
+            if is_title and label.text.removesuffix(BYPASS_MARK).endswith(("…", "...")):
                 yield truncated(shape.name, label.text)
     for shape in diagram.of("node"):
         if clean_text(shape.title).endswith("…"):

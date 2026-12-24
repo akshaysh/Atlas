@@ -27,9 +27,12 @@ from atlas.blueprint.spec import (
     flow_from_blueprint,
 )
 from atlas.common.checks import as_object
-from atlas.common.text import clean_text, highest, text_width
+from atlas.common.text import clean_text, escape_text, highest, text_width
 from atlas.output.svg import (
+    BYPASS_MARK,
     MIN_WIDTH,
+    Swatch,
+    can_be_bypassed,
     diagram_panel,
     draw_arrow,
     draw_pill,
@@ -135,6 +138,7 @@ _SIDE = 20  # between a node and the nearest lane; an arrowhead fits into it
 _CHANNEL_TOP, _CHANNEL_BOTTOM = 32, 16  # of a channel: for labels, and for arrowheads
 _PILL_TEXT = 110
 _TITLE_LINE, _SUB_LINE = 18, 16
+_NOTE_WIDTH = 880  # of the note if there is nothing else to draw
 _PADDING = 8  # between text and the outline, at the corners of the text
 
 Cell = tuple[int, int]  # row and column
@@ -432,6 +436,19 @@ _CSS = """
 """
 
 
+def flowchart_legend(diagram: FlowchartDiagram) -> list[Swatch]:
+    """The kinds of nodes and lines that are drawn for ``diagram``."""
+    node_kinds = {_node_kind(node) for node in diagram.nodes}
+    known = {node.id for node in diagram.nodes}
+    styles = {_edge_style(edge) for edge in diagram.edges if {edge.source, edge.target} <= known}
+    swatches = [
+        shape_swatch(_NODE_STYLES[kind], _outline(kind, 12, 7, 22, 12), name)
+        for kind, name in _NODE_NAMES.items()
+        if kind in node_kinds
+    ]
+    return swatches + [line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
+
+
 def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
     """``diagram`` as an HTML fragment with its own style sheet.
 
@@ -448,7 +465,7 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
             120,
             [
                 '<text class="d-sub" x="600" y="64" text-anchor="middle">'
-                f"{fit_text(note, 880, 12)}</text>"
+                f"{fit_text(note, _NOTE_WIDTH, 12)}</text>"
             ],
             legend,
             (),
@@ -467,19 +484,19 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
     parts += [draw_pill(route.label, *_label_place(route, routes)) for route in routes]
     parts += map(_shape_svg, shapes)
 
-    node_kinds = {_node_kind(node) for node in diagram.nodes}
-    styles = {_edge_style(route.edge) for route in routes}
-    swatches = [
-        shape_swatch(_NODE_STYLES[kind], _outline(kind, 12, 7, 22, 12), name)
-        for kind, name in _NODE_NAMES.items()
-        if kind in node_kinds
-    ]
-    swatches += [line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
-    panel = diagram_panel(_CSS, "Flowchart", width, height, parts, legend, swatches)
+    panel = diagram_panel(
+        _CSS, "Flowchart", width, height, parts, legend, flowchart_legend(diagram)
+    )
     if diagram.note:
         note = f'<p class="f-note">{html.escape(clean_text(diagram.note))}</p>'
         panel = panel.replace('<div class="legend-bar">', f'{note}\n<div class="legend-bar">', 1)
     return panel
+
+
+def note_is_drawn(diagram: FlowchartDiagram) -> bool:
+    """Whether the drawing itself has all of the note, as it does if there are no nodes."""
+    whole = fit_text(diagram.note, _NOTE_WIDTH, 12) == escape_text(diagram.note)
+    return not diagram.nodes and whole
 
 
 def _node_kind(node: FlowNode) -> str:
@@ -507,10 +524,13 @@ def _outline(kind: str, x: float, y: float, width: float, height: float) -> str:
     )
 
 
-def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str], bool]:
+def _wrap(
+    text: str, width: float, size: float, at_most: int, mark: str = ""
+) -> tuple[list[str], bool]:
     """``text`` as up to ``at_most`` lines of escaped markup, and whether all of it fits.
 
     A word that is too long for any line, as a file name can be, goes on in the next line.
+    ``mark`` comes after the last word and is never cut off.
     """
 
     def fits(line: str) -> bool:
@@ -518,6 +538,8 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
 
     lines: list[str] = []
     words = clean_text(text).split()
+    if words:
+        words[-1] += mark
     while words and len(lines) < at_most - 1:
         line = ""
         while words and fits(f"{line} {words[0]}".strip()):
@@ -541,7 +563,9 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
     if not words:
         return lines, True
     rest = " ".join(words)
-    return [*lines, fit_text(rest, width, size)], fits(rest)
+    if fits(rest):
+        return [*lines, html.escape(rest)], True
+    return [*lines, fit_text(rest.removesuffix(mark), width, size, mark)], False
 
 
 def _break_place(word: str, most: int) -> int:
@@ -560,9 +584,10 @@ def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
     counts = [(1, 1), (2, 1), (1, 2), (2, 2)] if node.subtitle else [(1, 0), (2, 0)]
     best: list[tuple[str, int, str]] = []
     best_rank = (False, 0, 0)
+    mark = BYPASS_MARK if can_be_bypassed(node.bypass) else ""
     for titles, subtitles in counts:
         width = 2 * (shape.reach((titles * _TITLE_LINE + subtitles * _SUB_LINE) / 2) - _PADDING)
-        label, label_whole = _wrap(node.label, width, 15, titles)
+        label, label_whole = _wrap(node.label, width, 15, titles, mark)
         subtitle, subtitle_whole = (
             _wrap(node.subtitle, width, 12, subtitles) if subtitles else ([], True)
         )

@@ -215,8 +215,11 @@ def markdown_text(text: str) -> str:
     return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(clean_text(text), quote=False))
 
 
-def render_markdown(graph: RepoGraph) -> str:
-    """A report with summary metrics and the three diagrams."""
+def render_markdown(graph: RepoGraph, notes: str = "") -> str:
+    """A report with summary metrics and the three diagrams.
+
+    ``notes`` is a section that is Markdown already, see ``notes.notes_markdown``.
+    """
     lines = [
         f"# {markdown_text(_title(graph))}",
         "",
@@ -231,6 +234,8 @@ def render_markdown(graph: RepoGraph) -> str:
         if key in _DIAGRAM_NOTES:
             lines.extend([_DIAGRAM_NOTES[key], ""])
         lines.extend(["```mermaid", source, "```"])
+    if notes:
+        lines.extend(["", notes])
     if graph.cycles:
         lines.extend(["", "## Cycles", ""])
         lines.extend(f"- {', '.join(map(markdown_text, cycle))}" for cycle in graph.cycles)

@@ -37,7 +37,10 @@ from atlas.blueprint.spec import (
 from atlas.common.checks import as_object
 from atlas.common.text import counted, escape_text
 from atlas.output.svg import (
+    BYPASS_MARK,
     MIN_WIDTH,
+    Swatch,
+    can_be_bypassed,
     diagram_panel,
     draw_arrow,
     draw_pill,
@@ -712,6 +715,36 @@ def _edge_kind(edge: ArchEdge) -> str:
     return edge.kind if edge.kind in _EDGE_STYLES else "primary"
 
 
+def architecture_legend(diagram: ArchitectureDiagram) -> list[Swatch]:
+    """The kinds of boxes and arrows that are drawn for ``diagram``."""
+    node_kinds = {_node_kind(node) for node in diagram.nodes}
+    known = {node.id for node in diagram.nodes}
+    edge_kinds = {
+        _edge_kind(edge)
+        for edge in diagram.edges
+        if {edge.source, edge.target} <= known and edge.source != edge.target
+    }
+    swatches = [
+        shape_swatch(style, '<rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/>', text)
+        for kind, (style, text) in _NODE_STYLES.items()
+        if kind in node_kinds
+    ]
+    if any(node.zone for node in diagram.nodes):
+        swatches.append(
+            shape_swatch(
+                "a-frame",
+                '<rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/>',
+                "Zone",
+            )
+        )
+    for kind, (style, text) in _EDGE_STYLES.items():
+        if kind in edge_kinds:
+            if diagram.source == "automatic":
+                text = _AUTOMATIC_EDGES.get(kind, text)
+            swatches.append(line_swatch(style, text))
+    return swatches
+
+
 def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
     """``diagram`` as an HTML fragment with its own style sheet.
 
@@ -743,33 +776,19 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
     parts += map(_route_svg, layout.routes)
     parts += map(_box_svg, layout.boxes)
 
-    node_kinds = {_node_kind(node) for node in diagram.nodes}
-    edge_kinds = {_edge_kind(route.edge) for route in layout.routes}
-    swatches = [
-        shape_swatch(style, '<rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/>', text)
-        for kind, (style, text) in _NODE_STYLES.items()
-        if kind in node_kinds
-    ]
-    if layout.frames:
-        swatches.append(
-            shape_swatch(
-                "a-frame",
-                '<rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/>',
-                "Zone",
-            )
-        )
-    for kind, (style, text) in _EDGE_STYLES.items():
-        if kind in edge_kinds:
-            if diagram.source == "automatic":
-                text = _AUTOMATIC_EDGES.get(kind, text)
-            swatches.append(line_swatch(style, text))
     # Wider than it is high, however many boxes stand in one column.
     height = layout.height
     shift = max(0, height * 1.25 - layout.width) / 2
     if shift:
         parts = [f'<g transform="translate({num(shift)} 0)">', *parts, "</g>"]
     return diagram_panel(
-        _CSS, "Architecture", layout.width + 2 * shift, height, parts, "Legend", swatches
+        _CSS,
+        "Architecture",
+        layout.width + 2 * shift,
+        height,
+        parts,
+        "Legend",
+        architecture_legend(diagram),
     )
 
 
@@ -812,6 +831,7 @@ def _box_svg(box: _Box) -> str:
     inner = _NODE_WIDTH - 28
     top = y + (box.height - _NODE_HEIGHT) / 2  # of the text
     name = ": ".join(text for text in (node.title, node.subtitle) if text)
+    mark = BYPASS_MARK if can_be_bypassed(node.bypass) else ""
     parts = [
         open_node(_NODE_STYLES[kind][0], name, "" if kind == "external" else node.area),
         f'<rect class="d-box" x="{num(x)}" y="{num(y)}" width="{_NODE_WIDTH}" '
@@ -833,7 +853,7 @@ def _box_svg(box: _Box) -> str:
         )
     parts.append(
         f'<text class="d-title" x="{num(x + 14)}" y="{num(top + 51)}">'
-        f"{fit_text(node.title, inner, 15)}</text>"
+        f"{fit_text(node.title, inner, 15, mark)}</text>"
     )
     if node.subtitle:
         parts.append(

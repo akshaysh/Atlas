@@ -212,6 +212,8 @@ _FONTS = {
     "d-mono": (11.0, True, 0.0),
     "a-zone-label": (11.0, True, 0.08),
     "line": (13.0, False, 0.0),
+    "n-label": (12.0, False, 0.0),
+    "n-text": (12.0, False, 0.0),
 }
 
 

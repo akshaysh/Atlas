@@ -76,6 +76,31 @@ def line_count(text: str, width: float, size: float) -> int:
     return lines
 
 
+def wrap_text(text: str, width: float, size: float) -> list[str]:
+    """``text`` as lines of the body font. Nothing is cut: a word that is too long goes on."""
+
+    def fits(line: str) -> bool:
+        return text_width(line, size) <= width
+
+    def fitting(word: str) -> int:
+        """How many characters of ``word`` fit on a line, but at least one."""
+        return max(1, highest(len(word), lambda count: fits(word[:count])))
+
+    lines: list[str] = []
+    line = ""
+    for word in clean_text(text).split():
+        if line and fits(f"{line} {word}"):
+            line = f"{line} {word}"
+            continue
+        if line:
+            lines.append(line)
+        while (count := fitting(word)) < len(word):
+            lines.append(word[:count])
+            word = word[count:]
+        line = word
+    return [*lines, line] if line else lines
+
+
 def shorten(text: str, fits: Callable[[str], bool], start: float = 0.5) -> str:
     """``text``, with as many words of its middle left out as it takes until it ``fits``.
 

@@ -13,6 +13,7 @@ browser gets them on a page that may neither run scripts nor load anything.
 from __future__ import annotations
 
 import html
+import math
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ import tempfile
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from atlas.analysis.models import RepoGraph
@@ -33,8 +35,16 @@ from atlas.output.design import DesignProfile, _colors, _shared_variables
 from atlas.output.flow_view import build_flowchart, render_flowchart_panel
 from atlas.output.html_report import with_hints
 from atlas.output.map_view import docstring_hints
+from atlas.output.notes import (
+    NOTES_CSS,
+    DiagramNotes,
+    NotesDrawing,
+    architecture_notes,
+    draw_notes,
+    flowchart_notes,
+)
 from atlas.project.brief import AtlasBrief
-from atlas.project.content import AtlasContent
+from atlas.project.content import AtlasContent, Origin
 
 THEMES = ("light", "dark")
 # Pixels of an image per pixel of the figure: 1 for a preview, 2 to stay sharp.
@@ -46,6 +56,9 @@ TARGET_SIZES: dict[str, tuple[int, int | None]] = {
     "slides": (1600, 900),
 }
 _DEFAULT_SIZE = TARGET_SIZES["design-doc"]
+# Where the notes stand on a figure of a fixed size, as parts of its height or of its width.
+_NOTES_BELOW, _NOTES_BESIDE = 1 / 4, 1 / 4
+_FIXED_ZOOM = 1.1  # of the notes there, which is seen from further away
 
 
 class ExportError(RuntimeError):
@@ -96,6 +109,56 @@ def _view_box(attributes: str) -> tuple[float, float, float, float]:
     return left, top, width, height
 
 
+@dataclass(frozen=True)
+class _Placed:
+    """Where notes stand on a figure, and the size of what is left for the drawing."""
+
+    width: float
+    height: float
+    notes: NotesDrawing
+    x: float
+    y: float
+    border: str  # the end of the line between the two, which starts where the notes do
+    zoom: float = 1
+
+    def markup(self, left: float, top: float, scale: float) -> str:
+        """The notes in the units of the drawing, whose view starts at ``left`` and ``top``."""
+        x, y = _short(left + self.x / scale), _short(top + self.y / scale)
+        return (
+            f'<g transform="translate({x} {y}) scale({self.zoom / scale:.6f})">\n'
+            f'<path class="n-frame" d="M0 0L{self.border}"/>\n{self.notes.markup}\n</g>'
+        )
+
+
+def _place_notes(
+    notes: DiagramNotes, width: int, height: int | None, view_width: float, view_height: float
+) -> _Placed:
+    """Below the drawing, or beside it if that leaves more room in a fixed ``height``."""
+    if height is None:
+        drawing = max(1, round(width * view_height / view_width))
+        return _Placed(width, drawing, draw_notes(notes, width), 0, drawing, f"{width} 0")
+    zoom = _FIXED_ZOOM
+    below = draw_notes(notes, width / zoom, height * _NOTES_BELOW / zoom)
+    room = height - below.height * zoom
+    across = width * _NOTES_BESIDE
+    beside = draw_notes(notes, across / zoom, height / zoom)
+    options = (
+        _Placed(width, room, below, 0, room, f"{_short(width / zoom)} 0", zoom),
+        _Placed(width - across, height, beside, width - across, 0, f"0 {_short(height)}", zoom),
+    )
+    return max(
+        options,
+        key=lambda placed: (
+            round(min(placed.width / view_width, placed.height / view_height), 2),
+            placed.notes.shown,
+        ),
+    )
+
+
+def _short(value: float) -> str:
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
 def resolve_svg_standalone(
     panel_html: str,
     profile: DesignProfile,
@@ -103,6 +166,7 @@ def resolve_svg_standalone(
     theme: str = "light",
     width: int | None = None,
     height: int | None = None,
+    notes: DiagramNotes | None = None,
 ) -> str:
     """The drawing of a rendered architecture or flowchart panel as an SVG file.
 
@@ -110,6 +174,10 @@ def resolve_svg_standalone(
     If only one of ``width`` and ``height`` is given, the other follows from the drawing;
     without both, the figure has the size for a design document. A drawing of other
     proportions is centered. Raises ``ExportError`` if the panel has no usable drawing.
+
+    ``notes`` stand below the drawing. If ``height`` is not given, the figure grows by them and
+    the drawing keeps its scale. Otherwise they get a quarter of the height or of the width,
+    whichever leaves the drawing larger, and show fewer items if they need more.
     """
     _check_theme(theme)
     for name, size in (("width", width), ("height", height)):
@@ -126,27 +194,30 @@ def resolve_svg_standalone(
     if width is None:
         assert height is not None
         width = max(1, round(height * view_width / view_height))
+    placed = None if notes is None else _place_notes(notes, width, height, view_width, view_height)
     if height is None:
         height = max(1, round(width * view_height / view_width))
+        if placed is not None:
+            height += math.ceil(placed.notes.height)
+    room = (width, height) if placed is None else (placed.width, placed.height)
     # Extend the view to the proportions of the figure, so that the background fills it.
-    scale = min(width / view_width, height / view_height)
-    left -= (width / scale - view_width) / 2
-    top -= (height / scale - view_height) / 2
-    x, y, across, down = (
-        f"{value:.3f}".rstrip("0").rstrip(".")
-        for value in (left, top, width / scale, height / scale)
-    )
+    scale = min(room[0] / view_width, room[1] / view_height)
+    left -= (room[0] / scale - view_width) / 2
+    top -= (room[1] / scale - view_height) / 2
+    x, y, across, down = map(_short, (left, top, width / scale, height / scale))
 
     tokens = _tokens(profile, theme)
     css = "\n".join(
         f"{' '.join(selector.split())} {{ {' '.join(_resolve(body, tokens).split())} }}"
-        for style in _STYLE.findall(panel_html)
+        for style in [*_STYLE.findall(panel_html), "" if notes is None else NOTES_CSS]
         for selector, body in _RULE.findall(style)
         if not _PAGE_RULE.search(selector.strip())
     )
     # Only in tags: a text that mentions a variable is not a reference to it.
     quoted = {name: html.escape(value) for name, value in tokens.items()}
     content = _TAG.sub(lambda tag: _resolve(tag[0], quoted), _BUTTON.sub("", content))
+    if placed is not None:
+        content = f"{content.strip()}\n{placed.markup(left, top, scale)}"
     name_match = _NAME.search(attributes)
     label = f' aria-label="{name_match[1]}"' if name_match else ""
     return (
@@ -349,11 +420,14 @@ def export_static_artifacts(
     formats: Sequence[str] = ("svg",),
     scale: int = 2,
     browser: Path | None = None,
+    origin: Origin | None = None,
 ) -> dict[str, bytes]:
     """``architecture.svg`` and ``flowchart.svg``, and an image of each per other format.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
     the size for the target of ``brief``, and the images ``scale`` times as many pixels, 1 or 2.
+    Notes on each figure say what it leaves out, and by ``origin`` what was checked and the
+    commit; without it, they claim neither.
     Raises ``ValueError`` for invalid settings and ``ExportError`` if an image is asked for and
     cannot be made.
     """
@@ -366,18 +440,25 @@ def export_static_artifacts(
         views = build_atlas_views(graph, system_map, brief=brief)
     # The same content as in the report.
     hints = docstring_hints(system_map, views.areas)
+    architecture = build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
+    flow = build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
+    origin = Origin() if origin is None else origin
     panels = {
-        "architecture": render_architecture_panel(
-            build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
+        "architecture": (
+            render_architecture_panel(architecture),
+            architecture_notes(architecture, system_map, arch_spec, origin),
         ),
-        "flowchart": render_flowchart_panel(
-            build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
+        "flowchart": (
+            render_flowchart_panel(flow),
+            flowchart_notes(flow, arch_spec, origin),
         ),
     }
     width, height = TARGET_SIZES.get(brief.target, _DEFAULT_SIZE)
     figures = {
-        name: resolve_svg_standalone(panel, profile, theme=theme, width=width, height=height)
-        for name, panel in panels.items()
+        name: resolve_svg_standalone(
+            panel, profile, theme=theme, width=width, height=height, notes=notes
+        )
+        for name, (panel, notes) in panels.items()
     }
     files = {f"{name}.svg": svg.encode("utf-8") for name, svg in figures.items()}
     images = {_IMAGES[fmt][0]: fmt for fmt in formats if fmt != "svg"}
@@ -416,6 +497,7 @@ def export_figures(
             brief=content.brief,
             arch_spec=content.arch_spec,
             views=content.views,
+            origin=content.origin,
             theme=theme,
             formats=formats,
             scale=scale,
