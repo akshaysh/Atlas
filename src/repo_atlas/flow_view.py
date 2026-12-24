@@ -115,30 +115,48 @@ def _from_blueprint(flow: dict) -> FlowchartDiagram:
 
 
 def _from_route(route: MainRouteView) -> FlowchartDiagram:
+    """The steps of ``route``, where one that goes on, but not always, is a decision.
+
+    The first step stays the start. If it decides, its detail gets the diamond below it;
+    without a detail there is nothing to write in one, and its branches leave the start.
+    The labels do not say yes or no, as a route does not tell which answer goes on.
+    """
     steps = route.steps
     nodes, edges, stops, notes = [], [], [], [route.note]
-    for index, step in enumerate(steps):
-        kind = "start" if index == 0 else "end" if index == len(steps) - 1 else "step"
-        # What enters the route is worth knowing, and is not a step itself.
-        subtitle = step.detail or (route.selected if index == 0 else "")
-        nodes.append(FlowNode(f"step-{index + 1}", step.label, subtitle, kind,
-                              # Only the steps of an automatic route are areas.
-                              step.label if route.source == "automatic" else ""))
-        if index:
-            edges.append(FlowEdge(f"step-{index}", f"step-{index + 1}", kind="happy"))
+    leaving: list[str] = []  # the node that the lines out of each step leave from
     for index, step in enumerate(steps):
         name = f"step-{index + 1}"
+        decides = index < len(steps) - 1 and bool(
+            step.stop_reason or any(other.label == step.loop_to for other in steps))
+        kind = ("start" if index == 0 else "end" if index == len(steps) - 1
+                else "decision" if decides else "step")
+        # What enters the route is worth knowing, and is not a step itself.
+        subtitle = step.detail or (route.selected if index == 0 else "")
+        # Only the steps of an automatic route are areas.
+        area = step.label if route.source == "automatic" else ""
+        if index:
+            before = leaving[-1]
+            label = "Continue" if nodes[-1].kind == "decision" else ""
+            edges.append(FlowEdge(before, name, label, "happy"))
+        if index == 0 and decides and step.detail:
+            nodes += [FlowNode(name, step.label, route.selected, kind, area),
+                      FlowNode("check-1", step.detail, kind="decision", area=area)]
+            edges.append(FlowEdge(name, "check-1", kind="happy"))
+            leaving.append("check-1")
+        else:
+            nodes.append(FlowNode(name, step.label, subtitle, kind, area))
+            leaving.append(name)
+    for index, step in enumerate(steps):
+        name = leaving[index]
         if step.stop_reason:
             stops.append(FlowNode(f"stop-{index + 1}", step.stop_reason, kind="stop"))
             edges.append(FlowEdge(name, f"stop-{index + 1}", "Stop", "stop"))
         if step.loop_to:
-            # The last one before this step, if several have the same label.
+            # The last one before this step if several have the same label, or else itself.
             matching = [i for i, other in enumerate(steps) if other.label == step.loop_to]
             before = [i for i in matching if i < index]
-            if index in matching and not before:
-                notes.append(f"“{step.label}” can repeat.")
-            elif matching:
-                target = before[-1] if before else matching[0]
+            if matching:
+                target = before[-1] if before else index if index in matching else matching[0]
                 edges.append(FlowEdge(name, f"step-{target + 1}", "Loop", "loop"))
             else:
                 notes.append(f"“{step.label}” can go back to “{step.loop_to}”, "
@@ -261,7 +279,7 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
     routes = [_Route(edge, shapes[edge.source], shapes[edge.target],
                      _fit_mono(edge.label, _PILL_TEXT))
               for edge in diagram.edges
-              if edge.source in shapes and edge.target in shapes and edge.source != edge.target]
+              if edge.source in shapes and edge.target in shapes]
     # Offsets in use, by row and gutter. Nodes on both sides of a gutter share them, so
     # that no line that leaves one lies on a line that arrives at the other.
     used: dict[Cell, set[float]] = defaultdict(set)
@@ -273,7 +291,7 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
             if not between & occupied and (source.row, source.column) not in down:
                 down.add((source.row, source.column))
                 route.way = "down"
-        elif source.row == target.row:
+        elif source.row == target.row and source is not target:
             low, high = sorted((source.column, target.column))
             gutters = [(source.row, gutter) for gutter in range(low + 1, high + 1)]
             between = {(source.row, column) for column in range(low + 1, high)}
@@ -291,7 +309,8 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
         taken.add(chosen)
         return chosen
 
-    for route in routes:
+    # A line back to its own node needs two ends that are apart, so it chooses first.
+    for route in sorted(routes, key=lambda route: route.source is not route.target):
         if route.way != "around":
             continue
         source, target = route.source, route.target
@@ -302,6 +321,13 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
             route.leaves, route.arrives = source.column + 1, target.column
         else:
             route.leaves, route.arrives = source.column, target.column + 1
+        if source is target:
+            taken = used[source.row, route.leaves]
+            slot = next((slot for slot in reversed(_SLOTS) if not {slot, -slot} & taken),
+                        _SLOTS[-1])
+            taken |= {slot, -slot}
+            route.start, route.end = slot, -slot
+            continue
         up = target.row < source.row
         if route.leaves != route.arrives:
             route.channel = target.row if target.row > source.row else target.row + 1

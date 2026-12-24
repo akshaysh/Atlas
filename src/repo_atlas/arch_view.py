@@ -16,12 +16,15 @@ to the next column passes below all of them on a track of its own.
 from __future__ import annotations
 
 import html
+import os
+import stat
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from repo_atlas.design import _resolve_local
 from repo_atlas.map_view import _clean, _escape, _mono_width, _number, _shorten, _text_width
 from repo_atlas.models import Module, RepoGraph
 from repo_atlas.system_map import (
@@ -88,22 +91,44 @@ class ArchitectureDiagram:
 def load_arch_spec(repo_root: Path) -> dict | None:
     """The blueprint file of a repository, or None if it has none.
 
-    Raises ``ValueError`` for a file that is a link, too large, not valid JSON or not of
-    the right shape. What the items say is checked when a diagram is built from them.
+    Raises ``ValueError`` for a file that is a link or another reparse point, too large,
+    not valid JSON, or that does not describe a valid diagram.
     """
-    spec = _load(Path(repo_root), ARCH_FILENAME)
-    if spec is not None:
-        _check_lists(spec, ("nodes", "edges", "zones"), ARCH_FILENAME)
-        if "flow" in spec:
-            where = f"flow in {ARCH_FILENAME}"
-            _check_lists(_object(spec["flow"], where), ("nodes", "edges"), where)
+    # flow_view builds on this module, so it can only be imported once this one is loaded.
+    from repo_atlas.flow_view import _from_blueprint as flow_from_blueprint
+
+    root = Path(repo_root)
+    if _is_reparse_point(root, ARCH_FILENAME):
+        raise ValueError(f"cannot read {ARCH_FILENAME}: it is a link or another reparse point")
+    spec = _load(root, ARCH_FILENAME)
+    if spec is None:
+        return None
+    # Building checks every item. Edges or zones without any nodes are a mistake as well.
+    if any(key in spec for key in ("nodes", "edges", "zones")):
+        _from_blueprint(spec)
+    if "flow" in spec:
+        flow = _object(spec["flow"], f"flow in {ARCH_FILENAME}")
+        if flow:
+            flow_from_blueprint(flow)
     return spec
 
 
-def _check_lists(data: dict, keys: Iterable[str], where: str) -> None:
-    for key in keys:
-        if key in data:
-            _list(data[key], f"{key} in {where}")
+def _is_reparse_point(root: Path, filename: str) -> bool:
+    """Whether Windows keeps a reparse point of any kind at ``filename``.
+
+    ``lstat`` follows those that do not stand for another file, if a driver handles them.
+    The entry in the folder always tells.
+    """
+    if not os.path.lexists(root / filename):
+        return False
+    try:
+        with os.scandir(_resolve_local(root)) as entries:
+            return any(
+                getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                for entry in entries if os.path.normcase(entry.name) == os.path.normcase(filename))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read {filename}: {error}") from error
 
 
 def _items(data: dict, key: str, where: str, allowed: Sequence[str],

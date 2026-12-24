@@ -1,7 +1,9 @@
+import ctypes
 import json
 import os
 import random
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -176,6 +178,23 @@ class BrandSubtitleTests(unittest.TestCase):
                 BrandMeta("a", "b", value)
 
 
+def make_reparse_point(path, tag):
+    """Turn a file into a reparse point that, unlike a link, stands for no other file."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    # GENERIC_WRITE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS
+    handle = ctypes.c_void_p(kernel.CreateFileW(
+        str(path), 0x40000000, 0, None, 3, 0x02200000, None))
+    data = struct.pack("<IHH4s", tag, 4, 0, b"test")
+    try:
+        if not kernel.DeviceIoControl(  # FSCTL_SET_REPARSE_POINT
+                handle, 0x900A4, data, len(data), None, 0,
+                ctypes.byref(ctypes.c_ulong()), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
+
+
 class LoadTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -191,7 +210,12 @@ class LoadTests(unittest.TestCase):
 
     def test_refuses_malformed_files(self):
         for text in ("", "{", "[]", "1", '{"nodes": {}}', '{"edges": 1}', '{"zones": "a"}',
-                     '{"flow": []}', '{"flow": {"nodes": 1}}', "[" * 100_000):
+                     '{"flow": []}', '{"flow": {"nodes": 1}}', "[" * 100_000,
+                     '{"nodes": [1]}', '{"nodes": []}', '{"nodes": [{"id": "a"}]}',
+                     '{"edges": [1]}', '{"zones": [{"id": "a", "label": "A"}]}',
+                     '{"nodes": [{"id": "a", "title": "A"}], "edges": [{"source": "a"}]}',
+                     '{"flow": {"nodes": [1]}}', '{"flow": {"edges": []}}',
+                     '{"flow": {"nodes": [{"id": "a", "label": "A", "kind": "oval"}]}}'):
             with self.subTest(text[:20]):
                 self.path.write_text(text, encoding="utf-8")
                 with self.assertRaises(ValueError):
@@ -199,6 +223,22 @@ class LoadTests(unittest.TestCase):
         self.path.write_bytes(b'{"a": "\xff"}')
         with self.assertRaises(ValueError):
             load_arch_spec(self.root)
+
+    def test_a_flow_alone_is_valid(self):
+        for spec in ({}, {"flow": {}}, {"flow": BLUEPRINT["flow"]}):
+            with self.subTest(spec):
+                self.path.write_text(json.dumps(spec), encoding="utf-8")
+                self.assertEqual(load_arch_spec(self.root), spec)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has reparse points")
+    def test_refuses_reparse_points_that_are_no_links(self):
+        for tag in (0x8000001B, 0x9000001A):  # an app alias and a cloud file
+            with self.subTest(hex(tag)):
+                self.path.write_text("{}", encoding="utf-8")
+                make_reparse_point(self.path, tag)
+                with self.assertRaisesRegex(ValueError, "reparse point"):
+                    load_arch_spec(self.root)
+                self.path.unlink()
 
     def test_size_limit(self):
         self.path.write_text("{}".ljust(256 * 1024), encoding="utf-8")
@@ -397,12 +437,41 @@ class FlowchartTests(PanelTestCase):
         diagram = build_flowchart(ROUTE)
         self.assertEqual((diagram.source, diagram.note), ("story", "Told by a story."))
         self.assertEqual([(n.label, n.kind, n.area) for n in diagram.nodes], [
-            ("Check", "start", ""), ("Build", "step", ""), ("Write", "step", ""),
-            ("Done", "end", ""), ("Refused", "stop", "")])
-        self.assertEqual([(e.source, e.target, e.kind) for e in diagram.edges], [
-            ("step-1", "step-2", "happy"), ("step-2", "step-3", "happy"),
-            ("step-3", "step-4", "happy"), ("step-1", "stop-1", "stop"),
-            ("step-3", "step-1", "loop")])
+            ("Check", "start", ""), ("Is it valid?", "decision", ""), ("Build", "step", ""),
+            ("Write", "decision", ""), ("Done", "end", ""), ("Refused", "stop", "")])
+        self.assertEqual([(e.source, e.target, e.label, e.kind) for e in diagram.edges], [
+            ("step-1", "check-1", "", "happy"), ("check-1", "step-2", "Continue", "happy"),
+            ("step-2", "step-3", "", "happy"), ("step-3", "step-4", "Continue", "happy"),
+            ("check-1", "stop-1", "Stop", "stop"), ("step-3", "step-1", "Loop", "loop")])
+
+    def test_only_a_step_with_two_ways_on_is_a_decision(self):
+        def kinds(*steps):
+            diagram = build_flowchart(MainRouteView("story", (), "", steps, ""))
+            return [(node.label, node.kind) for node in diagram.nodes]
+        self.assertEqual(
+            kinds(RouteStep("A", "Reads"), RouteStep("B", "Valid?", "Bad"), RouteStep("C")),
+            [("A", "start"), ("B", "decision"), ("C", "end"), ("Bad", "stop")])
+        # The last step does not go on, and a start without a detail asks nothing.
+        self.assertEqual(kinds(RouteStep("A", "", "Bad"), RouteStep("B", "Ready?", "Worse")),
+                         [("A", "start"), ("B", "end"), ("Bad", "stop"), ("Worse", "stop")])
+        self.assertEqual(kinds(RouteStep("A"), RouteStep("B", loop_to="Gone"), RouteStep("C")),
+                         [("A", "start"), ("B", "step"), ("C", "end")])
+
+    def test_a_step_that_repeats_has_a_loop(self):
+        diagram = build_flowchart(MainRouteView("story", (), "", (
+            RouteStep("A"), RouteStep("B", loop_to="B"), RouteStep("C", loop_to="C")), ""))
+        loops = [edge for edge in diagram.edges if edge.kind == "loop"]
+        self.assertEqual(loops, [FlowEdge("step-2", "step-2", "Loop", "loop"),
+                                 FlowEdge("step-3", "step-3", "Loop", "loop")])
+        self.assertEqual(diagram.note, "")
+        panel = render_flowchart_panel(diagram)
+        self.check_panel(panel)
+        self.assertEqual(panel.count(">Loop</text>"), 2)
+        for route in flow_view._place(diagram)[3]:
+            if route.edge in loops:
+                # Out at the bottom of a side and back in at the top, around the label.
+                self.assertEqual(len(route.points), 4)
+                self.assertGreater(route.points[0][1] - route.points[-1][1], 40)
 
     def test_automatic_steps_are_areas(self):
         graph = demo_graph()
@@ -421,10 +490,12 @@ class FlowchartTests(PanelTestCase):
         self.check_panel(panel)
         self.assertIn("No entrypoint.", panel)
         lost = build_flowchart(MainRouteView("story", (), "", (
-            RouteStep("A", loop_to="Gone"), RouteStep("B", loop_to="B")), ""))
+            RouteStep("A", loop_to="Gone"), RouteStep("B")), ""))
         self.assertEqual([edge.kind for edge in lost.edges], ["happy"])
-        self.assertEqual(lost.note, "“A” can go back to “Gone”, which is not one of the steps. "
-                                    "“B” can repeat.")
+        self.assertEqual(lost.note, "“A” can go back to “Gone”, which is not one of the steps.")
+        told = {text for step in ROUTE.steps for text in (step.label, step.detail,
+                                                          step.stop_reason)}
+        self.assertLessEqual({node.label for node in build_flowchart(ROUTE).nodes}, told)
 
     def test_blueprint(self):
         diagram = build_flowchart(ROUTE, arch_spec=BLUEPRINT)
@@ -461,7 +532,11 @@ class FlowchartTests(PanelTestCase):
         self.assertEqual([a["data-area"] for a in parsed.having("data-area")], ["core"])
         automatic = render_flowchart_panel(build_flowchart(ROUTE))
         self.check_panel(automatic)
-        self.assertNotIn("<polygon", automatic)
+        drawing = _Tags(automatic[automatic.index("<svg"):automatic.index('<p class="f-note">')])
+        self.assertEqual([tag for tag, a in drawing.tags if a.get("class") == "d-box"],
+                         ["rect", "polygon", "rect", "polygon", "rect", "rect"])
+        for label in ("Continue", "Stop", "Loop"):
+            self.assertIn(f">{label}</text>", automatic)
 
     def test_untrusted_text_is_escaped(self):
         nodes = tuple(FlowNode(str(i), EVIL, EVIL, kind, EVIL)
@@ -478,6 +553,8 @@ class FlowchartTests(PanelTestCase):
             nodes = tuple(FlowNode(n, n) for n in names)
             edges = tuple(FlowEdge(*rng.sample(names, 2), "label",
                                    rng.choice(flow_view.EDGE_KINDS)) for _ in range(5))
+            if seed % 2:
+                edges += (FlowEdge(names[0], names[0], "again", "loop"),)
             with self.subTest(seed):
                 diagram = FlowchartDiagram(nodes, edges)
                 self.check_panel(render_flowchart_panel(diagram))
