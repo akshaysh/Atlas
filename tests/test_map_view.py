@@ -14,20 +14,24 @@ for _path in (str(_ROOT / "src"), str(_ROOT)):
 
 from repo_atlas.analyzer import analyze_repo  # noqa: E402
 from repo_atlas.design import load_profile, render_tokens_css  # noqa: E402
-from repo_atlas.map_view import _shorten, _shorten_path, layout_map, render_map  # noqa: E402
+from repo_atlas.map_view import (  # noqa: E402
+    _shorten,
+    _shorten_path,
+    _weight,
+    layout_map,
+    render_map,
+)
 from repo_atlas.models import Module, RepoGraph  # noqa: E402
 from repo_atlas.render import render_html  # noqa: E402
 from repo_atlas.style_lint import lint_artifact  # noqa: E402
 from repo_atlas.system_map import build_map  # noqa: E402
-from tests.test_system_map import example, make_graph, runewright, spec  # noqa: E402
+from tests.test_system_map import bookshop, example, make_graph, spec  # noqa: E402
 
 HOSTILE = '<img src=x onerror="alert(1)">&\''
 
 
-def runewright_map(**kwargs):
-    return build_map(
-        runewright(), areas=example("areas.json"), story=example("story.json"), **kwargs
-    )
+def bookshop_map(**kwargs):
+    return build_map(bookshop(), areas=example("areas.json"), story=example("story.json"), **kwargs)
 
 
 def nine_areas(seed=0, *, story=False, foundations=0):
@@ -170,10 +174,10 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(layout)), layout)
         return layout
 
-    def test_runewright_and_repo_atlas(self):
-        for options in ({}, {"detail": "standard"}, {"expand": ["Run loop"]}):
-            self.check(runewright_map(**options))
-        self.check(build_map(runewright(), detail="standard"))
+    def test_bookshop_and_repo_atlas(self):
+        for options in ({}, {"detail": "standard"}, {"expand": ["Checkout"]}):
+            self.check(bookshop_map(**options))
+        self.check(build_map(bookshop(), detail="standard"))
         self.check(build_map(analyze_repo(_ROOT), detail="standard"))
 
     def test_nine_areas_with_five_files_each(self):
@@ -196,31 +200,31 @@ class TestLayout(unittest.TestCase):
         self.assertEqual(tip, cards["b.py"]["y"] - 1)
 
     def test_a_tangle_in_one_row_has_a_frame_that_joins_its_lines(self):
-        layout = self.check(runewright_map())
+        layout = self.check(bookshop_map())
         lines = {
             (tuple(line["sources"]), tuple(line["targets"])): line["imports"]
             for line in layout["lines"]
         }
-        pair = ("Run loop", "Vendor review")
+        pair = ("Checkout", "Payments")
         self.assertEqual(
             lines,
             {
-                (("Command line",), pair): 4,
-                (pair, ("Work contract",)): 5,
-                (pair, ("AI vendor adapters",)): 10,
-                (pair, ("Independent checks",)): 2,
+                (("Website",), pair): 3,
+                (pair, ("Catalog",)): 7,
+                (pair, ("Shipping",)): 5,
+                (pair, ("Customer mail",)): 3,
                 (pair[:1], pair[1:]): 1,
-                (pair[1:], pair[:1]): 2,
-                (("AI vendor adapters",), ("Independent checks",)): 1,
+                (pair[1:], pair[:1]): 3,
+                (("Shipping",), ("Customer mail",)): 1,
             },
         )
-        (frame,) = layout_map(runewright_map()).frames
+        (frame,) = layout_map(bookshop_map()).frames
         for name in pair:
             card = cards_of(layout)[name]
             self.assertTrue(frame.x < card["x"] and frame.y < card["y"])
             self.assertLess(card["x"] + card["width"], frame.x + frame.width)
             self.assertLess(card["y"] + card["height"], frame.y + frame.height)
-        text = render_map(runewright_map())
+        text = render_map(bookshop_map())
         self.assertEqual(text.count("</svg>Tangled"), 1)
 
     def test_a_tangle_in_two_rows_marks_each_card(self):
@@ -236,8 +240,8 @@ class TestLayout(unittest.TestCase):
 
     def test_foundations_stand_last(self):
         for system_map in (
-            runewright_map(),
-            build_map(runewright()),
+            bookshop_map(),
+            build_map(bookshop()),
             nine_areas(1, story=True, foundations=5),
         ):
             layout = self.check(system_map)
@@ -253,9 +257,9 @@ class TestLayout(unittest.TestCase):
         told = layout_map(build_map(graph, areas=areas, story={"sentence": "word " * 30}))
         self.assertGreater(told.cards[0].y, plain.cards[0].y)
         self.assertGreater(told.height, plain.height)
-        opened = cards_of(layout_map(runewright_map(expand=["Run loop"])).to_dict())
-        closed = cards_of(layout_map(runewright_map()).to_dict())
-        self.assertGreater(opened["Vendor review"]["height"], closed["Vendor review"]["height"])
+        opened = cards_of(layout_map(bookshop_map(expand=["Checkout"])).to_dict())
+        closed = cards_of(layout_map(bookshop_map()).to_dict())
+        self.assertGreater(opened["Payments"]["height"], closed["Payments"]["height"])
 
     def test_empty_map(self):
         system_map = build_map(RepoGraph("/tmp/empty"))
@@ -266,10 +270,10 @@ class TestLayout(unittest.TestCase):
 class TestContent(unittest.TestCase):
     def test_everything_is_shown_or_stated(self):
         for system_map in (
-            runewright_map(detail="standard"),
+            bookshop_map(detail="standard"),
             nine_areas(2, story=True),
             nine_areas(3, foundations=2),
-            build_map(runewright()),
+            build_map(bookshop()),
         ):
             text = render_map(system_map)
             page = Page(text)
@@ -292,21 +296,21 @@ class TestContent(unittest.TestCase):
             self.assertIn(f"Imports into foundations: {into}.", left_out)
 
     def test_words_of_the_example(self):
-        text = render_map(runewright_map())
+        text = render_map(bookshop_map())
         for label in (
-            "From Command line to Run loop and Vendor review, 4 imports",
-            "From Run loop to Vendor review, 1 import",
-            "From AI vendor adapters to Independent checks, 1 import",
+            "From Website to Checkout and Payments, 3 imports",
+            "From Checkout to Payments, 1 import",
+            "From Shipping to Customer mail, 1 import",
         ):
             self.assertIn(f'aria-label="{label}"', text)
         for words in (
-            "controller/ · 5 files · 1,680 lines",
-            "2 paths · 2 files · 439 lines",
-            "used by 5 of 7",
+            "checkout/ · 5 files · 1,000 lines",
+            "2 paths · 2 files · 392 lines",
+            "used by 7 of 7",
             "used by 6 of 7",
-            "Where a run starts",
-            "8 areas, 37 files, 7,819 lines",
-            "Command line to Work contract (2)",
+            "Where a visit starts",
+            "8 areas, 32 files, 4,542 lines",
+            "Website to Catalog (2)",
         ):
             self.assertIn(words, text)
         self.assertEqual(text.count('class="at card focus"'), 1)
@@ -314,8 +318,11 @@ class TestContent(unittest.TestCase):
         weights = re.findall(r'class="line (w\d)[^>]*, (\d+) imports?"', text)
         self.assertEqual(
             {(w, int(n)) for w, n in weights},
-            {("w1", 1), ("w1", 2), ("w2", 4), ("w2", 5), ("w3", 10)},
+            {("w1", 1), ("w2", 3), ("w2", 5), ("w3", 7)},
         )
+
+    def test_line_weights(self):
+        self.assertEqual([_weight(n) for n in (1, 2, 3, 5, 6)], [1, 1, 2, 2, 3])
 
     def test_long_text_is_shortened_in_the_middle(self):
         long = "first" + "x" * 80 + "last"
@@ -394,12 +401,12 @@ class TestContent(unittest.TestCase):
             self.assertIn(HOSTILE, [attrs.get("title") for _, attrs in page.tags])
 
     def test_same_text_on_every_run(self):
-        self.assertEqual(render_map(runewright_map()), render_map(runewright_map()))
+        self.assertEqual(render_map(bookshop_map()), render_map(bookshop_map()))
 
 
 class TestProfiles(unittest.TestCase):
     def test_profiles_change_only_the_values_of_variables(self):
-        system_map = runewright_map(detail="standard")
+        system_map = bookshop_map(detail="standard")
         fragment = render_map(system_map)
         with tempfile.TemporaryDirectory() as tmp:
             partial = Path(tmp, "accent.json")
@@ -408,12 +415,12 @@ class TestProfiles(unittest.TestCase):
                 load_profile(spec) for spec in ("yggdrasil", "parchment", "cool-editorial", partial)
             ]
         for profile in profiles:
-            report = render_html(runewright(), profile=profile, system_map=system_map)
+            report = render_html(bookshop(), profile=profile, system_map=system_map)
             self.assertIn(fragment, report)
             self.assertEqual(lint_artifact(report, profile), [])
 
     def test_no_literal_color_font_or_line_width(self):
-        text = render_map(runewright_map(detail="standard"))
+        text = render_map(bookshop_map(detail="standard"))
         css = re.search(r"<style>(.*?)</style>", text, re.DOTALL)[1]
         self.assertNotRegex(text, r"#[0-9a-fA-F]{3}|(?:rgb|hsl)a?\(|https?:|url\(")
         tokens = render_tokens_css(load_profile())
@@ -430,7 +437,7 @@ class TestProfiles(unittest.TestCase):
             self.assertRegex(value, r"^inherit$|var\(--font-(?:body|mono|display)\)$")
 
     def test_the_legend_names_no_color(self):
-        words = " ".join(Page(render_map(runewright_map(detail="standard"))).text).lower()
+        words = " ".join(Page(render_map(bookshop_map(detail="standard"))).text).lower()
         self.assertNotRegex(
             words.partition("how to read it")[2],
             r"\b(green|gold|amber|red|blue|gr[ae]y|teal|terracotta)\b",

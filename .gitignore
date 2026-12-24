@@ -26,5 +26,4 @@ Thumbs.db
 *.swo
 
 # Local scratch & workflow artifacts
-.runewright-v2/
 demo-*/

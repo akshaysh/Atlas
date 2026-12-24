@@ -1,130 +1,128 @@
 {
-  "subject": "Runewright V2",
-  "sentence": "Takes one approved work item, has one AI vendor build it and a different one review it, then hands you the result.",
-  "focus": "Run loop",
+  "subject": "Bookshop",
+  "sentence": "Sells books online: customers search the catalog, pay by card and get a parcel.",
+  "focus": "Checkout",
   "bands": [
     {
       "id": "entry",
       "name": "Entry",
-      "note": "Where a run starts"
+      "note": "Where a visit starts"
     },
     {
-      "id": "loop",
-      "name": "The loop",
-      "note": "Decides what happens next"
+      "id": "order",
+      "name": "The order",
+      "note": "Takes the customer's money"
     },
     {
       "id": "work",
       "name": "The work",
-      "note": "Does or judges one step"
+      "note": "Does one part of the job"
     },
     {
-      "id": "foundation",
+      "id": "base",
       "name": "Foundations",
-      "note": "Almost everything above stands on these"
+      "note": "Used by nearly every area above"
     }
   ],
   "areas": [
     {
-      "name": "Command line",
-      "role": "Starts, resumes and repairs runs",
+      "name": "Website",
+      "role": "Shows the shop and takes each request",
       "band": "entry"
     },
     {
-      "name": "Run loop",
-      "role": "Drives one item from build to merge",
-      "band": "loop"
+      "name": "Checkout",
+      "role": "Turns a basket into a paid order",
+      "band": "order"
     },
     {
-      "name": "Vendor review",
-      "role": "A different AI vendor judges the result",
-      "band": "loop"
+      "name": "Payments",
+      "role": "Charges cards and gives money back",
+      "band": "order"
     },
     {
-      "name": "Work contract",
-      "role": "The approved spec, pinned to one revision",
+      "name": "Catalog",
+      "role": "Finds books and their reviews",
       "band": "work"
     },
     {
-      "name": "AI vendor adapters",
-      "role": "Run Claude and Codex on your subscriptions",
+      "name": "Shipping",
+      "role": "Prices, packs and labels parcels",
       "band": "work"
     },
     {
-      "name": "Independent checks",
-      "role": "Tests, lint, secret scan and diff guard",
+      "name": "Customer mail",
+      "role": "Writes and sends every message",
       "band": "work"
     },
     {
-      "name": "Record store",
-      "role": "Keeps every approval, attempt and receipt on disk",
-      "band": "foundation"
+      "name": "Database",
+      "role": "Keeps orders and stock",
+      "band": "base"
     },
     {
-      "name": "Safety guards",
-      "role": "Redact secrets and keep Git calls clean",
-      "band": "foundation"
+      "name": "Shared tools",
+      "role": "Money, text, time and settings",
+      "band": "base"
     }
   ],
   "routes": [
     {
-      "title": "What happens when you run an item",
-      "starts_at": "cli.py",
-      "driven_by": "controller/loop.py",
+      "title": "What happens when a customer orders",
+      "starts_at": "app.py",
+      "driven_by": "checkout/order.py",
       "steps": [
         {
-          "name": "Check the approval",
-          "role": "Is the spec approved and unchanged?",
-          "evidence": ["contract/approval.py"],
-          "can_end_as": "Refused"
-        },
-        {
-          "name": "Build it",
-          "role": "One AI vendor codes in a private clone",
-          "evidence": ["controller/attempts.py", "controller/clone.py", "adapters/native.py"],
-          "can_end_as": "Paused or failed"
-        },
-        {
-          "name": "Freeze it",
-          "role": "One fixed commit, so everyone judges the same code",
-          "evidence": ["controller/clone.py"]
-        },
-        {
-          "name": "Run the checks",
-          "role": "Your acceptance tests, lint, secrets, diff",
-          "evidence": ["checks/deterministic.py", "checks/secret_gate.py", "checks/diff_guard.py"],
-          "can_end_as": "Blocked"
-        },
-        {
-          "name": "Get a second opinion",
-          "role": "A different vendor reviews, read-only",
+          "name": "Fill the basket",
+          "role": "Which books, and how many?",
           "evidence": [
-            "review/runner.py",
-            {
-              "file": "review/evidence_mcp.py",
-              "started_by": "adapters/codex_review.py:27"
-            },
-            "adapters/native.py"
+            "checkout/basket.py"
           ],
-          "can_end_as": "Blocked"
+          "can_end_as": "Left behind"
         },
         {
-          "name": "Bring it home",
-          "role": "Fetched to its own branch in your repo",
-          "evidence": ["review/runner.py", "controller/merge.py"],
-          "can_end_as": "Ready for you"
+          "name": "Add it all up",
+          "role": "Books, coupons and postage",
+          "evidence": [
+            "checkout/totals.py",
+            "checkout/coupons.py",
+            "shipping/rates.py"
+          ]
+        },
+        {
+          "name": "Take the payment",
+          "role": "The bank may say no",
+          "evidence": [
+            "payments/gateway.py",
+            "payments/cards.py"
+          ],
+          "can_end_as": "Declined"
+        },
+        {
+          "name": "Pack the parcel",
+          "role": "One label for each parcel",
+          "evidence": [
+            "shipping/parcels.py",
+            {
+              "file": "shipping/labels.py",
+              "started_by": "shipping/parcels.py:27"
+            }
+          ]
+        },
+        {
+          "name": "Tell the customer",
+          "role": "A receipt by mail",
+          "evidence": [
+            "mail/outbox.py"
+          ],
+          "can_end_as": "Ordered"
         }
       ],
       "goes_back": [
         {
-          "from": "Run the checks",
-          "to": "Build it",
-          "label": "Send back with the findings, up to 2 repairs"
-        },
-        {
-          "from": "Get a second opinion",
-          "to": "Build it",
-          "label": "Send back with the findings, up to 2 repairs"
+          "from": "Take the payment",
+          "to": "Fill the basket",
+          "label": "Try again with another card"
         }
       ]
     }

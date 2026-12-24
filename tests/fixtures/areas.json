@@ -1,42 +1,60 @@
 {
-  "scope": "runewright_v2",
+  "scope": "bookshop",
   "limits": {
     "areas": 9,
     "lines": 12
   },
   "areas": [
     {
-      "name": "Command line",
-      "paths": ["cli.py", "__main__.py"]
+      "name": "Website",
+      "paths": [
+        "app.py",
+        "__main__.py"
+      ]
     },
     {
-      "name": "Run loop",
-      "paths": ["controller/"]
+      "name": "Checkout",
+      "paths": [
+        "checkout/"
+      ]
     },
     {
-      "name": "Vendor review",
-      "paths": ["review/"]
+      "name": "Payments",
+      "paths": [
+        "payments/"
+      ]
     },
     {
-      "name": "Work contract",
-      "paths": ["contract/"]
+      "name": "Catalog",
+      "paths": [
+        "catalog/"
+      ]
     },
     {
-      "name": "AI vendor adapters",
-      "paths": ["adapters/"]
+      "name": "Shipping",
+      "paths": [
+        "shipping/"
+      ]
     },
     {
-      "name": "Independent checks",
-      "paths": ["checks/"]
+      "name": "Customer mail",
+      "paths": [
+        "mail/"
+      ]
     },
     {
-      "name": "Record store",
-      "paths": ["store/"],
+      "name": "Database",
+      "paths": [
+        "db/"
+      ],
       "foundation": true
     },
     {
-      "name": "Safety guards",
-      "paths": ["safety/", "git_env.py", "git_guard.py"],
+      "name": "Shared tools",
+      "paths": [
+        "tools/",
+        "settings.py"
+      ],
       "foundation": true
     }
   ]

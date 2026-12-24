@@ -18,57 +18,46 @@ from repo_atlas.system_map import DETAIL_LEVELS, build_map, load_map_files  # no
 
 _EXAMPLES = Path(__file__).resolve().parent / "fixtures"
 
-# Runewright V2 on 23 December 2026, as the analyzer reads it. Each line has a
+# An invented online bookshop, as the analyzer would read it. Each line has a
 # file, "*" if a flow starts in it, its number of lines and the files it imports.
-RUNEWRIGHT = """
-__init__ 6:
-__main__* 10: cli
-adapters/__init__ 71: adapters/credentials adapters/native adapters/profiles
-adapters/codex_review 119: __init__ safety/env
-adapters/credentials 291: adapters/process adapters/profiles safety/redact
-adapters/native 554: adapters/codex_review adapters/process adapters/profiles safety/detect
-    safety/redact
-adapters/process 61: checks/process
-adapters/profiles 470: adapters/process git_env safety/env
-checks/__init__ 42: checks/deterministic checks/diff_guard checks/process checks/secret_gate
-checks/acceptance_runner* 48:
-checks/deterministic 664: checks/acceptance_runner checks/diff_guard checks/process
-    checks/secret_gate contract/approval git_env git_guard safety/env safety/redact
-    store/inventory store/records
-checks/diff_guard 158:
-checks/process* 161:
-checks/secret_gate 191: git_env safety/detect safety/redact
-cli* 429: __init__ adapters/credentials adapters/profiles checks/deterministic
-    contract/approval contract/schema controller/attempts controller/clone controller/loop
-    review/runner safety/redact store/records
-contract/__init__ 55: contract/approval contract/ids contract/schema
-contract/approval 252: contract/ids contract/schema store/records
-contract/ids 41:
-contract/schema 269:
-controller/__init__ 31: controller/attempts controller/clone
-controller/attempts 750: adapters/credentials adapters/native adapters/profiles
-    contract/approval controller/clone git_env safety/redact store/inventory store/records
-controller/clone 274: git_env git_guard store/records
-controller/loop 573: adapters/credentials adapters/native adapters/profiles
-    checks/deterministic contract/approval controller/attempts controller/clone
-    controller/merge review/runner safety/redact store/inventory store/records
-controller/merge 52: controller/attempts controller/clone git_env
-git_env 37:
-git_guard 49:
-review/__init__ 49: review/evidence_mcp review/runner review/schema
-review/evidence_mcp* 267: git_env safety/redact
-review/runner 708: adapters/codex_review adapters/credentials adapters/native adapters/profiles
-    checks/deterministic contract/approval contract/schema controller/attempts controller/clone
-    git_env review/schema safety/redact store/inventory store/records
-review/schema 241: contract/schema
-safety/__init__ 41: safety/detect safety/redact
-safety/detect 220:
-safety/env 24:
-safety/redact 220: safety/detect
-store/__init__ 31: store/atomic store/records
-store/atomic 140:
-store/inventory 72: store/records
-store/records 154: safety/redact store/atomic
+BOOKSHOP = """
+__init__ 4:
+__main__* 12: app
+app* 380: catalog/search checkout/basket checkout/order payments/gateway mail/outbox
+    catalog/books db/orders tools/log
+catalog/__init__ 20: catalog/books catalog/search
+catalog/books 310: db/session tools/money
+catalog/reviews 140: catalog/books db/session tools/text
+catalog/search 260: catalog/books db/session tools/text
+checkout/__init__ 25: checkout/basket checkout/order
+checkout/basket 220: catalog/books catalog/search checkout/coupons db/session settings tools/money
+checkout/coupons 90: catalog/books tools/money
+checkout/order 480: catalog/books checkout/basket checkout/totals db/orders mail/outbox
+    payments/gateway settings shipping/parcels shipping/rates tools/log
+checkout/totals 185: catalog/books checkout/basket checkout/coupons shipping/rates
+    tools/money
+db/__init__ 15: db/orders db/session
+db/orders 205: db/session tools/clock
+db/session 130: settings
+mail/__init__ 10: mail/outbox
+mail/outbox* 175: db/session mail/templates settings tools/log
+mail/templates 95: tools/money tools/text
+payments/__init__ 18: payments/gateway payments/refunds
+payments/cards 240: settings tools/log
+payments/gateway 350: db/orders payments/cards settings tools/log tools/money
+payments/invoices 160: catalog/books checkout/totals mail/templates shipping/parcels tools/money
+payments/refunds 210: catalog/books checkout/order checkout/totals db/orders mail/outbox
+    payments/cards payments/gateway shipping/parcels tools/log
+settings 60:
+shipping/__init__ 12: shipping/parcels shipping/rates
+shipping/labels* 150: mail/templates shipping/parcels tools/text
+shipping/parcels 230: db/orders shipping/rates
+shipping/rates 115: settings tools/money
+tools/__init__ 5:
+tools/clock 30:
+tools/log 55: tools/clock
+tools/money 85:
+tools/text 70:
 """
 
 
@@ -94,9 +83,9 @@ def make_graph(files, *, root="src/pkg/", package="pkg", flows=(), lines=None, e
     )
 
 
-def runewright():
+def bookshop():
     files, flows, lines = {}, [], {}
-    for line in RUNEWRIGHT.strip().replace("\n    ", " ").splitlines():
+    for line in BOOKSHOP.strip().replace("\n    ", " ").splitlines():
         head, _, targets = line.partition(":")
         path, count = head.split()
         if path.endswith("*"):
@@ -106,8 +95,8 @@ def runewright():
         lines[f"{path}.py"] = int(count)
     return make_graph(
         files,
-        root="src/runewright_v2/",
-        package="runewright_v2",
+        root="src/bookshop/",
+        package="bookshop",
         flows=flows,
         lines=lines,
         extra=(Module("tests.test_x", "tests/test_x.py", "tests", "other"),),
@@ -143,45 +132,45 @@ def drawn(data):
     return {(c["source"], c["target"]) for c in data["connections"] if c["drawn"]}
 
 
-class TestRunewright(unittest.TestCase):
+class TestBookshop(unittest.TestCase):
     def setUp(self):
-        self.graph = runewright()
+        self.graph = bookshop()
         self.inputs = {"areas": example("areas.json"), "story": example("story.json")}
 
     def test_the_numbers_of_the_example(self):
         data = build_map(self.graph, **self.inputs).to_dict()
         areas = by_name(data)
         self.assertEqual(len(areas), 8)
-        self.assertEqual(data["tangles"], [["Run loop", "Vendor review"]])
+        self.assertEqual(data["tangles"], [["Checkout", "Payments"]])
         imports = data["connections"]
-        self.assertEqual(sum(c["imports"] for c in imports), 67)
+        self.assertEqual(sum(c["imports"] for c in imports), 62)
         self.assertEqual(
             sum(c["imports"] for c in imports if c["target"] in data["foundations"]), 36
         )
-        self.assertEqual(sum(c["imports"] for c in imports if c["drawn"]), 25)
-        self.assertEqual(areas["Record store"]["used_by"], 5)
-        self.assertEqual(areas["Safety guards"]["used_by"], 6)
-        self.assertEqual(areas["Run loop"]["file_count"], 5)
-        self.assertEqual(areas["Run loop"]["line_count"], 1680)
+        self.assertEqual(sum(c["imports"] for c in imports if c["drawn"]), 23)
+        self.assertEqual(areas["Database"]["used_by"], 6)
+        self.assertEqual(areas["Shared tools"]["used_by"], 7)
+        self.assertEqual(areas["Checkout"]["file_count"], 5)
+        self.assertEqual(areas["Checkout"]["line_count"], 1000)
         self.assertEqual(data["left_out"], {"files": 2})  # the test, and the root __init__
 
     def test_the_words_of_the_story(self):
         data = build_map(self.graph, **self.inputs).to_dict()
-        self.assertEqual(data["title"], "Runewright V2")
-        self.assertTrue(data["sentence"].startswith("Takes one approved work item"))
-        self.assertEqual(data["focus"], "Run loop")
+        self.assertEqual(data["title"], "Bookshop")
+        self.assertTrue(data["sentence"].startswith("Sells books online"))
+        self.assertEqual(data["focus"], "Checkout")
         self.assertEqual(
             bands(data),
             [
-                ("Entry", ["Command line"]),
-                ("The loop", ["Run loop", "Vendor review"]),
-                ("The work", ["Work contract", "AI vendor adapters", "Independent checks"]),
-                ("Foundations", ["Record store", "Safety guards"]),
+                ("Entry", ["Website"]),
+                ("The order", ["Checkout", "Payments"]),
+                ("The work", ["Catalog", "Shipping", "Customer mail"]),
+                ("Foundations", ["Database", "Shared tools"]),
             ],
         )
-        self.assertEqual(data["bands"][0]["note"], "Where a run starts")
-        self.assertEqual(data["foundations"], ["Record store", "Safety guards"])
-        self.assertEqual(by_name(data)["Command line"]["role"], "Starts, resumes and repairs runs")
+        self.assertEqual(data["bands"][0]["note"], "Where a visit starts")
+        self.assertEqual(data["foundations"], ["Database", "Shared tools"])
+        self.assertEqual(by_name(data)["Website"]["role"], "Shows the shop and takes each request")
 
     def test_shape(self):
         data = build_map(self.graph, **self.inputs, detail="standard").to_dict()
@@ -217,16 +206,16 @@ class TestRunewright(unittest.TestCase):
         self.assertEqual({len(a["files"]) + a["more"] for a in maps[0]["areas"]}, {0})
         for area in maps[1]["areas"]:
             self.assertLessEqual(len(area["files"]), 5)
-        run_loop = by_name(maps[1])["Run loop"]
+        checkout = by_name(maps[1])["Checkout"]
         self.assertEqual(
-            listed(run_loop),
-            [  # merge.py is used by its own area only
-                "controller/attempts.py",
-                "controller/clone.py",
-                "controller/loop.py",
+            listed(checkout),
+            [  # coupons.py is used by its own area only
+                "checkout/order.py",
+                "checkout/basket.py",
+                "checkout/totals.py",
             ],
         )
-        self.assertEqual(run_loop["more"], 1)
+        self.assertEqual(checkout["more"], 1)
         for data in maps:
             del data["detail"]
             for area in data["areas"]:
@@ -237,14 +226,14 @@ class TestRunewright(unittest.TestCase):
         for level in DETAIL_LEVELS:
             plain = by_name(build_map(self.graph, **self.inputs, detail=level).to_dict())
             opened = by_name(
-                build_map(self.graph, **self.inputs, detail=level, expand=["Run loop"]).to_dict()
+                build_map(self.graph, **self.inputs, detail=level, expand=["Checkout"]).to_dict()
             )
-            area = opened.pop("Run loop")
-            del plain["Run loop"]
+            area = opened.pop("Checkout")
+            del plain["Checkout"]
             self.assertEqual(plain, opened)
             self.assertEqual(
                 sorted(listed(area)),
-                [f"controller/{name}.py" for name in ("attempts", "clone", "loop", "merge")],
+                [f"checkout/{name}.py" for name in ("basket", "coupons", "order", "totals")],
             )
             self.assertEqual(area["more"], 0)
 
@@ -254,7 +243,7 @@ class TestRunewright(unittest.TestCase):
             self.assertLessEqual(len(data["areas"]), 9)
             place = {}
             for module in self.graph.modules:
-                path = module.path.removeprefix("src/runewright_v2/")
+                path = module.path.removeprefix("src/bookshop/")
                 for area in data["areas"]:
                     if any(
                         path == p or p.endswith("/") and path.startswith(p) for p in area["paths"]
@@ -270,7 +259,7 @@ class TestRunewright(unittest.TestCase):
                 sum(a["file_count"] for a in data["areas"]) + data["left_out"]["files"],
                 len(self.graph.modules),
             )
-            again = build_map(runewright(), **inputs).to_dict()
+            again = build_map(bookshop(), **inputs).to_dict()
             self.assertEqual(json.dumps(data), json.dumps(again))
 
 
@@ -387,21 +376,21 @@ class TestAutomaticGrouping(unittest.TestCase):
         self.assertEqual(build_map(graph).foundations, ())
 
     def test_a_dense_repository_keeps_its_subsystems_out_of_the_foundations(self):
-        # As in Runewright V1: nearly every area is used by at least six of the others.
-        busy = ("crucible", "forge", "runes", "scribe", "wrights")
+        # Nearly every area is used by at least six of the others.
+        busy = ("billing", "orders", "search", "stock", "users")
         files = {
-            "cli.py": [f"{name}/x.py" for name in (*busy, "models", "lens")],
-            "models/x.py": ["lens/x.py"],
-            "lens/x.py": (),
+            "cli.py": [f"{name}/x.py" for name in (*busy, "models", "core")],
+            "models/x.py": ["core/x.py"],
+            "core/x.py": (),
         }
         for name in busy:
             files[f"{name}/x.py"] = [
-                f"{other}/x.py" for other in (*busy, "models", "lens") if other != name
+                f"{other}/x.py" for other in (*busy, "models", "core") if other != name
             ]
         for paths in (files, {**files, "util/x.py": [f"{name}/x.py" for name in busy]}):
             with self.subTest(areas=len(paths)):
                 result = build_map(make_graph(paths))
-                self.assertEqual(result.foundations, ("lens", "models"))
+                self.assertEqual(result.foundations, ("core", "models"))
                 self.assertTrue(drawn(result.to_dict()))
 
     def test_at_most_a_third_and_three_foundations(self):
