@@ -451,11 +451,31 @@ class FlowchartTests(PanelTestCase):
         self.assertEqual(
             kinds(RouteStep("A", "Reads"), RouteStep("B", "Valid?", "Bad"), RouteStep("C")),
             [("A", "start"), ("B", "decision"), ("C", "end"), ("Bad", "stop")])
-        # The last step does not go on, and a start without a detail asks nothing.
+        # The last step does not go on. A start without a detail decides under its label.
         self.assertEqual(kinds(RouteStep("A", "", "Bad"), RouteStep("B", "Ready?", "Worse")),
-                         [("A", "start"), ("B", "end"), ("Bad", "stop"), ("Worse", "stop")])
+                         [("A", "start"), ("A", "decision"), ("B", "end"),
+                          ("Bad", "stop"), ("Worse", "stop")])
         self.assertEqual(kinds(RouteStep("A"), RouteStep("B", loop_to="Gone"), RouteStep("C")),
                          [("A", "start"), ("B", "step"), ("C", "end")])
+
+    def test_a_first_step_without_a_detail_can_decide(self):
+        onward = [("step-1", "check-1", "", "happy"), ("check-1", "step-2", "Continue", "happy")]
+        stop = ("check-1", "stop-1", "Stop", "stop")
+        loop = ("check-1", "step-1", "Loop", "loop")
+        for step, branches in ((RouteStep("A", "", "Bad"), [stop]),
+                               (RouteStep("A", loop_to="A"), [loop]),
+                               (RouteStep("A", "", "Bad", "A"), [stop, loop])):
+            with self.subTest(step):
+                diagram = build_flowchart(MainRouteView("story", (), "", (step, RouteStep("B")), ""))
+                self.assertEqual([(n.label, n.kind) for n in diagram.nodes[:3]],
+                                 [("A", "start"), ("A", "decision"), ("B", "end")])
+                self.assertEqual([(e.source, e.target, e.label, e.kind) for e in diagram.edges],
+                                 onward + branches)
+                panel = render_flowchart_panel(diagram)
+                self.check_panel(panel)
+                self.assertIn("<polygon", panel[:panel.index('<div class="legend-bar">')])
+                for label in ("Continue", *(branch[2] for branch in branches)):
+                    self.assertIn(f">{label}</text>", panel)
 
     def test_a_step_that_repeats_has_a_loop(self):
         diagram = build_flowchart(MainRouteView("story", (), "", (

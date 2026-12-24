@@ -117,8 +117,8 @@ def _from_blueprint(flow: dict) -> FlowchartDiagram:
 def _from_route(route: MainRouteView) -> FlowchartDiagram:
     """The steps of ``route``, where one that goes on, but not always, is a decision.
 
-    The first step stays the start. If it decides, its detail gets the diamond below it;
-    without a detail there is nothing to write in one, and its branches leave the start.
+    The first step stays the start. If it decides, a diamond below it has its detail, or
+    its label again if it has no detail, and the branches leave from there.
     The labels do not say yes or no, as a route does not tell which answer goes on.
     """
     steps = route.steps
@@ -138,9 +138,9 @@ def _from_route(route: MainRouteView) -> FlowchartDiagram:
             before = leaving[-1]
             label = "Continue" if nodes[-1].kind == "decision" else ""
             edges.append(FlowEdge(before, name, label, "happy"))
-        if index == 0 and decides and step.detail:
+        if index == 0 and decides:
             nodes += [FlowNode(name, step.label, route.selected, kind, area),
-                      FlowNode("check-1", step.detail, kind="decision", area=area)]
+                      FlowNode("check-1", step.detail or step.label, kind="decision", area=area)]
             edges.append(FlowEdge(name, "check-1", kind="happy"))
             leaving.append("check-1")
         else:
