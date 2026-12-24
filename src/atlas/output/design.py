@@ -151,12 +151,13 @@ _FIXED = {
         "warning_fill": "#32291e",
     },
 }
-# The colors of the other paths, which are those of the default preset.
+# The colors of the paths in the default preset. The first is its ink, which is only used
+# where the ink of a profile, which that path follows, is too faint on its paper.
 _FIXED_PATHS = {
-    "light": {"path_2": "#a87400", "path_3": "#2a78d6", "path_4": "#6b2fa0"},
-    "dark": {"path_2": "#8f7a1e", "path_3": "#6c9af6", "path_4": "#8f5fc0"},
+    "light": {"path_1": "#14202a", "path_2": "#a87400", "path_3": "#2a78d6", "path_4": "#6b2fa0"},
+    "dark": {"path_1": "#f2f0e8", "path_2": "#8f7a1e", "path_3": "#6c9af6", "path_4": "#8f5fc0"},
 }
-PATH_COLORS = ("path_1", *_FIXED_PATHS["light"])
+PATH_COLORS = tuple(_FIXED_PATHS["light"])
 _FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"]) | frozenset(PATH_COLORS)
 # Colors that a profile file decides together with the one they follow, so that a
 # partial palette fits together. An accent also decides its tint, at this opacity.
@@ -214,11 +215,9 @@ class ColorTokens:
         """These colors with every format 2 color set; ``theme`` is "light" or "dark"."""
         colors = {name: value for name, value in asdict(self).items() if value is not None}
         colors = {**_FIXED[theme], **colors}
-        unset = [name for name in _FIXED_PATHS[theme] if name not in colors]
-        if any(_is_faint(_FIXED_PATHS[theme][name], colors["paper"], theme) for name in unset):
-            colors |= _readable_paths(unset, colors["paper"], theme)
-        else:
-            colors |= {name: _FIXED_PATHS[theme][name] for name in unset}
+        unset = [name for name in PATH_COLORS if name not in colors]
+        colors = {**_FIXED_PATHS[theme], "path_1": colors["ink"], **colors}
+        colors |= _readable_paths(colors, unset, theme)
         for name, source in _FOLLOWS.items():
             colors.setdefault(name, colors[source])
         return ColorTokens(**colors)
@@ -492,23 +491,29 @@ def _with_own_colors(parent: dict, own: dict, theme: str) -> dict:
 
     A path color that is null is not set. The first path follows the ink for as long as no
     profile gives it another color. On a new paper on which an inherited path color is too
-    faint, every path that the profile does not set itself gets a default color.
+    faint, every path that the profile does not set itself gets a default color; the first
+    one only if the ink is too faint as well.
     """
+    if "ink" in own:
+        _check_color("ink", own["ink"])
     own = {key: value for key, value in own.items() if key not in PATH_COLORS or value is not None}
     colors = {**parent, **_with_linked(own, theme)}
     unset = [name for name in PATH_COLORS if name not in own]
-    if "path_1" in unset and parent["path_1"] == parent["ink"]:
+    if "path_1" in unset and ("ink" in own or "paper" in own) and _follows_ink(parent, theme):
         colors["path_1"] = colors["ink"]
-        unset.remove("path_1")
     if "paper" in own:
         for name in ("paper", *unset):
             _check_color(name, colors[name])
-        if any(_is_faint(colors[name], colors["paper"], theme) for name in unset):
-            if "path_1" in unset:
-                colors["path_1"] = colors["ink"]
-                unset.remove("path_1")
-            colors |= _readable_paths(unset, colors["paper"], theme)
+        colors |= _readable_paths(colors, unset, theme)
     return colors
+
+
+def _follows_ink(colors: dict, theme: str) -> bool:
+    """Whether the first path has the ink, or a default color because the ink is too faint."""
+    return colors["path_1"] == colors["ink"] or (
+        colors["path_1"] in (paths["path_1"] for paths in _FIXED_PATHS.values())
+        and _is_faint(colors["ink"], colors["paper"], theme)
+    )
 
 
 def _load_file(path: Path) -> DesignProfile:
@@ -665,17 +670,25 @@ def _is_faint(color: str, paper: str, theme: str) -> bool:
     return _contrast(color, _over(paper, _CANVAS[theme])) < 3
 
 
-def _readable_paths(names: list[str], paper: str, theme: str) -> dict[str, str]:
-    """Default colors for the paths ``names`` where those that they had are too faint.
+def _readable_paths(colors: dict[str, str], unset: list[str], theme: str) -> dict[str, str]:
+    """New colors for all paths in ``unset`` if one of them is too faint in ``colors``.
 
-    They are those of the other theme, unless only the ones of ``theme`` can be seen.
+    They are the default ones of the other theme, unless only those of ``theme`` can be seen.
+    The first path has the ink instead if that can be seen.
     """
+    paper = colors["paper"]
+    if not any(_is_faint(colors[name], paper, theme) for name in unset):
+        return {}
+    first = {}
+    if "path_1" in unset and not _is_faint(colors["ink"], paper, theme):
+        first["path_1"] = colors["ink"]
+    names = [name for name in unset if name not in first]
     other = _FIXED_PATHS["dark" if theme == "light" else "light"]
     options = (other, _FIXED_PATHS[theme])
     chosen = next(
         (o for o in options if not any(_is_faint(o[name], paper, theme) for name in names)), other
     )
-    return {name: chosen[name] for name in names}
+    return first | {name: chosen[name] for name in names}
 
 
 # Machado, Oliveira and Fernandes (2009) at full severity, for linear RGB.

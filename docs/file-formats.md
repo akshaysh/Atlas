@@ -156,7 +156,7 @@ A flow that shows every failure and decision in one chart is hard to read. **`de
 - The rules for the flow apply to each detail chart too, and their messages name the chart.
 - Move a failure, an approval, a bypass or a write into a detail chart, but never drop it to make a chart smaller.
 
-The main chart is chart 1, and the details have the numbers from 2 in the order of the list. A step that opens one has a second outline, in the color of the path of that chart, and "See chart N" as its last line. In `report.html` all charts are in the Flow tab, and the step is a link to its chart, also if it has an `area`. As figures they are `flowchart-2.svg`, `flowchart-3.svg` and so on, next to `flowchart.svg`. `graph.json` has all charts in `flow_charts` if there are details, and `report.md` lists the details and has each as a Mermaid diagram.
+The main chart is chart 1, and the details have the numbers from 2 in the order of the list. A step that opens one has a second outline, in the color of the path of that chart, and "See chart N" as its last line. In `report.html` all charts are in the Flow tab, with the ids `chart-1`, `chart-2` and so on for links, and the step is a link to its chart, also if it has an `area`. As figures they are `flowchart-2.svg`, `flowchart-3.svg` and so on, next to `flowchart.svg`. `graph.json` has all charts in `flow_charts` if there are details, and `report.md` lists the details and has each as a Mermaid diagram.
 
 This part of a blueprint has two paths, and a step with a chart of its own:
 
@@ -401,7 +401,7 @@ Give only what differs from the profile that you extend:
 - **`extends`**: a preset (`yggdrasil`, `parchment`, `claude-editorial` or `cool-editorial`) or the path of another profile, relative to this file.
 - **`light`** and **`dark`**: the colors `paper`, `surface`, `ink`, `muted`, `accent`, `focus`, `structure` and `danger`, among others.
 - **`path_1`** to **`path_4`** in `light` and `dark`: the colors of the [paths](#paths) of a blueprint. Set all, some or none.
-  - `path_1`, the main path, follows `ink` until a profile sets it.
+  - `path_1`, the main path, follows `ink` until a profile sets it. If you set `paper` and `ink` is too faint on it, `path_1` gets a default color too.
   - One that you leave out, or set to `null`, comes from the profile that you extend, and at last from `yggdrasil`.
   - If you give a theme another `paper`, and an inherited path color has a contrast under 3:1 to it, all paths that you do not set get default colors that suit it, as a rule those of the other theme.
   - A color that you set is always used. Atlas warns, and goes on, if a path color has a contrast under 3:1 to the paper, or if two of them, or one and `danger`, look too much alike, also to a reader who is color blind.

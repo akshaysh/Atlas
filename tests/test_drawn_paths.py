@@ -390,9 +390,11 @@ class TestDetails(DrawnCase):
         self.assertEqual(lint_artifact(page, load_profile()), [])
         self.assertTrue(check_layout(page).strict_valid)
         flow = flow_panel(page)
-        places = [flow.index(f'id="chart-{number}"') for number in (2, 3)]
+        places = [flow.index(f'id="chart-{number}"') for number in (1, 2, 3)]
         self.assertEqual(places, sorted(places))
-        self.assertNotIn('id="chart-1"', page)
+        main = flow[places[0] : places[1]]
+        self.assertEqual(main.count('<svg class="diagram-svg"'), 1)
+        self.assertIn("</article>", main)
         self.assertNotIn('id="chart-4"', page)
         for text, count in (
             ("Chart 2: How a payment is taken</h2>", 1),
@@ -708,10 +710,32 @@ class TestColors(TempDirCase):
         self.load({"light": dark}, "company.json")
         back = self.load({"extends": "company.json", "light": {"paper": "#ffffff"}})
         self.assertEqual(self.paths(back)[1:], self.paths(load_profile())[1:])
+        # Without an ink of its own, the main path can be seen as well.
+        for parent in BUILTIN_PRESETS:
+            for theme, there in (("light", "dark"), ("dark", "light")):
+                paper = getattr(load_profile(), there).paper
+                given: dict = {"extends": parent, theme: {"paper": paper}}
+                profile = self.load(given, "company.json")
+                with self.subTest(parent, theme=theme):
+                    self.assertEqual(self.paths(profile, theme), self.paths(load_profile(), there))
+                    for color in self.paths(profile, theme):
+                        self.assertGreaterEqual(contrast(color, paper), 3)
+                    child = self.load({"extends": "company.json"})
+                    self.assertEqual(self.paths(child, theme), self.paths(profile, theme))
+                    # It follows the ink again once a child has one that suits the paper.
+                    ink = "#fefefe" if theme == "light" else "#010101"
+                    child = self.load({"extends": "company.json", theme: {"ink": ink}})
+                    self.assertEqual(
+                        self.paths(child, theme), [ink, *self.paths(profile, theme)[1:]]
+                    )
+                    # One that a profile sets is used, also a weak one.
+                    given[theme]["path_1"] = paper
+                    own = self.load(given)
+                    self.assertEqual(self.paths(own, theme)[0], paper)
         # A profile that no file describes.
         claude = BUILTIN_PRESETS["claude-editorial"].light
         bare = replace(claude, paper="#000", path_2=None, path_3=None, path_4=None)
-        self.assertEqual(bare.filled("light").path_3, other[2])
+        self.assertEqual(self.paths(replace(load_profile(), light=bare)), other)
 
     def test_weak_and_similar_colors_are_named(self):
         profile = self.load(

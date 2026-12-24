@@ -110,8 +110,9 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .diagram-notes ul { padding-left: 16px; list-style: disc; }
 .diagram-notes .marked { list-style: "* "; }
 .diagram-notes .origin { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
-.chart { margin-top: 32px; scroll-margin-top: 68px; }
-.chart:focus { outline: none; }
+.chart { margin-top: 32px; }
+.chart, .main-chart { scroll-margin-top: 68px; }
+.chart:focus, .main-chart:focus { outline: none; }
 .canvas-card [data-node]:focus { outline: none; }
 .canvas-card [data-node]:focus-visible .d-box { stroke: var(--accent); stroke-width: 3; }
 @media (prefers-reduced-motion: no-preference) {
@@ -399,6 +400,11 @@ def _flow_panel(
     details = numbered_details(diagram)
     card = _stage("route", render_flowchart_panel(diagram, paths, in_report=True))
     panel = f"{card}\n{notes_html(flowchart_notes(diagram, arch_spec, origin))}"
+    if details:  # only then do the charts have numbers
+        panel = (
+            '<article id="chart-1" class="main-chart" tabindex="-1" aria-label="Main chart">\n'
+            f"{panel}\n</article>"
+        )
     if len(route.entrypoints) > 1 or (route.entrypoints and not route.selected):
         opened = " open" if audience == "maintainer" else ""
         listed = "".join(f"<li>{_path(name)}</li>" for name in route.entrypoints)
