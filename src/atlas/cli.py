@@ -1004,6 +1004,7 @@ def _report_agent(result: AgentRunResult, out: Path, session_path: Path | None) 
     for notice in result.summary["notices"]:
         print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
     print(f"{result.backend} wrote a valid blueprint in {result.validation_rounds} round(s)")
+    print(f"it lists {result.summary['omitted']} omission(s)")
     _report(", ".join(result.artifacts), out)
     if session_path is not None:
         _report(f"session {result.rev_id}", session_path)

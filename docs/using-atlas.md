@@ -96,6 +96,8 @@ atlas agent path/to/repo --out ./atlas-out --session-file ./atlas-out/session.js
 
 Run it again with `--feedback "..."` until you are happy. Good feedback names a part and what is wrong: "The email service is outside our system" works better than "make it nicer". Then copy `atlas-out/atlas-arch.json` to `.atlas-arch.json` in the repository.
 
+The agent has to say how an approval can be skipped, what happens when a step fails, and [what it left out](file-formats.md#what-is-left-out). Otherwise its blueprint goes back for repair, and the run fails if no round gets it right. Read the list `omitted`: the check sees that a reason is given, not that it is true.
+
 **Write it yourself.** Start from the [example](file-formats.md#blueprint-atlas-archjson). `atlas context path/to/repo` lists the area names to use.
 
 **Start from a Mermaid flowchart.** See [Import a Mermaid flowchart](how-to-guides.md#import-a-mermaid-flowchart).

@@ -93,7 +93,8 @@ Read the [privacy note](quickstart.md#3-get-a-real-architecture-diagram) first.
    ```bash
    atlas agent path/to/repo --out ./out --session-file ./out/session.json --feedback "Put storage and safety in one zone"
    ```
-3. Copy `out/atlas-arch.json` to `.atlas-arch.json` in the repository. (`--write-blueprint` does this as part of a run, and replaces an existing file.)
+3. Read what the blueprint leaves out. The command prints the number of omissions; the list `omitted` in `out/atlas-arch.json` has each one with its reason. If one matters to your readers, ask for it with `--feedback`.
+4. Copy `out/atlas-arch.json` to `.atlas-arch.json` in the repository. (`--write-blueprint` does this as part of a run, and replaces an existing file.)
 
 ---
 

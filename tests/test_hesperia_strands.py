@@ -24,8 +24,10 @@ from tests.test_hesperia_runner import (
     BROKEN,
     REPORTS,
     SECRET,
+    SILENT,
     SPEC,
     SVG_NAMES,
+    WRITTEN,
     RepoCase,
     ScriptedBackend,
 )
@@ -204,6 +206,8 @@ class BackendTests(StrandsCase):
             tools["read_repo_file"]("shop/db/disk.py")
         self.assertTrue(json.loads(tools["validate_arch"](SPEC))["valid"])
         self.assertFalse(json.loads(tools["validate_arch"](BROKEN))["valid"])
+        [issue] = json.loads(tools["validate_arch"](SILENT))["errors"]
+        self.assertEqual(issue["rule"], "undeclared-omissions")
 
     def test_prompt(self):
         fake = self.install("{}")
@@ -287,7 +291,8 @@ class HandlerTests(StrandsCase):
         self.assertEqual(result["summary"]["project"], "shop")
         self.assertEqual(set(result["artifacts"]), REPORTS)
         self.assertEqual({item["encoding"] for item in result["artifacts"].values()}, {"utf-8"})
-        self.assertEqual(json.loads(result["artifacts"]["atlas-arch.json"]["content"]), SPEC)
+        self.assertEqual(json.loads(result["artifacts"]["atlas-arch.json"]["content"]), WRITTEN)
+        self.assertEqual(result["summary"]["omitted"], 2)
         self.assertEqual(self.files(), before)
 
     def test_runs_on_bedrock(self):
@@ -304,7 +309,7 @@ class HandlerTests(StrandsCase):
         first = self.handle(SPEC, brief={"audience": "executive"})
         second = self.handle(changed, session_state=first["session_state"], feedback="rename it")
         [call] = self.backend.calls
-        self.assertEqual(call["previous_spec"], SPEC)
+        self.assertEqual(call["previous_spec"], WRITTEN)
         self.assertEqual(call["user_feedback"], "rename it")
         self.assertEqual(call["brief"].audience, "executive")
         self.assertEqual((second["session_id"], second["rev_id"]), (first["session_id"], "rev-2"))

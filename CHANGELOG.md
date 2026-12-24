@@ -14,4 +14,4 @@ The first version.
 - **Images:** SVG, PNG and JPEG for documents and slides.
 - **Design profiles:** four presets, company profiles, `check-style`, and `check-layout` for the geometry of the diagrams.
 - **Sessions:** refine a report step by step without editing it.
-- **Agent:** has Claude Code, Codex or Amazon Bedrock write the blueprint, then checks and repairs it. It can run on Bedrock AgentCore.
+- **Agent:** has Claude Code, Codex or Amazon Bedrock write the blueprint, then checks and repairs it. The agent has to account for bypasses, failures and what it leaves out: a blueprint without an `omitted` list, or with an unexplained failure or bypass, goes back for repair, and the run fails if no round gets it right. The result says `"written_by": "agent"`, and the summary has the number of omissions. It can run on Bedrock AgentCore.

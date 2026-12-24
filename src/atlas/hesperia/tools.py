@@ -323,7 +323,13 @@ class AtlasToolset:
         return result
 
     @_redacted_errors()
-    def validate_arch(self, spec: dict | None = None, *, strict: bool = False) -> dict:
+    def validate_arch(
+        self,
+        spec: dict | None = None,
+        *,
+        strict: bool = False,
+        require_omissions: bool = False,
+    ) -> dict:
         """Check a blueprint, by default the repository's own, see ``validate_arch_spec``."""
         # The agent knows the names of the session; the repository's own file has the others.
         return _redacted(
@@ -334,6 +340,7 @@ class AtlasToolset:
                 session=self._session,
                 session_names=spec is not None,
                 graph=self._get_graph(),
+                require_omissions=require_omissions,
             ).to_dict()
         )
 

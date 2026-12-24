@@ -32,7 +32,7 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 ---
 
 ### `atlas agent <target_repo> [--out <dir>]`
-Have an AI agent write the blueprint. It sends source code to the model provider; see [what each backend protects](architecture.md#security--trust-boundaries). The command builds the facts about the repository, has the model read key files and write a blueprint, checks and repairs it, renders the reports, checks their style, writes them, and then saves the session.
+Have an AI agent write the blueprint. It sends source code to the model provider; see [what each backend protects](architecture.md#security--trust-boundaries). The command builds the facts about the repository, has the model read key files and write a blueprint, checks and repairs it, renders the reports, checks their style, writes them, and then saves the session. The blueprint has to list [what it leaves out](file-formats.md#what-is-left-out), and always gets `"written_by": "agent"`. The command prints the number of omissions, which is `summary.omitted` with `--json`.
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |

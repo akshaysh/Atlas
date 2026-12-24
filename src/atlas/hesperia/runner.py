@@ -60,7 +60,9 @@ class AgentRunResult:
     style_violations: int  # how many were found; a run with any fails, so this is 0
     artifacts: dict[str, str | bytes]
     publish_result: dict
-    summary: dict  # "project", "brief", "warnings" of the blueprint and "notices"
+    # "project", "brief", "warnings" of the blueprint, "omitted", which is the number of its
+    # omissions, and "notices"
+    summary: dict
 
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict, with only the names of the artifacts."""
@@ -95,7 +97,9 @@ def run_atlas_agent(
 
     A refused blueprint goes back to the backend up to ``config.max_repair_rounds`` times.
     Warnings count too, but do not stop the run: if no later round does better, or the
-    backend fails in one, the best blueprint without errors is used.
+    backend fails in one, the best blueprint without errors is used. Advice does not count.
+    The blueprint has to list what it leaves out; the one that the run starts from need not.
+    It always says that an agent wrote it.
 
     By default, the config is that of ``load_agent_config``, the backend the one that it
     names, and the artifacts stay in memory. The session at ``session_path`` is continued,
@@ -177,6 +181,7 @@ def run_atlas_agent(
             "project": context["project"]["name"],
             "brief": chosen,
             "warnings": warnings,
+            "omitted": len(spec["omitted"]),  # there, as the check requires it
             "notices": notices,
         },
     )
@@ -306,11 +311,13 @@ def _generate(
                 raise
             problem = str(error)
             break
-        refusal = toolset.validate_arch(previous, strict=True)
+        # Before the check, as the model has no say in this, not even with an invalid value.
+        spec = {**previous, "written_by": "agent"}
+        refusal = toolset.validate_arch(spec, strict=True, require_omissions=True)
         errors, warnings = refusal["errors"], refusal["warnings"]
         problem = "; ".join(f"[{issue['rule']}] {issue['message']}" for issue in errors)
         if not errors and (best is None or len(warnings) <= len(best[1])):
-            best = previous, warnings
+            best = spec, warnings
         if refusal["valid"]:
             break
     if best is None:

@@ -9,7 +9,7 @@
 
 Run `atlas agent` with your Claude or Codex subscription, with Amazon Bedrock, or hosted on Amazon Bedrock AgentCore Runtime.
 
-The model writes only the [blueprint](file-formats.md#blueprint-atlas-archjson). Atlas checks and draws it the same way for every backend.
+The model writes only the [blueprint](file-formats.md#blueprint-atlas-archjson). Atlas checks and draws it the same way for every backend. A blueprint that does not [say what it leaves out](file-formats.md#what-is-left-out) goes back to the model.
 
 > **Privacy:** every mode sends source code to a model. Only `bedrock-strands` redacts known kinds of secrets in the files it reads; the local command lines do not. [Details](architecture.md#security--trust-boundaries)
 
@@ -147,7 +147,7 @@ Unknown keys raise `ValueError`. Failed agent runs raise `AgentRunError`.
 | `session_id`, `rev_id` | Session identifier and sequential revision (`rev-1`, `rev-2`, …) |
 | `valid` | `true` (persistent validation errors raise `AgentRunError`) |
 | `session_state` | Opaque JSON state (including the last blueprint) to persist for follow-up feedback |
-| `summary` | `project`, `brief`, remaining blueprint `warnings`, and `notices` |
+| `summary` | `project`, `brief`, remaining blueprint `warnings`, `omitted` (how many omissions the blueprint lists), and `notices` |
 | `artifacts` | Map of filename → `{"encoding": "utf-8" | "base64", "content": "..."}` |
 
 Always includes `graph.json`, `report.md`, `report.html`, and `atlas-arch.json`, plus `architecture.svg`, `flowchart.svg` (and PNGs when Chromium/Edge is present) for `design-doc` and `slides` targets.
