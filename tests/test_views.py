@@ -260,9 +260,20 @@ class TestHealth(ViewsTestCase):
 
     def test_apparently_unused(self):
         health = self.views().health
-        self.assertEqual(paths(health.apparently_unused),
-                         ["src/pkg/core/plugin.py", "src/pkg/store/broken.py"])
+        self.assertEqual(paths(health.apparently_unused), [
+            "src/pkg/core/__init__.py", "src/pkg/core/plugin.py",
+            "src/pkg/store/__init__.py", "src/pkg/store/broken.py"])
         self.assertIn("dynamic import", health.unused_note)
+        self.assertIn("__init__.py", health.unused_note)
+
+    def test_an_imported_initializer_is_not_unused(self):
+        self.graph = analyze(self, {
+            "pkg/__init__.py": "", "pkg/cli.py": "import pkg.core\nimport pkg.store.disk\n",
+            "pkg/core/__init__.py": "", "pkg/store/__init__.py": "", "pkg/store/disk.py": ""})
+        self.map = build_map(self.graph)
+        unused = paths(self.views().health.apparently_unused)
+        self.assertNotIn("pkg/core/__init__.py", unused)
+        self.assertIn("pkg/store/__init__.py", unused)
 
     def test_files_that_run_without_an_import_are_not_unused(self):
         self.graph = analyze(self, {

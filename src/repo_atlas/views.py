@@ -36,7 +36,8 @@ _DOC_FOLDERS = {"doc", "docs"}
 _UNUSED_NOTE = (
     "No file in the repository imports these with an import statement. They may still be "
     "in use: dynamic imports (such as importlib or plugins), scripts declared in the "
-    "packaging, other repositories, and files that could not be read are not seen here.")
+    "packaging, other repositories, and files that could not be read are not seen here. "
+    "Python also runs a package's __init__.py whenever a module inside it is imported.")
 
 
 @dataclass(frozen=True)
@@ -327,11 +328,11 @@ def _health(graph: RepoGraph, system_map: SystemMap, area_of: dict[str, str],
 def _runs_without_import(module: Module) -> bool:
     """Whether something other than an import statement for it runs the module.
 
-    Python runs an ``__init__.py`` for any import from its package, and test
+    Python runs a ``__main__.py`` as the entrypoint of its package, and test
     runners find their files by name.
     """
     return (module.layer == "entrypoint" or _is_test_or_doc(module.path)
-            or module.path.rpartition("/")[2] in ("__init__.py", "__main__.py"))
+            or module.path.rpartition("/")[2] == "__main__.py")
 
 
 def _index(graph: RepoGraph, area_of: dict[str, str]) -> tuple[IndexRow, ...]:
