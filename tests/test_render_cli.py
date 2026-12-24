@@ -23,6 +23,7 @@ from repo_atlas.design import (  # noqa: E402
     load_profile,
     render_tokens_css,
 )
+from repo_atlas.map_view import render_map  # noqa: E402
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph  # noqa: E402
 from repo_atlas.render import (  # noqa: E402
     render_architecture_mermaid,
@@ -31,6 +32,7 @@ from repo_atlas.render import (  # noqa: E402
     render_html,
     render_markdown,
 )
+from repo_atlas.system_map import build_map  # noqa: E402
 
 HOSTILE = '<script>alert("x")</script> `%%{init}%%`\n```'
 
@@ -148,13 +150,22 @@ class TestReports(unittest.TestCase):
         self.assertEqual(sum(tag == "script" for tag, _ in parsed.tags), 1)
         self.assertEqual(sum(a.get("role") == "tab" for _, a in parsed.tags), 4)
         self.assertEqual(sum(a.get("role") == "tabpanel" for _, a in parsed.tags), 4)
-        self.assertEqual(sum(tag == "pre" for tag, _ in parsed.tags), 3)
+        self.assertEqual(sum(tag == "pre" for tag, _ in parsed.tags), 2)
+
+    def test_the_map_is_the_first_tab(self):
+        document = render_html(sample_graph())
+        self.assertEqual(re.findall(r'role="tab" [^>]*>([^<]*)<', document),
+                         ["System map", "Request Flow", "Module Dependencies", "Details"])
+        self.assertIn(render_map(build_map(sample_graph())), document)
+        opened = build_map(sample_graph(), detail="standard")
+        self.assertIn(render_map(opened), render_html(sample_graph(), system_map=opened))
+        self.assertIn("## Architecture", render_markdown(sample_graph()))
 
 
 def drawings(document):
-    """The report's SVG diagrams, parsed: architecture, flow, dependencies."""
+    """The report's SVG diagrams, parsed: flow, dependencies."""
     return [ElementTree.fromstring(svg)
-            for svg in re.findall(r"<svg.*?</svg>", document, re.DOTALL)]
+            for svg in re.findall(r'<div class="diagram">\s*(<svg.*?</svg>)', document, re.DOTALL)]
 
 
 def drawn_nodes(svg):
@@ -176,12 +187,7 @@ class TestDiagramDrawings(unittest.TestCase):
             self.assertNotRegex(document, r"https?:|@import|url\((?!#)")
 
     def test_diagrams_are_drawn_without_script(self):
-        architecture, flow, dependencies = drawings(render_html(sample_graph()))
-        self.assertEqual(sorted(drawn_nodes(architecture).values()),
-                         ["app.api", "app.end", "app_end"])
-        self.assertEqual(set(drawn_edges(architecture)), {
-            ("l_app_controller", "l_app_service"), ("l_app_service", "l_app_controller"),
-            ("l__other", "l_app_controller")})
+        flow, dependencies = drawings(render_html(sample_graph()))
         self.assertEqual(list(drawn_nodes(flow).values()),
                          ["GET /u/<id>", "app.api:get", "app.end:load"])
         self.assertEqual(set(drawn_edges(flow)), {("f0", "f0_0"), ("f0_0", "f0_1")})
@@ -201,7 +207,7 @@ class TestDiagramDrawings(unittest.TestCase):
             repo_root="/tmp/x",
             modules=tuple(Module(n, f"{n}.py", "", "other") for n in [*names, "alone"]),
             dependencies=tuple(Dependency(s, t) for s, t in pairs))
-        svg = drawings(render_html(graph))[2]
+        svg = drawings(render_html(graph))[1]
         self.assertEqual(len(drawn_edges(svg)), len(pairs))
         boxes = [[float(r.get(k)) for k in ("x", "y", "width", "height")]
                  for r in svg.iter("rect")]
@@ -221,11 +227,11 @@ class TestDiagramDrawings(unittest.TestCase):
         graph = RepoGraph(
             repo_root="/tmp/x",
             dependencies=tuple(map(Dependency, names, names[1:] + names[:1])))
-        self.assertEqual(len(drawn_edges(drawings(render_html(graph))[2])), 1500)
+        self.assertEqual(len(drawn_edges(drawings(render_html(graph))[1])), 1500)
 
     def test_hostile_and_empty_drawings_are_well_formed(self):
         for graph in (hostile_graph(), RepoGraph(repo_root="/tmp/empty")):
-            self.assertEqual(len(drawings(render_html(graph))), 3)
+            self.assertEqual(len(drawings(render_html(graph))), 2)
 
 
 def dense_graph():
@@ -283,7 +289,7 @@ class TestDesign(unittest.TestCase):
                                 self.assertGreaterEqual(int(number), 0)
 
     def test_focal_and_cycle_nodes(self):
-        architecture, flow, dependencies = drawings(render_html(dense_graph()))
+        flow, dependencies = drawings(render_html(dense_graph()))
 
         def classes(svg):
             return [g.get("class") for g in svg.iter("g")]
@@ -291,7 +297,6 @@ class TestDesign(unittest.TestCase):
         self.assertEqual(classes(flow).count("node focal"), 12)
         self.assertEqual(classes(flow).count("node"), 24)
         self.assertEqual(classes(dependencies).count("node cycle"), 4)
-        self.assertEqual(set(classes(architecture)), {"node"})
         empty = render_html(RepoGraph(repo_root="/tmp/empty"))
         self.assertNotIn('class="node focal"', empty)
 
@@ -371,6 +376,55 @@ class TestCli(unittest.TestCase):
         status, errors = self.run_main(str(self.repo), "--out", str(self.repo / "main.py"))
         self.assertEqual(status, 1)
         self.assertIn("repo-atlas: error:", errors)
+
+    def write_map_files(self):
+        (self.repo / "other.py").write_text("import main\n", encoding="utf-8")
+        for name, data in (
+                (".atlas-areas.json", {"scope": ".", "areas": [
+                    {"name": "Start here", "paths": ["main.py"]},
+                    {"name": "The rest", "paths": ["other.py"]}]}),
+                (".atlas-story.json", {"subject": "My system"})):
+            (self.repo / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def test_map_files_and_options(self):
+        base = [str(self.repo), "--out", str(self.out)]
+        self.write_map_files()
+        self.assertEqual(self.run_main(*base), (0, ""))
+        overview = self.report()
+        others = {name: (self.out / name).read_bytes() for name in ("graph.json", "report.md")}
+        self.assertIn("My system", overview)
+        self.assertNotIn('class="files"', overview)
+
+        def listed(*options):
+            self.assertEqual(self.run_main(*base, *options), (0, ""))
+            for name, content in others.items():
+                self.assertEqual((self.out / name).read_bytes(), content)
+            return re.findall(r'class="path" title="([^"]*)"', self.report())
+
+        self.assertEqual(listed("--detail", "overview"), [])
+        self.assertEqual(self.report(), overview)
+        self.assertEqual(listed("--detail", "standard"), ["main.py"])
+        self.assertEqual(listed("--expand", "The rest"), ["other.py"])
+        self.assertEqual(listed("--expand", "The rest", "--expand", "Start here"),
+                         ["other.py", "main.py"])  # from the top of the map
+
+    def test_invalid_map_input_fails_without_output(self):
+        base = [str(self.repo), "--out", str(self.out)]
+        self.write_map_files()
+        for options, message in ((["--detail", "full"], "'full'.*overview, standard"),
+                                 (["--expand", "Nope"], "'Nope'.*Start here, The rest")):
+            status, errors = self.run_main(*base, *options)
+            self.assertEqual(status, 1)
+            self.assertRegex(errors, f"repo-atlas: error: .*{message}")
+        for name in (".atlas-areas.json", ".atlas-story.json"):
+            for content in ("{", '{"x": 1}'):
+                with self.subTest(name=name, content=content):
+                    self.write_map_files()
+                    (self.repo / name).write_text(content, encoding="utf-8")
+                    status, errors = self.run_main(*base)
+                    self.assertEqual(status, 1)
+                    self.assertIn(name, errors)
+        self.assertFalse(self.out.exists())
 
     def write_profile(self, path, accent, **extra):
         path.write_text(json.dumps({"light": {"accent": accent}, **extra}), encoding="utf-8")

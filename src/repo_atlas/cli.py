@@ -27,6 +27,13 @@ from repo_atlas.design import (
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
 from repo_atlas.render import render_html, render_markdown
 from repo_atlas.style_lint import lint_file
+from repo_atlas.system_map import (
+    AREAS_FILENAME,
+    DETAIL_LEVELS,
+    STORY_FILENAME,
+    build_map,
+    load_map_files,
+)
 
 
 def _depth(value: str) -> int:
@@ -53,11 +60,21 @@ def _parser() -> argparse.ArgumentParser:
                "'repo-atlas export-style' writes a profile's CSS and style guide and "
                "'repo-atlas check-style' checks a file against a profile. "
                "Use a path such as ./init-profile to analyze a directory of that name.")
-    parser.add_argument("target_repo", help="directory of the repository to analyze")
+    parser.add_argument("target_repo",
+                        help="directory of the repository to analyze; its files "
+                             f"{AREAS_FILENAME} and {STORY_FILENAME}, if any, set the areas "
+                             "and the words of the system map")
     parser.add_argument("--out", required=True, metavar="DIR",
                         help="directory for graph.json, report.md and report.html")
     parser.add_argument("--max-depth", type=_depth, default=4, metavar="N",
                         help="how many calls deep to trace each flow (default: %(default)s)")
+    # build_map checks both names: a wrong one is an error in the content, not in the usage.
+    parser.add_argument("--detail", default=DETAIL_LEVELS[0], metavar="LEVEL",
+                        help="how much the system map lists in each area: "
+                             f"{', '.join(DETAIL_LEVELS)} (default: %(default)s)")
+    parser.add_argument("--expand", action="append", default=[], metavar="AREA",
+                        help="list all files of this area on the system map; "
+                             "may be repeated")
     parser.add_argument("--gif", action="store_true",
                         help="also write architecture.gif and flow.gif, animated images "
                              "for a README, chat or slides")
@@ -156,14 +173,20 @@ def _analyze(args: argparse.Namespace) -> int:
     repo = Path(args.target_repo)
     try:
         profile = _repo_profile(repo) if args.design is None else load_profile(args.design)
+        areas, story = load_map_files(repo)
     except ValueError as error:
         return _fail(error)
-    _warn_contrast(profile)
     graph = analyze_repo(repo, max_depth=args.max_depth)
+    try:
+        system_map = build_map(graph, areas=areas, story=story,
+                               detail=args.detail, expand=args.expand)
+    except ValueError as error:
+        return _fail(_printable(error))  # it may quote names from the repository
+    _warn_contrast(profile)
     files: dict[str, str | bytes] = {
         "graph.json": _json(graph.to_dict()),
         "report.md": render_markdown(graph),
-        "report.html": render_html(graph, profile=profile),
+        "report.html": render_html(graph, profile=profile, system_map=system_map),
     }
     if args.gif:
         files["architecture.gif"] = render_architecture_gif(graph, profile=profile)

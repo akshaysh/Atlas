@@ -1,9 +1,10 @@
 """Render a :class:`RepoGraph` as Mermaid diagrams, Markdown and HTML.
 
-The HTML report draws its diagrams as inline SVG, laid out here, so that it needs
-no third-party code or network access. Its colors, fonts and grid come from a
-:class:`DesignProfile`. The Mermaid sources and the SVG drawings are built from the
-same nodes and edges; the Mermaid sources carry no design profile styling.
+The HTML report opens with the system map of ``map_view``. It draws the other diagrams
+as inline SVG, laid out here, so that it needs no third-party code or network access.
+Its colors, fonts and grid come from a :class:`DesignProfile`. The Mermaid sources and
+the SVG drawings are built from the same nodes and edges; the Mermaid sources carry no
+design profile styling.
 
 Every name, path and label comes from the analyzed repository and is therefore
 untrusted: it is escaped for whichever format it is written into.
@@ -17,7 +18,9 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 
 from repo_atlas.design import DesignProfile, load_profile, render_tokens_css
+from repo_atlas.map_view import render_map
 from repo_atlas.models import RepoGraph
+from repo_atlas.system_map import SystemMap, build_map
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
 _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
@@ -194,9 +197,6 @@ class _Grid:
     def __init__(self, unit: int) -> None:
         self.unit = unit
         self.margin = self.up(20)
-        self.pad = self.up(12)
-        self.lane = self.up(12)  # between parallel edges
-        self.heading = self.even(28)
         self.marker = self.even(8)
         self.arrow = self.up(32) + 2 * unit  # never shorter than its marker
         # At least two units on either side of the center, to offset edge ends.
@@ -225,9 +225,9 @@ def _text_width(text: str) -> int:
                    for c in _clean(text))
 
 
-def _text(x: int, y: int, text: str, anchor: str = "middle") -> str:
-    """One line of text, vertically centered on ``y`` by the stylesheet."""
-    return f'<text x="{x}" y="{y}" text-anchor="{anchor}">{html.escape(_clean(text))}</text>'
+def _text(x: int, y: int, text: str) -> str:
+    """One line of text, centered on ``x`` and, by the stylesheet, on ``y``."""
+    return f'<text x="{x}" y="{y}" text-anchor="middle">{html.escape(_clean(text))}</text>'
 
 
 def _node(grid: _Grid, node: str, label: str, x: int, y: int, width: int,
@@ -265,67 +265,6 @@ def _empty_svg(grid: _Grid, key: str, message: str) -> str:
     return _svg(grid, key, width + 2 * grid.margin, grid.node_height + 2 * grid.margin, [
         _node(grid, "empty", message, grid.margin,
               grid.margin + grid.node_height // 2, width)])
-
-
-def _architecture_svg(graph: RepoGraph, grid: _Grid) -> str:
-    """Package and layer boxes stacked top-down; imports run down the right side."""
-    if not graph.modules:
-        return _empty_svg(grid, "architecture", _NO_MODULES)
-    packages, edges = _architecture(graph)
-    margin, pad, heading = grid.margin, grid.pad, grid.heading
-    layers = [layer for _, _, members in packages for layer in members]
-    node_width = max(grid.box(name) for _, _, modules in layers for _, name in modules)
-    columns = min(4, max(len(modules) for _, _, modules in layers))
-    inner = max(columns * (node_width + pad) + pad,
-                *(grid.box(title) for _, title, _ in packages))
-    degree = {layer_id: 0 for layer_id, _, _ in layers}
-    for edge in edges:
-        for end in edge:
-            degree[end] += 1
-
-    parts: list[str] = []
-    boxes: dict[str, tuple[int, int]] = {}  # layer ID -> top, height
-    y = margin
-    for _, title, members in packages:
-        top, y = y, y + heading
-        content: list[str] = []
-        for layer_id, layer, modules in members:
-            rows = (len(modules) + columns - 1) // columns
-            # Tall enough to keep the ends of its edges apart.
-            height = max(heading + rows * (grid.node_height + pad),
-                         grid.lane * (degree[layer_id] + 1))
-            boxes[layer_id] = y, height
-            content.append(f'<rect class="layer" x="{margin + pad}" y="{y}" '
-                           f'width="{inner}" height="{height}"/>')
-            content.append(_text(margin + 2 * pad, y + heading // 2, layer, "start"))
-            for index, (node, name) in enumerate(modules):
-                row, column = divmod(index, columns)
-                content.append(_node(
-                    grid, node, name, margin + 2 * pad + column * (node_width + pad),
-                    y + heading + grid.node_height // 2 + row * (grid.node_height + pad),
-                    node_width))
-            y += height + pad
-        parts.append(f'<rect class="package" x="{margin}" y="{top}" '
-                     f'width="{inner + 2 * pad}" height="{y - top}"/>')
-        parts.append(_text(margin + pad, top + heading // 2, title, "start"))
-        parts.extend(content)
-        y += margin
-
-    used = dict.fromkeys(degree, 0)
-
-    def port(layer_id: str) -> int:
-        used[layer_id] += 1
-        top, height = boxes[layer_id]
-        return top + grid.down(height * used[layer_id] // (degree[layer_id] + 1))
-
-    right = margin + pad + inner
-    lanes = right + pad + margin
-    # Short edges take the inner lanes.
-    ordered = sorted(edges, key=lambda e: abs(boxes[e[0]][0] - boxes[e[1]][0]))
-    for lane, (source, target) in enumerate(ordered):
-        path = f"M{right} {port(source)}H{lanes + grid.lane * lane}V{port(target)}H{right}"
-        parts.append(_edge(source, target, path, "architecture"))
-    return _svg(grid, "architecture", lanes + grid.lane * len(edges) + margin, y, parts)
 
 
 def _flow_svg(graph: RepoGraph, grid: _Grid) -> str:
@@ -578,6 +517,9 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent);
 [role=tab][aria-selected=true] { border-bottom-color: var(--accent); color: var(--ink); }
 [role=tabpanel] { padding-top: 16px; }
 [role=tabpanel] > p { color: var(--muted); }
+/* The map is wider than the page, so it may use the margins of a wide window. */
+#panel-map .system-map { width: min(1440px, 100vw - 48px);
+  margin: 0 calc((100% - min(1440px, 100vw - 48px)) / 2); }
 .diagram { overflow: auto; border: 1px solid var(--rule); border-radius: var(--radius); }
 .source { margin-top: 16px; }
 summary { color: var(--muted); cursor: pointer; }
@@ -592,12 +534,9 @@ td { font: 13px/20px var(--font-mono); }
 footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--rule);
   color: var(--muted); font-size: 14px; }
 svg { display: block; font: 13px var(--font-mono); fill: var(--ink); }
-svg > text { fill: var(--muted); }
 svg text { white-space: pre; dominant-baseline: central; }
 svg rect { stroke: var(--rule); stroke-width: var(--stroke-width); }
-.package, .layer, .node:not(.focal) rect { rx: var(--radius); }
-.package { fill: var(--paper-alt); }
-.layer { fill: var(--paper); stroke-dasharray: 4 4; }
+.node:not(.focal) rect { rx: var(--radius); }
 .node rect { fill: var(--paper); stroke: var(--muted); }
 .node.focal rect { fill: var(--accent-tint); stroke: var(--accent); }
 .node.cycle rect { fill: var(--danger-tint); stroke: var(--danger); }
@@ -673,19 +612,24 @@ def _details(graph: RepoGraph) -> str:
     ])
 
 
-def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None) -> str:
-    """A single-file tabbed viewer for the diagrams and analysis details.
+def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
+                system_map: SystemMap | None = None) -> str:
+    """A single-file tabbed viewer for the system map, the diagrams and analysis details.
 
-    ``profile`` sets its design; the default is the ``claude-editorial`` preset.
+    ``profile`` sets its design; the default is the default preset. ``system_map`` is
+    the map of ``graph``; the default is the one without an areas or a story file.
     """
     if profile is None:
         profile = load_profile()
     grid = _Grid(profile.layout.grid_unit)
     title = html.escape(_title(graph))
-    panels = []
-    drawings = {"architecture": _architecture_svg, "flow": _flow_svg,
-                "dependencies": _dependency_svg}
+    if system_map is None:
+        system_map = build_map(graph)
+    panels = [("map", "System map", render_map(system_map))]
+    drawings = {"flow": _flow_svg, "dependencies": _dependency_svg}
     for key, heading, source in _diagrams(graph):
+        if key not in drawings:  # the map takes the place of the architecture diagram
+            continue
         note = f"<p>{html.escape(_DIAGRAM_NOTES[key])}</p>\n" if key in _DIAGRAM_NOTES else ""
         panels.append((key, heading, (
             f"{note}<div class=\"diagram\">\n{drawings[key](graph, grid)}\n</div>\n"
