@@ -636,11 +636,19 @@ class _Analyzer:
         if None in node.keys:  # ``**other``
             return []
         # As in Python, the last of several equal keys wins.
-        entries = {k.value if isinstance(k, ast.Constant) else k: value
-                   for k, value in zip(node.keys, node.values)}
-        if isinstance(key, ast.Constant) and all(isinstance(k, ast.Constant) for k in node.keys):
-            entries = {k: value for k, value in entries.items() if k == key.value}
-        found = [(value, self.sources[module].scope) for value in entries.values()]
+        entries = [(_key(k), value) for k, value in zip(node.keys, node.values)]
+        wanted = _key(key)
+        if isinstance(wanted, ast.expr):
+            values = list(dict(entries).values())
+        else:
+            values = []
+            for k, value in entries:
+                if isinstance(k, ast.expr):  # may be equal
+                    values.append(value)
+                elif k == wanted:
+                    values = [value]  # replaces what an earlier key gave
+                    default = None  # the key is present
+        found = [(value, self.sources[module].scope) for value in values]
         # None cannot be called, so it adds no possibility.
         if default is not None and not (
                 isinstance(default, ast.Constant) and default.value is None):
@@ -988,6 +996,16 @@ def _literal_all(body: list) -> frozenset[str] | None:
                 e.value for e in node.value.elts
                 if isinstance(e, ast.Constant) and isinstance(e.value, str))
     return exported
+
+
+def _key(expression: ast.expr) -> object:
+    """The value of a literal dict key; ``expression`` itself if it is not a literal."""
+    try:
+        value = ast.literal_eval(expression)
+        hash(value)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return expression
+    return value
 
 
 def _dotted(expression: ast.expr) -> list[str] | None:

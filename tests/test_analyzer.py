@@ -450,9 +450,34 @@ class TestChosenCommands(AnalyzerTestCase):
             ("run = _init\nrun(argv)", [("", self.INIT[1])]),
             ("run = _init\nif argv:\n    run = _init\nrun(argv)", [("", self.INIT[1])]),
             ("_RUN['check'](argv)", [("", self.CHECK[1])]),
+            ("_RUN.get('check')(argv)", [("", self.CHECK[1])]),
+            # The default is possible only if the key can be missing.
+            ("run = _RUN.get('check', _analyze)\nrun(argv)", [("", self.CHECK[1])]),
+            ("run = _RUN.get('check', argv)\nrun(argv)", [("", self.CHECK[1])]),
+            ("_RUN.get('check', _analyze)(argv)", [("", self.CHECK[1])]),
+            ("_, run = _COMMANDS.get('check', (_parser, _analyze))\nrun(argv)",
+             [("", self.CHECK[1])]),
+            ("run = _RUN.get('missing', _analyze)\nrun(argv)", [("", self.ANALYZE[1])]),
         ):
             with self.subTest(main=main):
                 self.assertEqual(self.steps(main), expected)
+
+    def test_literal_keys(self):
+        init, check, analyze = (("", steps) for _, steps in (self.INIT, self.CHECK, self.ANALYZE))
+        for table, key, expected in (
+            ("{-1: _init, 1: _check}", "-1", [init]),
+            ("{('a', 1): _init, ('a', 2): _check}", "('a', 2)", [check]),
+            ("{'a': _init, 'a': _check}", "'a'", [check]),
+            # KEY may be 'a', but a later 'a' replaces what it gave.
+            ("{KEY: _init, 'a': _check}", "'a'", [check]),
+            ("{'a': _init, KEY: _init, 'a': _check}", "'a'", [check]),
+            ("{'a': _init, KEY: _check, 'b': _analyze}", "'a'", [self.INIT, self.CHECK]),
+            ("{KEY: _init, 'b': _check}", "'a'", [self.INIT, self.ANALYZE]),
+            ("{'b': _check}", "'a'", [analyze]),
+        ):
+            with self.subTest(table=table, key=key):
+                self.assertEqual(
+                    self.steps(f"T.get({key}, _analyze)(argv)", f"T = {table}"), expected)
 
     def test_anything_unknown_is_not_followed(self):
         for main in (
