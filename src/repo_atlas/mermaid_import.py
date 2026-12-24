@@ -180,14 +180,16 @@ def _flow(chart: _Chart) -> dict:
 
 
 def _oval_kinds(chart: _Chart) -> dict[str, str]:
-    """What each oval is: only its links tell whether the flow starts or ends there."""
+    """Whether each oval is a ``start`` or an ``end``, which only its links tell.
+
+    An oval that a link leads to is an end, even if the flow goes on from there.
+    """
     entered = {edge.target for edge in chart.edges}
     left = {edge.source for edge in chart.edges}
     ovals = [node.id for node in chart.nodes.values() if node.shape == "oval"]
-    kinds = {name: "end" if name in entered else "start"
-             for name in ovals if name not in entered or name not in left}
+    kinds = {name: "end" if name in entered else "start" for name in ovals}
     if "start" not in kinds.values():
-        # Something leads back to the start, so it looks like a step on the way.
+        # Something leads back to the start, so it looks like an end.
         first = next((name for name in ovals if name in left), None)
         if first is not None:
             kinds[first] = "start"

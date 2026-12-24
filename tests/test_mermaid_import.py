@@ -144,10 +144,18 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(diagram.source, "blueprint")
         self.assertIn("Shipped", render_flowchart_panel(diagram))
 
-    def test_start_that_is_returned_to(self):
-        spec = import_mermaid("flowchart TD\na([A]) --> b([B]) --> c([C])\nb --> a")
-        self.assertEqual([node["kind"] for node in spec["flow"]["nodes"]],
-                         ["start", "step", "end"])
+    def test_ovals_are_starts_or_ends(self):
+        for links, kinds in (
+                ("a([A]) --> b([B]) --> c([C])", ["start", "end", "end"]),
+                ("a([A]) --> b([B]) --> c([C])\nb --> a", ["start", "end", "end"]),
+                ("a([A]) --> b[B] --> c([C])\nc --> b", ["start", "step", "end"]),
+                ("a([A]) --> c([C])\nb([B]) --> c", ["start", "end", "start"]),
+                ("a[A] --> b([B])", ["step", "end"]),
+                ("a([A])", ["start"])):
+            with self.subTest(links):
+                spec = import_mermaid(f"flowchart TD\n{links}")
+                self.assertEqual([node["kind"] for node in spec["flow"]["nodes"]], kinds)
+                self.assertEqual(build_flowchart(None, arch_spec=spec).source, "blueprint")
 
 
 class TestMode(unittest.TestCase):
