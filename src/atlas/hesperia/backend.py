@@ -103,7 +103,8 @@ an approval, a bypass, a failure or a write to meet it. Put fine-grained step-by
 error branches in "flow", not in the architecture.
 - Assign explicit integer "column" (0..4) on every architecture node left-to-right (e.g. 0: \
 external caller, 1: entry/planning, 2: focal core orchestrator, 3: execution/gates, 4: durable \
-state & external tools), with at most 4 nodes per column.
+state & external tools), with at most 4 nodes per column. Prefer 4 columns, as 5 with long edge \
+labels are too wide to read in a document: a caller can stand in the column of its entry.
 - Every internal node has as "area" the exact name of one of context.areas; external nodes have \
 none. Each major area needs a node.
 - Exactly one node is "focal": the core orchestrator.
@@ -126,7 +127,8 @@ _REPAIR = """
 The last answer was refused for the errors and warnings in "validation_feedback". Correct all of \
 them from the facts in the code, and keep the rest of "previous_spec", if there is one. Do not \
 make up a reason, a bypass or a "can_fail" to pass a check: read the code first. For \
-small-text, many-crossings and crowded-flow, move a path into a detail chart; an answer that drops \
+small-text, many-crossings and crowded-flow, move a path into a detail chart, and for small-text \
+in architecture.svg use fewer columns or shorter edge labels; an answer that drops \
 failures or bypasses instead is not used. What is listed as "advice" is no reason for a refusal.
 """
 _REVISE = """

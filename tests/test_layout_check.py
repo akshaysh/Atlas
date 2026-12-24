@@ -291,15 +291,33 @@ class TestSmallText(LayoutCase):
             ('width="800px"', True),
             ('width="1600" height="450"', True),  # as high as it may be, it is 800 wide
             ('width="1100" height="619"', False),
+            ('width="1200" height="675"', False),
             ('width="100%"', False),
             ('width="10in"', False),
             ('width="0"', False),
-            # A document scales a figure to its page, and the images have twice the pixels.
-            ('width="1200" height="675"', False),
         ):
             with self.subTest(size):
                 expected = [("small-text", "word")] if found else []
                 self.check(svg(text, view=view, attributes=size), *expected)
+
+    def test_figure_for_a_document(self):
+        view, size = "0 0 1600 900", 'width="1200" height="675"'
+        # 9 px on 1600 is 6.75 px on 1200, and 10 px is 7.5 px.
+        small = svg(self.text.format(9), view=view, attributes=size)
+        report = self.check(small, ("small-text", "word"))
+        self.assertIn(" 6.7 px high where the figure is 1200 px wide", report.issues[0].message)
+        self.check(svg(self.text.format(10), view=view, attributes=size))
+        self.check(svg(self.text.format(9), view=view))
+        profile = BUILTIN_PRESETS["claude-editorial"]
+        figure = resolve_svg_standalone(svg(self.text.format(9), view=view), profile)
+        self.check(figure, ("small-text", "word"))
+
+    def test_the_architecture_needs_fewer_columns(self):
+        for name, found in (("Architecture", True), ("Flowchart", False)):
+            drawing = svg(self.text.format(7), attributes=f'aria-label="{name}"')
+            message = self.check(drawing, ("small-text", "word")).issues[0].message
+            self.assertEqual("fewer columns" in message, found)
+            self.assertIn("never drop a failure", message)
 
     def test_slide(self):
         panel = svg(self.text.format(12), view="0 0 1200 1500")
@@ -339,6 +357,23 @@ class TestCrossings(LayoutCase):
             with self.subTest(other):
                 self.assertEqual(crossings(self.across, other), count)
                 self.assertEqual(crossings(other, self.across), count)
+
+    def test_a_line_that_goes_back_the_way_it_came(self):
+        back = [(20, 50), (100, 50), (20, 50), (20, 90)]
+        for other, count in (
+            ([(0, 70), (100, 70)], 1),  # across the part after the way back
+            ([(60, 50), (60, 90)], 0),  # touches the way there and back
+            ([(200, 0), (200, 100)], 0),
+        ):
+            with self.subTest(other):
+                self.assertEqual(crossings(back, other), count)
+                self.assertEqual(crossings(other, back), count)
+        lines = (
+            '<polyline id="b" points="20,50 100,50 20,50 20,90" fill="none" stroke="#000"/>'
+            '<polyline id="o" points="0,70 100,70" fill="none" stroke="#000"/>'
+        )
+        report = self.check(svg(lines, attributes='aria-label="Flowchart"'))
+        self.assertEqual([(c.arrows, c.crossings) for c in report.lines], [(2, 1)])
 
     def grid(self, count, name="Flowchart", length=100):
         """``count`` level lines and as many upright ones, which cross if they are long."""

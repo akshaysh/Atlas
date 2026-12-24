@@ -116,9 +116,15 @@ def crossings(first: Sequence[Point], second: Sequence[Point]) -> int:
 
 
 def _side(point: Point, start: Point, end: Point) -> int:
-    """On which side of the line through two points ``point`` is: 1, -1, or 0 for on it."""
+    """On which side of the line through two points ``point`` is: 1, -1, or 0 for on it.
+
+    Two equal points, as where an arrow goes back the way it came, have no sides.
+    """
     dx, dy = end[0] - start[0], end[1] - start[1]
-    away = (dx * (point[1] - start[1]) - dy * (point[0] - start[0])) / math.hypot(dx, dy)
+    size = math.hypot(dx, dy)
+    if size == 0:
+        return 0
+    away = (dx * (point[1] - start[1]) - dy * (point[0] - start[0])) / size
     return 0 if abs(away) <= _ON_LINE else 1 if away > 0 else -1
 
 

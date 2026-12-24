@@ -19,7 +19,6 @@ from xml.etree import ElementTree
 
 from atlas.common.text import clean_text
 from atlas.output.drawing import Diagram, Label, Line, Shape, container_of, read_diagrams
-from atlas.output.export import TARGET_SIZES
 from atlas.output.geometry import TOLERANCE, Box, Point, bounds, crossings, numbers
 from atlas.output.svg import BYPASS_MARK
 
@@ -333,15 +332,14 @@ def _pill_overlaps(diagram: Diagram) -> Iterator[LayoutIssue]:
 def _own_width(text: str) -> float | None:
     """The width in pixels at which an SVG file shows its view, or None if it does not say.
 
-    That of a figure for a document counts as not said: the page scales it, and the images of
-    it are twice as wide. In a page, a drawing has the width of its view at most.
+    In a page, a drawing has the width of its view at most.
     """
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError:
         return None
     width, height = (_pixels(root.get(key, "")) for key in ("width", "height"))
-    if width is None or width == TARGET_SIZES["design-doc"][0]:
+    if width is None:
         return None
     view = numbers(root.get("viewBox", ""))
     if height is None or len(view) != 4 or view[3] <= 0:
@@ -380,6 +378,8 @@ def _small_text(diagram: Diagram, own_width: float | None) -> Iterator[LayoutIss
         for corner in ((box.left, box.top), (box.right, box.bottom))
     )
     smaller = size / _MIN_TEXT
+    # Its boxes are no steps of a path, so a detail chart alone does not make it narrower.
+    columns = "place the boxes in fewer columns, and " if diagram.name == "Architecture" else ""
     yield LayoutIssue(
         diagram.name,
         "small-text",
@@ -387,7 +387,7 @@ def _small_text(diagram: Diagram, own_width: float | None) -> Iterator[LayoutIss
         label.text,
         f"the smallest text is {math.floor(size * 10) / 10:g} px high where the figure is "
         f"{shown:g} px wide, less than {_MIN_TEXT:g} px: the drawing itself is "
-        f"{math.ceil(drawn.width)} px wide and {math.ceil(drawn.height)} px high; {_MOVE}",
+        f"{math.ceil(drawn.width)} px wide and {math.ceil(drawn.height)} px high; {columns}{_MOVE}",
         f"make the drawing about {math.floor(smaller * 100)}% of its present size, with fewer "
         "boxes beside each other, and in a figure of a fixed height also fewer below each other",
     )

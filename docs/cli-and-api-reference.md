@@ -81,7 +81,7 @@ Check the diagrams in a `report.html` or an SVG file for boxes that overlap, lin
 | --- | --- | --- |
 | `box-overlap`, `out-of-frame` | error | A box lies on another one, or something is outside of the drawing |
 | `edge-crosses-node`, `pill-overlap`, `label-overflow` | warning | A line runs through a box, a label lies on something, or a text is cut off or does not fit |
-| `small-text` | warning | The smallest text is under 7.5 px high when the figure is shown 1600 px wide, or at its own size if it is narrower. On a slide, it is the size on the slide. An SVG for `design-doc` counts as 1600 px wide, as a document scales it to its page. |
+| `small-text` | warning | The smallest text is under 7.5 px high when the figure is shown 1600 px wide, or at its own size if it is narrower. On a slide, it is the size on the slide. An SVG for `design-doc` is 1200 px wide. |
 | `many-crossings` | warning | The arrows of a flow chart cross each other more than once per arrow on average. Arrows that only touch or share an end do not count. |
 
 `--json` also has `lines`: the number of `arrows` and of `crossings` of each diagram but the Code Map, so also of the architecture, which gets no warning for it. [How to fix `small-text` and `many-crossings`](troubleshooting.md#check-layout-reports-small-text-or-many-crossings)
