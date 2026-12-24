@@ -649,6 +649,13 @@ class TestRobustness(AnalyzerTestCase):
         self.assertIn("SyntaxError", graph["parse_errors"][0]["error"])
         self.assertEqual(self.edges(graph), [("good", "bad")])
 
+    def test_lines_of_each_file(self):
+        self.analyze({"empty.py": "", "bad.py": "def (:\n\n", "open.py": "a = 1\nb = 2"})
+        (self.root / "crlf.py").write_bytes(b"a = 1\r\n\r\nb = '\x0c'\r\n")
+        graph = analyze_repo(self.root).to_dict()
+        self.assertEqual({m["path"]: m["lines"] for m in graph["modules"]},
+                         {"empty.py": 0, "bad.py": 2, "open.py": 2, "crlf.py": 3})
+
     def test_target_code_is_not_executed(self):
         self.analyze({"boom.py": "open(__file__ + '.ran', 'w')"})
         self.assertFalse((self.root / "boom.py.ran").exists())

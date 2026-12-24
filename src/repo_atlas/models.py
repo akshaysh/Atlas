@@ -11,6 +11,7 @@ class Module:
     package: str  # top-level package, "" for a standalone top-level module
     layer: str  # entrypoint | controller | service | model | storage | other
     external_imports: tuple[str, ...] = ()
+    lines: int = 0  # number of lines of the file
 
 
 @dataclass(frozen=True, order=True)

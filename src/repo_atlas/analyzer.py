@@ -64,6 +64,7 @@ class _Source:
     functions: dict[str, _Function] = field(default_factory=dict)
     classes: dict[str, ast.ClassDef] = field(default_factory=dict)
     exported: frozenset[str] | None = None  # literal ``__all__``, if any
+    lines: int = 0
 
 
 @dataclass
@@ -223,6 +224,7 @@ class _Analyzer:
                 package=source.package,
                 layer=_layer(source, has_routes=bool(routes)),
                 external_imports=tuple(sorted(external)),
+                lines=source.lines,
             ))
 
         return RepoGraph(
@@ -304,6 +306,7 @@ class _Analyzer:
         self.sources[name] = source
         try:
             data = path.read_bytes()
+            source.lines = len(data.splitlines())
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 source.tree = ast.parse(data, filename=source.path)
