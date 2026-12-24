@@ -147,7 +147,7 @@ A text in these fields has at most 200 characters.
 | Note | flowchart | The `note` of the flow |
 | Origin | both | Who wrote the blueprint, what was checked, and the commit |
 
-A figure shows at most 6 items of each part, then "and N more in the report". For `--target design-doc` the figure grows in height, and the drawing keeps its scale. For `--target slides` the size is fixed, so the notes get at most a quarter of it and may show fewer items. The reports always have all items.
+A figure shows at most 6 items of each part, the legend too, then "and N more in the report". For `--target design-doc` the figure grows in height, and the drawing keeps its scale. For `--target slides` the size is fixed, so the notes get at most a quarter of it and may show fewer items. The reports always have all items.
 
 The line on the origin starts with "AI-written", "Written by a person" or "Author not stated", as `written_by` says. Then comes one of these:
 

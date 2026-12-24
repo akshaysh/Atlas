@@ -84,6 +84,47 @@ def blueprint(**changes):
     }
 
 
+# The legends of ``every_kind``: the boxes, then the arrows.
+LEGENDS = (
+    (
+        *("Core", "Part of the system", "Entry", "Foundation or store", "Outside the repository"),
+        *("Leads to", "Secondary", "Asynchronous", "Change", "Risk"),
+    ),
+    (
+        *("Start", "Step", "Decision", "End", "Stops here"),
+        *("Main route", "Branch", "Loop back", "Stop"),
+    ),
+)
+
+
+def every_kind():
+    """A blueprint with each kind of box and arrow."""
+    spec = blueprint()
+    spec["nodes"] = [
+        {"id": "user", "title": "Buyer", "kind": "external"},
+        {"id": "web", "title": "Website", "area": "web", "kind": "entry"},
+        {"id": "core", "title": "Approval", "area": "core", "kind": "focal"},
+        {"id": "log", "title": "Log", "area": "core", "kind": "service"},
+        {"id": "db", "title": "Database", "area": "db", "kind": "store"},
+    ]
+    spec["edges"] = [
+        {"source": "user", "target": "web", "kind": "primary"},
+        {"source": "web", "target": "core", "kind": "secondary"},
+        {"source": "core", "target": "log", "kind": "async"},
+        {"source": "core", "target": "db", "kind": "change"},
+        {"source": "log", "target": "db", "kind": "danger"},
+    ]
+    spec["flow"]["nodes"].append({"id": "pay", "label": "Pay", "kind": "step"})
+    spec["flow"]["edges"] = [
+        {"source": "s", "target": "ok", "kind": "happy"},
+        {"source": "ok", "target": "pay", "label": "yes", "kind": "branch"},
+        {"source": "pay", "target": "ok", "label": "again", "kind": "loop"},
+        {"source": "ok", "target": "no", "label": "no", "kind": "stop"},
+        {"source": "pay", "target": "e", "kind": "happy"},
+    ]
+    return spec
+
+
 def many(count, words=2):
     return [
         {"what": f"Part{n} " + "thing " * words, "reason": f"Cause{n} " + "why " * words}
@@ -193,6 +234,31 @@ class TestFigures(Case):
             self.assertNotIn("more in the report", report)
             for text in (*(f"Cause{n}" for n in range(9)), "Rule6"):
                 self.assertIn(text, report)
+
+    def test_more_than_six_kinds_in_the_legend(self):
+        spec = every_kind()
+        page = build_atlas(self.repo, arch_spec=spec)["report.html"]
+        for target in TARGET_SIZES:
+            for svg, names in zip(self.figures(spec, target), LEGENDS, strict=True):
+                with self.subTest(target=target, first=names[0]):
+                    text = shown(svg).partition("Legend ")[2]
+                    more = f"and {len(names) - 6} more in the report"
+                    self.assertTrue(text.startswith(" ".join((*names[:6], more))), text)
+                    self.assertEqual(check_layout(svg).issues, ())
+        # The report has every kind.
+        bars = re.findall(r'<div class="legend-bar">.*?</div>', page, re.DOTALL)
+        self.assertEqual(len(bars), 2)
+        for bar, names in zip(bars, LEGENDS, strict=True):
+            self.assertNotIn("more in the report", bar)
+            for name in names:
+                self.assertIn(name, bar)
+
+    def test_six_kinds_in_the_legend_are_all_shown(self):
+        spec = every_kind()
+        spec["flow"]["edges"] = spec["flow"]["edges"][:1]
+        text = self.texts(spec)[1]
+        self.assertIn("Stops here Main route", text)
+        self.assertNotIn("more in the report", text)
 
     def test_texts_are_not_cut(self):
         long = "word " * 39 + "x"

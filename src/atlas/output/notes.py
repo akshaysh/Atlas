@@ -247,7 +247,7 @@ NOTES_CSS = """
 .canvas-card .n-muted { fill: var(--muted); }
 .canvas-card .n-frame { fill: none; stroke: var(--rule-solid); stroke-width: 1; }
 """
-_MAX_ITEMS = 6  # of a section on a figure
+_MAX_ITEMS = 6  # of a section, and of the legend, on a figure
 _SIZE = 12
 _SIDE, _TOP, _BOTTOM = 32, 16, 14
 _LINE, _ITEM_GAP, _BLOCK_GAP = 16, 3, 12
@@ -319,15 +319,22 @@ def _text(x: float, y: float, style: str, text: str) -> str:
     return f'<text class="{style}" x="{num(x)}" y="{num(y)}">{escape_text(text)}</text>'
 
 
+def _more(count: int) -> str:
+    return f"and {count} more in the report"
+
+
 def _legend(swatches: Sequence[Swatch], width: float) -> tuple[str, float]:
-    """The legend in as many rows as it takes, and its height with the gap below it."""
+    """The legend in as many rows as it takes, and its height with the gap below it.
+
+    Like a section, it has at most ``_MAX_ITEMS``, and says how many more there are.
+    """
     if not swatches:
         return "", 0
     row = 20
     parts = [_text(_SIDE, _TOP + 14, "n-label", "Legend")]
     start = x = text_width("Legend", _SIZE) + 12
     y = _TOP
-    for swatch in swatches:
+    for swatch in swatches[:_MAX_ITEMS]:
         needed = swatch.width + 6 + text_width(swatch.text, _SIZE)
         if x > start and x + needed > width:
             x, y = start, y + row
@@ -339,6 +346,12 @@ def _legend(swatches: Sequence[Swatch], width: float) -> tuple[str, float]:
             + _text(_SIDE + x + swatch.width + 6, y + 14, "n-text n-muted", swatch.text)
         )
         x += needed + 12
+    rest = len(swatches) - _MAX_ITEMS
+    if rest > 0:
+        more = _more(rest)
+        if x > start and x + text_width(more, _SIZE) > width:
+            x, y = start, y + row
+        parts.append(_text(_SIDE + x, y + 14, "n-text n-muted", more))
     return "\n".join(parts), y + row - _TOP + _BLOCK_GAP
 
 
@@ -383,7 +396,6 @@ def _block(section: Section, limit: int, width: float) -> _Block:
     rest = len(section.items) - limit
     if rest:
         y += _ITEM_GAP
-        more = f"and {rest} more in the report"
-        texts.append((indent, y + 0.75 * _LINE, "n-text n-muted", more))
+        texts.append((indent, y + 0.75 * _LINE, "n-text n-muted", _more(rest)))
         y += _LINE
     return _Block(y, texts)
