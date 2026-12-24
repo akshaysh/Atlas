@@ -13,21 +13,26 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from repo_atlas import arch_view, flow_view
+from repo_atlas import arch_view
 from repo_atlas.analyzer import analyze_repo
-from repo_atlas.arch_view import (
+from repo_atlas.blueprint import (
+    ARCH_EDGE_KINDS,
     ARCH_FILENAME,
+    ARCH_NODE_KINDS,
     LABEL_LIMITS,
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
+    FlowchartDiagram,
+    FlowEdge,
+    architecture_from_blueprint,
+    flow_from_blueprint,
 )
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.common.checks import as_object
 from repo_atlas.common.files import is_reparse_point, read_repo_json
-from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
+from repo_atlas.content import mapped_repo, original_names, renamed_links
 from repo_atlas.models import RepoGraph
-from repo_atlas.render import _mapped, _original_names, _renamed_links
 from repo_atlas.session import (
     AtlasSession,
     create_session,
@@ -147,7 +152,7 @@ def _issues(
     graph: RepoGraph | None = None,
 ) -> Iterator[ArchValidationIssue]:
     raw = analyze_repo(root) if graph is None else graph
-    system_map = _mapped(root, raw, session)[1]
+    system_map = mapped_repo(root, raw, session)[1]
     try:
         if spec is None:
             path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)
@@ -162,8 +167,8 @@ def _issues(
         checked = as_object(spec, ARCH_FILENAME)
         if session is not None:
             if session_names:
-                checked = _renamed_links(checked, _original_names(session)) or checked
-            checked = _renamed_links(checked, dict(session.overrides.rename_areas)) or checked
+                checked = renamed_links(checked, original_names(session)) or checked
+            checked = renamed_links(checked, dict(session.overrides.rename_areas)) or checked
     except ValueError as error:
         yield _error("invalid-blueprint", str(error))
         return
@@ -176,13 +181,13 @@ def _issues(
     has_architecture = any(key in checked for key in ("nodes", "edges", "zones"))
     if has_architecture:
         try:
-            architecture = arch_view._from_blueprint(checked)
+            architecture = architecture_from_blueprint(checked)
         except ValueError as error:
             yield _error("schema", str(error))
     if "flow" in checked:
         try:
             described = as_object(checked["flow"], f"flow in {ARCH_FILENAME}")
-            flow = flow_view._from_blueprint(described) if described else None
+            flow = flow_from_blueprint(described) if described else None
         except ValueError as error:
             yield _error("schema", str(error))
     if architecture is not None:
@@ -204,18 +209,18 @@ def _architecture_issues(
 ) -> Iterator[ArchValidationIssue]:
     nodes = {node.id: node for node in diagram.nodes}
     for node in diagram.nodes:
-        if node.kind not in arch_view._NODE_STYLES:
+        if node.kind not in ARCH_NODE_KINDS:
             yield _error(
                 "schema",
                 f"kind of node {node.id!r} is unknown: {node.kind!r}; "
-                f"valid: {', '.join(arch_view._NODE_STYLES)}",
+                f"valid: {', '.join(ARCH_NODE_KINDS)}",
             )
     for edge in diagram.edges:
-        if edge.kind not in arch_view._EDGE_STYLES:
+        if edge.kind not in ARCH_EDGE_KINDS:
             yield _error(
                 "schema",
                 f"kind of edge {_edge_name(edge)} is unknown: {edge.kind!r}; "
-                f"valid: {', '.join(arch_view._EDGE_STYLES)}",
+                f"valid: {', '.join(ARCH_EDGE_KINDS)}",
             )
     yield from _area_issues(
         "node",

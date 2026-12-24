@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from repo_atlas import hesperia
-from repo_atlas.arch_view import ARCH_FILENAME
+from repo_atlas.blueprint import ARCH_FILENAME
 from repo_atlas.hesperia import (
     BACKENDS,
     CONFIG_FILENAME,

@@ -21,16 +21,16 @@ from repo_atlas.design import (
     load_profile,
     render_tokens_css,
 )
+from repo_atlas.html_report import render_html
 from repo_atlas.map_view import render_map
-from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
-from repo_atlas.render import (
-    build_atlas,
+from repo_atlas.markdown import (
     render_architecture_mermaid,
     render_dependency_mermaid,
     render_flow_mermaid,
-    render_html,
     render_markdown,
 )
+from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
+from repo_atlas.reports import build_atlas
 from repo_atlas.session import (
     AtlasSession,
     SessionOverrides,

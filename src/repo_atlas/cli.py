@@ -21,9 +21,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from repo_atlas import __version__
-from repo_atlas.arch_view import ARCH_FILENAME
+from repo_atlas.blueprint import ARCH_FILENAME
 from repo_atlas.brief import (
-    _AREA_PREFIX,
+    AREA_PREFIX,
     AUDIENCES,
     BRIEF_FILENAME,
     SCOPES,
@@ -32,6 +32,7 @@ from repo_atlas.brief import (
     load_brief,
 )
 from repo_atlas.calypso import build_llm_context, import_mermaid
+from repo_atlas.content import AtlasContent, load_content
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
@@ -60,12 +61,7 @@ from repo_atlas.hesperia import (
 )
 from repo_atlas.hesperia.publish import encode_artifact
 from repo_atlas.mermaid_import import MODES
-from repo_atlas.render import (
-    AtlasContent,
-    atlas_profile,
-    load_content,
-    render_reports,
-)
+from repo_atlas.reports import atlas_profile, render_reports
 from repo_atlas.session import (
     AtlasSession,
     create_session,
@@ -114,7 +110,7 @@ def _add_brief(parser: argparse.ArgumentParser, default: str) -> None:
     parser.add_argument(
         "--scope",
         metavar="SCOPE",
-        help=f"what it is about: {', '.join(SCOPES)} or {_AREA_PREFIX}<name> "
+        help=f"what it is about: {', '.join(SCOPES)} or {AREA_PREFIX}<name> "
         f"(default: {default})",
     )
 
@@ -794,10 +790,10 @@ def _export_session(args: argparse.Namespace) -> int:
     overrides = session.overrides
     # Renames are not exported, so an area has its own name again.
     originals = {new: old for old, new in dict(overrides.rename_areas).items()}
-    area = session.brief.scope.removeprefix(_AREA_PREFIX)
-    if session.brief.scope.startswith(_AREA_PREFIX) and area in originals:
+    area = session.brief.scope.removeprefix(AREA_PREFIX)
+    if session.brief.scope.startswith(AREA_PREFIX) and area in originals:
         session = replace(
-            session, brief=replace(session.brief, scope=_AREA_PREFIX + originals[area])
+            session, brief=replace(session.brief, scope=AREA_PREFIX + originals[area])
         )
     written = export_repo_config(session, Path(args.repo))
     kept = [

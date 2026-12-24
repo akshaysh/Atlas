@@ -4,8 +4,8 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 from repo_atlas.design import BUILTIN_PRESETS, load_profile, render_tokens_css
+from repo_atlas.html_report import render_html
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
-from repo_atlas.render import render_html
 from repo_atlas.style_lint import StyleViolation, lint_artifact, lint_file
 from tests.helpers import TempDirCase, run_cli
 

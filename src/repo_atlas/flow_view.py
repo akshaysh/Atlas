@@ -18,58 +18,29 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from repo_atlas.arch_view import (
-    _MAX_EDGES,
-    _MAX_NODES,
-    _MIN_WIDTH,
+from repo_atlas.blueprint import (
     ARCH_FILENAME,
-    _arrow,
-    _ends,
-    _fit,
-    _fit_mono,
-    _items,
-    _line_swatch,
-    _new_id,
-    _num,
-    _open_node,
-    _optional,
-    _panel,
-    _pill,
-    _pill_width,
-    _shape_swatch,
+    FlowchartDiagram,
+    FlowEdge,
+    FlowNode,
+    flow_from_blueprint,
 )
-from repo_atlas.common.checks import SENTENCE_CHARS, as_object, as_text
+from repo_atlas.common.checks import as_object
 from repo_atlas.common.text import clean_text, highest, text_width
+from repo_atlas.svg import (
+    MIN_WIDTH,
+    diagram_panel,
+    draw_arrow,
+    draw_pill,
+    fit_mono,
+    fit_text,
+    line_swatch,
+    num,
+    open_node,
+    pill_width,
+    shape_swatch,
+)
 from repo_atlas.views import MainRouteView
-
-NODE_KINDS = ("start", "step", "decision", "end", "stop")
-EDGE_KINDS = ("happy", "branch", "loop", "stop")
-
-
-@dataclass(frozen=True)
-class FlowNode:
-    id: str
-    label: str
-    subtitle: str = ""
-    kind: str = "step"  # one of NODE_KINDS
-    area: str = ""  # the area of the map that a click opens
-
-
-@dataclass(frozen=True)
-class FlowEdge:
-    source: str
-    target: str
-    label: str = ""
-    kind: str = "branch"  # one of EDGE_KINDS
-
-
-@dataclass(frozen=True)
-class FlowchartDiagram:
-    nodes: tuple[FlowNode, ...]
-    edges: tuple[FlowEdge, ...]
-    source: str = "automatic"  # automatic | story | blueprint
-    note: str = ""
-
 
 # -- Content ---------------------------------------------------------------
 
@@ -84,49 +55,8 @@ def build_flowchart(
     if arch_spec is not None and "flow" in as_object(arch_spec, ARCH_FILENAME):
         flow = as_object(arch_spec["flow"], f"flow in {ARCH_FILENAME}")
         if "nodes" in flow:
-            return _from_blueprint(flow)
+            return flow_from_blueprint(flow)
     return _from_route(main_route)
-
-
-def _kind(item: dict, where: str, default: str, allowed: tuple[str, ...]) -> str:
-    kind = item.get("kind", default)
-    if kind not in allowed:
-        raise ValueError(f"kind of {where} is unknown: {kind!r}; valid: {', '.join(allowed)}")
-    return kind
-
-
-def _from_blueprint(flow: dict) -> FlowchartDiagram:
-    where = f"flow in {ARCH_FILENAME}"
-    nodes: dict[str, FlowNode] = {}
-    for item, label in _items(
-        flow, "nodes", where, tuple(FlowNode.__dataclass_fields__), _MAX_NODES
-    ):
-        node_id = _new_id(item, label, nodes)
-        nodes[node_id] = FlowNode(
-            node_id,
-            as_text(item.get("label"), f"label of {label}", SENTENCE_CHARS),
-            _optional(item, "subtitle", label),
-            _kind(item, label, "step", NODE_KINDS),
-            _optional(item, "area", label),
-        )
-    if not nodes:
-        raise ValueError(f"nodes of {where} must not be empty")
-    edges = []
-    for item, label in _items(
-        flow, "edges", where, tuple(FlowEdge.__dataclass_fields__), _MAX_EDGES
-    ):
-        source, target = _ends(item, label, nodes)
-        edges.append(
-            FlowEdge(
-                source,
-                target,
-                _optional(item, "label", label),
-                _kind(item, label, "branch", EDGE_KINDS),
-            )
-        )
-    return FlowchartDiagram(
-        tuple(nodes.values()), tuple(edges), "blueprint", _optional(flow, "note", where)
-    )
 
 
 def _from_route(route: MainRouteView) -> FlowchartDiagram:
@@ -311,7 +241,7 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
     """Decide which way each line goes, and where on a node it starts and ends."""
     occupied = {(shape.row, shape.column) for shape in shapes.values()}
     routes = [
-        _Route(edge, shapes[edge.source], shapes[edge.target], _fit_mono(edge.label, _PILL_TEXT))
+        _Route(edge, shapes[edge.source], shapes[edge.target], fit_mono(edge.label, _PILL_TEXT))
         for edge in diagram.edges
         if edge.source in shapes and edge.target in shapes
     ]
@@ -401,7 +331,7 @@ def _place(diagram: FlowchartDiagram) -> tuple[float, float, list[_Shape], list[
         # Short lines stay close to the nodes, inside the long ones.
         lines.sort(key=lambda r: abs(r.source.row - r.target.row), reverse=gutter == 0)
         labels = [
-            _pill_width(r.label)
+            pill_width(r.label)
             for r in routes
             if r.way == "level" and min(r.source.column, r.target.column) + 1 == gutter
         ]
@@ -409,7 +339,7 @@ def _place(diagram: FlowchartDiagram) -> tuple[float, float, list[_Shape], list[
             x += max([_SIDE, *(label + 12 for label in labels)])
             for route in lines:
                 # A label is on the line's last lane, which is as wide as the label.
-                label = _pill_width(route.label) if gutter == route.arrives else 0
+                label = pill_width(route.label) if gutter == route.arrives else 0
                 room = max(_LANE, label + 8)
                 route.lanes[gutter] = x + room / 2
                 x += room
@@ -447,13 +377,13 @@ def _label_place(route: _Route, routes: list[_Route]) -> tuple[float, float]:
     if route.way == "down":
         return x, y + _CHANNEL_TOP / 2
     if route.way == "level":
-        half = _pill_width(route.label) / 2 + 6
+        half = pill_width(route.label) / 2 + 6
         # Always at the left end of the gutter, which is kept free of lanes.
         left = route.source if route.source.column < route.target.column else route.target
         return left.x + _WIDTH / 2 + half, y
     x, end = route.points[-2]
     start = route.points[-3][1]
-    half = _pill_width(route.label) / 2
+    half = pill_width(route.label) / 2
     crossing = [
         a[1]
         for other in routes
@@ -511,14 +441,14 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
     legend = "Legend · Shape carries type"
     if not diagram.nodes:
         note = diagram.note or "There are no steps to show."
-        return _panel(
+        return diagram_panel(
             _CSS,
             "Flowchart",
-            _MIN_WIDTH,
+            MIN_WIDTH,
             120,
             [
                 '<text class="d-sub" x="600" y="64" text-anchor="middle">'
-                f"{_fit(note, 880, 12)}</text>"
+                f"{fit_text(note, 880, 12)}</text>"
             ],
             legend,
             (),
@@ -531,21 +461,21 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
             name += f": {route.edge.label}"
         parts.append(
             f'<g class="{_edge_style(route.edge)[0]}">'
-            f"<title>{html.escape(clean_text(name))}</title>{_arrow(route.points)}</g>"
+            f"<title>{html.escape(clean_text(name))}</title>{draw_arrow(route.points)}</g>"
         )
     # Above all lines, as a line may have to pass close to the label of another.
-    parts += [_pill(route.label, *_label_place(route, routes)) for route in routes]
+    parts += [draw_pill(route.label, *_label_place(route, routes)) for route in routes]
     parts += map(_shape_svg, shapes)
 
     node_kinds = {_node_kind(node) for node in diagram.nodes}
     styles = {_edge_style(route.edge) for route in routes}
     swatches = [
-        _shape_swatch(_NODE_STYLES[kind], _outline(kind, 12, 7, 22, 12), name)
+        shape_swatch(_NODE_STYLES[kind], _outline(kind, 12, 7, 22, 12), name)
         for kind, name in _NODE_NAMES.items()
         if kind in node_kinds
     ]
-    swatches += [_line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
-    panel = _panel(_CSS, "Flowchart", width, height, parts, legend, swatches)
+    swatches += [line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
+    panel = diagram_panel(_CSS, "Flowchart", width, height, parts, legend, swatches)
     if diagram.note:
         note = f'<p class="f-note">{html.escape(clean_text(diagram.note))}</p>'
         panel = panel.replace('<div class="legend-bar">', f'{note}\n<div class="legend-bar">', 1)
@@ -567,13 +497,13 @@ def _outline(kind: str, x: float, y: float, width: float, height: float) -> str:
         points = ((x, top), (left + width, y), (x, top + height), (left, y))
         return (
             '<polygon class="d-box" points="'
-            + " ".join(f"{_num(a)},{_num(b)}" for a, b in points)
+            + " ".join(f"{num(a)},{num(b)}" for a, b in points)
             + '"/>'
         )
-    rounded = "" if kind == "step" else f' rx="{_num(height / 2)}"'
+    rounded = "" if kind == "step" else f' rx="{num(height / 2)}"'
     return (
-        f'<rect class="d-box" x="{_num(left)}" y="{_num(top)}" width="{_num(width)}" '
-        f'height="{_num(height)}"{rounded}/>'
+        f'<rect class="d-box" x="{num(left)}" y="{num(top)}" width="{num(width)}" '
+        f'height="{num(height)}"{rounded}/>'
     )
 
 
@@ -611,7 +541,7 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
     if not words:
         return lines, True
     rest = " ".join(words)
-    return [*lines, _fit(rest, width, size)], fits(rest)
+    return [*lines, fit_text(rest, width, size)], fits(rest)
 
 
 def _break_place(word: str, most: int) -> int:
@@ -651,14 +581,14 @@ def _shape_svg(shape: _Shape) -> str:
     lines = _text_lines(shape)
     name = ": ".join(text for text in (node.label, node.subtitle) if text)
     parts = [
-        _open_node(_NODE_STYLES[kind], name, node.area),
+        open_node(_NODE_STYLES[kind], name, node.area),
         _outline(kind, shape.x, shape.y, _WIDTH, shape.height),
     ]
     y = shape.y - sum(height for _, height, _ in lines) / 2
     for style, height, line in lines:
         y += height
         parts.append(
-            f'<text class="{style}" x="{_num(shape.x)}" y="{_num(y - 4)}" '
+            f'<text class="{style}" x="{num(shape.x)}" y="{num(y - 4)}" '
             f'text-anchor="middle">{line}</text>'
         )
     return "".join([*parts, "</g>"])

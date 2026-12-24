@@ -10,25 +10,25 @@ from pathlib import Path
 from unittest import mock
 
 from repo_atlas import arch_view, flow_view
-from repo_atlas.arch_view import (
+from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.blueprint import (
+    ARCH_EDGE_KINDS,
     ARCH_FILENAME,
+    ARCH_NODE_KINDS,
+    FLOW_EDGE_KINDS,
+    FLOW_NODE_KINDS,
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
     ArchZone,
-    build_architecture_diagram,
-    load_arch_spec,
-    render_architecture_panel,
-)
-from repo_atlas.common.text import text_width
-from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile
-from repo_atlas.flow_view import (
     FlowchartDiagram,
     FlowEdge,
     FlowNode,
-    build_flowchart,
-    render_flowchart_panel,
+    load_arch_spec,
 )
+from repo_atlas.common.text import text_width
+from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile
+from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.models import Dependency, Flow, Module, RepoGraph
 from repo_atlas.style_lint import lint_artifact
 from repo_atlas.system_map import build_map
@@ -137,6 +137,17 @@ ROUTE = MainRouteView(
 
 def blueprint(**changes):
     return {**json.loads(json.dumps(BLUEPRINT)), **changes}
+
+
+class KindsTest(unittest.TestCase):
+    def test_every_kind_has_a_style(self):
+        for kinds, styles in (
+            (ARCH_NODE_KINDS, arch_view._NODE_STYLES),
+            (ARCH_EDGE_KINDS, arch_view._EDGE_STYLES),
+            (FLOW_NODE_KINDS, flow_view._NODE_STYLES),
+            (FLOW_EDGE_KINDS, flow_view._EDGE_STYLES),
+        ):
+            self.assertEqual(kinds, tuple(styles))
 
 
 class PanelTestCase(unittest.TestCase):
@@ -469,7 +480,7 @@ class ArchitectureTests(PanelTestCase):
             ArchEdge("end", "owner", "reports"),
         )
         diagram = ArchitectureDiagram(nodes, edges, ())
-        with mock.patch.object(arch_view, "_arrow", wraps=arch_view._arrow) as arrow:
+        with mock.patch.object(arch_view, "draw_arrow", wraps=arch_view.draw_arrow) as arrow:
             self.check_panel(render_architecture_panel(diagram))
         lines = [call.args[0] for call in arrow.call_args_list][: len(edges)]
         layout = arch_view._place(diagram)
@@ -500,7 +511,7 @@ class ArchitectureTests(PanelTestCase):
             edges = tuple(ArchEdge(*rng.sample(names, 2), "label") for _ in range(9))
             with (
                 self.subTest(seed),
-                mock.patch.object(arch_view, "_arrow", wraps=arch_view._arrow) as arrow,
+                mock.patch.object(arch_view, "draw_arrow", wraps=arch_view.draw_arrow) as arrow,
             ):
                 diagram = ArchitectureDiagram(nodes, edges, ())
                 self.check_panel(render_architecture_panel(diagram))
@@ -718,7 +729,7 @@ class FlowchartTests(PanelTestCase):
             "abcdefghi " * 3 + "abcdef",
         ):
             for label in ("Checks pass?", "Do the independent checks pass?"):
-                for kind in flow_view.NODE_KINDS:
+                for kind in FLOW_NODE_KINDS:
                     with self.subTest(subtitle=subtitle, label=label, kind=kind):
                         panel = render_flowchart_panel(
                             FlowchartDiagram((FlowNode("a", label, subtitle, kind),), ())
@@ -733,7 +744,7 @@ class FlowchartTests(PanelTestCase):
         # The label takes one line, two lines, and more than there is room for.
         for label in ("Pass?", "Do the independent checks pass?", "Do all the checks pass? " * 9):
             for subtitle in (name, name.upper(), "W" * 30, "W-" + "W" * 28):
-                for kind in flow_view.NODE_KINDS:
+                for kind in FLOW_NODE_KINDS:
                     with self.subTest(label=label, subtitle=subtitle, kind=kind):
                         node = FlowNode("a", label, subtitle, kind)
                         panel = render_flowchart_panel(FlowchartDiagram((node,), ()))
@@ -762,7 +773,7 @@ class FlowchartTests(PanelTestCase):
         self.assertEqual(flow_view._wrap("abc", 1, 12, 2), (["…"], False))
 
     def test_text_stays_inside_the_shapes(self):
-        for kind in flow_view.NODE_KINDS:
+        for kind in FLOW_NODE_KINDS:
             for words in (3, 8, 40):
                 text = "word " * words
                 shape = flow_view._Shape(FlowNode("a", text, text, kind), 0, 0)
@@ -776,7 +787,7 @@ class FlowchartTests(PanelTestCase):
     def test_untrusted_text_is_escaped(self):
         nodes = tuple(
             FlowNode(str(i), EVIL, EVIL, kind, EVIL)
-            for i, kind in enumerate((*flow_view.NODE_KINDS, EVIL))
+            for i, kind in enumerate((*FLOW_NODE_KINDS, EVIL))
         )
         panel = render_flowchart_panel(
             FlowchartDiagram(
@@ -792,7 +803,7 @@ class FlowchartTests(PanelTestCase):
             names = [str(i) for i in range(rng.randint(2, 9))]
             nodes = tuple(FlowNode(n, n) for n in names)
             edges = tuple(
-                FlowEdge(*rng.sample(names, 2), "label", rng.choice(flow_view.EDGE_KINDS))
+                FlowEdge(*rng.sample(names, 2), "label", rng.choice(FLOW_EDGE_KINDS))
                 for _ in range(5)
             )
             if seed % 2:

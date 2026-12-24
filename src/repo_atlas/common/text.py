@@ -7,7 +7,7 @@ import math
 import unicodedata
 from collections.abc import Callable, Iterable
 
-_ELLIPSIS = "…"
+ELLIPSIS = "…"
 _MONO_EM = 0.6
 
 
@@ -124,9 +124,9 @@ def highest(high: int, fits: Callable[[int], bool]) -> int:
 def _without_words(words: list[str], keep: int, start: float) -> str:
     before = math.ceil(keep * start)
     first, last = " ".join(words[:before]), " ".join(words[len(words) - (keep - before) :])
-    return f"{first} {_ELLIPSIS} {last}" if last else first.rstrip(" ,;:.") + _ELLIPSIS
+    return f"{first} {ELLIPSIS} {last}" if last else first.rstrip(" ,;:.") + ELLIPSIS
 
 
 def _without_middle(text: str, keep: int, start: float) -> str:
     before = int(keep * start)
-    return text[:before] + _ELLIPSIS + text[len(text) - (keep - before) :]
+    return text[:before] + ELLIPSIS + text[len(text) - (keep - before) :]

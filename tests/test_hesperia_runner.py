@@ -13,7 +13,7 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from repo_atlas.arch_view import ARCH_FILENAME
+from repo_atlas.blueprint import ARCH_FILENAME
 from repo_atlas.brief import AtlasBrief
 from repo_atlas.cli import main
 from repo_atlas.export import ExportError
@@ -27,7 +27,7 @@ from repo_atlas.hesperia import (
     LocalDirPublisher,
     run_atlas_agent,
 )
-from repo_atlas.render import build_atlas
+from repo_atlas.reports import build_atlas
 from repo_atlas.session import (
     create_session,
     load_session,
@@ -741,7 +741,7 @@ class RunnerTests(RepoCase):
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
 
     def test_renders_with_maia(self):
-        from repo_atlas.render import render_reports
+        from repo_atlas.reports import render_reports
 
         with mock.patch(
             "repo_atlas.hesperia.runner.render_reports", wraps=render_reports
@@ -847,7 +847,7 @@ class RunnerTests(RepoCase):
 
         with (
             mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
-            mock.patch("repo_atlas.render.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.content.analyze_repo", side_effect=counted),
             mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
             mock.patch("repo_atlas.dione.analyze_repo", side_effect=counted),
         ):

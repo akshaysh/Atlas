@@ -29,7 +29,7 @@ def _fill(color: str) -> str:
     return f"var({color})" if color.startswith("--") else color
 ```
 
-To put it in the report, replace `{_MARK}` in the top bar in `render.py` with `{logo_html()}`. Keep the class name `logo`: the `mark` class has its own fill and stroke rules.
+To put it in the report, replace `{_MARK}` in the top bar in `html_report.py` with `{logo_html()}`. Keep the class name `logo`: the `mark` class has its own fill and stroke rules.
 
 For the browser tab, a report must stay one self-contained file, so embed the icon rather than linking to it:
 

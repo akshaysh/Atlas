@@ -10,13 +10,11 @@ from unittest import mock
 from xml.etree import ElementTree
 
 from repo_atlas import export, maia
-from repo_atlas.arch_view import (
-    ArchitectureDiagram,
-    ArchNode,
-    render_architecture_panel,
-)
+from repo_atlas.arch_view import render_architecture_panel
+from repo_atlas.blueprint import ArchitectureDiagram, ArchNode
 from repo_atlas.brief import AtlasBrief
 from repo_atlas.cli import main
+from repo_atlas.content import load_content
 from repo_atlas.design import BUILTIN_PRESETS, load_profile
 from repo_atlas.export import (
     ExportError,
@@ -25,7 +23,6 @@ from repo_atlas.export import (
     rasterize_svg_bytes,
     resolve_svg_standalone,
 )
-from repo_atlas.render import load_content
 from repo_atlas.style_lint import lint_artifact
 from tests.helpers import TempDirCase, write_files
 

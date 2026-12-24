@@ -27,11 +27,12 @@ from pathlib import Path
 from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
 from repo_atlas.brief import AtlasBrief
 from repo_atlas.common.checks import check_positive
+from repo_atlas.content import AtlasContent
 from repo_atlas.design import DesignProfile, _colors, _shared_variables
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
+from repo_atlas.html_report import with_hints
 from repo_atlas.map_view import docstring_hints
 from repo_atlas.models import RepoGraph
-from repo_atlas.render import AtlasContent, _with_hints
 from repo_atlas.system_map import SystemMap
 from repo_atlas.views import AtlasViews, build_atlas_views
 
@@ -355,7 +356,7 @@ def export_static_artifacts(
             build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
         ),
         "flowchart": render_flowchart_panel(
-            build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec)
+            build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
         ),
     }
     width, height = TARGET_SIZES.get(brief.target, _DEFAULT_SIZE)

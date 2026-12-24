@@ -23,10 +23,11 @@ from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.calypso import build_llm_context
 from repo_atlas.common.checks import check_positive
 from repo_atlas.common.files import is_link, resolve_local
+from repo_atlas.content import is_within, load_content
 from repo_atlas.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, _read, load_profile
 from repo_atlas.dione import validate_arch_spec
 from repo_atlas.models import RepoGraph
-from repo_atlas.render import _is_within, load_content, render_reports
+from repo_atlas.reports import render_reports
 from repo_atlas.session import AtlasSession
 from repo_atlas.style_lint import lint_artifact
 
@@ -304,7 +305,7 @@ class AtlasToolset:
             raise ValueError(f"all {self._max_file_reads} file reads are used up")
         if self._session is not None:
             name = _locate(self._root, rel_path)[1]  # as it is spelled on the disk
-            if any(_is_within(name, path) for path in self._session.overrides.exclude_paths):
+            if any(is_within(name, path) for path in self._session.overrides.exclude_paths):
                 raise ValueError(f"refused {rel_path!r}: the session excludes it")
         result = read_repo_file(self._root, rel_path, max_bytes=self._max_bytes_per_file)
         self._file_reads += 1

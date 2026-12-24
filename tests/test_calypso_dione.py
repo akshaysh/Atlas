@@ -7,8 +7,14 @@ import unittest
 from dataclasses import FrozenInstanceError
 from unittest import mock
 
-from repo_atlas import calypso, dione, flow_view, maia
-from repo_atlas.arch_view import ARCH_FILENAME, arch_schema, load_arch_spec
+from repo_atlas import calypso, dione, maia
+from repo_atlas.blueprint import (
+    ARCH_FILENAME,
+    FLOW_EDGE_KINDS,
+    FLOW_NODE_KINDS,
+    arch_schema,
+    load_arch_spec,
+)
 from repo_atlas.session import create_session, refine_session
 from tests.helpers import ROOT, TempDirCase, run_cli
 
@@ -129,8 +135,8 @@ class TestSchema(unittest.TestCase):
             kinds(parts["edges"]), ["primary", "secondary", "async", "change", "danger"]
         )
         flow = parts["flow"]["properties"]
-        self.assertEqual(kinds(flow["nodes"]), list(flow_view.NODE_KINDS))
-        self.assertEqual(kinds(flow["edges"]), list(flow_view.EDGE_KINDS))
+        self.assertEqual(kinds(flow["nodes"]), list(FLOW_NODE_KINDS))
+        self.assertEqual(kinds(flow["edges"]), list(FLOW_EDGE_KINDS))
         self.assertIn("zones", parts)
         self.assertEqual(schema["recommended_label_limits"]["edge_label"], 18)
         self.assertEqual(schema["recommended_label_limits"]["flow_node_subtitle"], 36)

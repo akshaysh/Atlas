@@ -23,7 +23,9 @@ from repo_atlas.export import export_static_artifacts as export_static_artifacts
 from repo_atlas.export import find_headless_browser as find_headless_browser
 from repo_atlas.export import resolve_svg_standalone as resolve_svg_standalone
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
-from repo_atlas.render import build_atlas, render_html, render_markdown
+from repo_atlas.html_report import render_html
+from repo_atlas.markdown import render_markdown
+from repo_atlas.reports import build_atlas
 
 __all__ = [
     "BUILTIN_PRESETS",

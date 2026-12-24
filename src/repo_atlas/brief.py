@@ -16,7 +16,7 @@ BRIEF_FILENAME = ".atlas-brief.json"
 AUDIENCES = ("executive", "architect", "maintainer")
 TARGETS = ("web", "design-doc", "slides", "agent")
 SCOPES = ("package", "full-repo")
-_AREA_PREFIX = "area:"
+AREA_PREFIX = "area:"
 
 
 @dataclass(frozen=True)
@@ -31,10 +31,10 @@ class AtlasBrief:
     def __post_init__(self) -> None:
         check_choice("audience", self.audience, AUDIENCES)
         check_choice("target", self.target, TARGETS)
-        if isinstance(self.scope, str) and self.scope.startswith(_AREA_PREFIX):
-            as_text(self.scope.removeprefix(_AREA_PREFIX), "area name in scope")
+        if isinstance(self.scope, str) and self.scope.startswith(AREA_PREFIX):
+            as_text(self.scope.removeprefix(AREA_PREFIX), "area name in scope")
         else:
-            check_choice("scope", self.scope, SCOPES, f", {_AREA_PREFIX}<name>")
+            check_choice("scope", self.scope, SCOPES, f", {AREA_PREFIX}<name>")
         if self.design is not None:
             as_text(self.design, "design")
 
@@ -71,9 +71,9 @@ class AtlasBrief:
                 },
                 "scope": {
                     "description": "The main package, the full repository, or one area "
-                    f"as {_AREA_PREFIX}<name>.",
+                    f"as {AREA_PREFIX}<name>.",
                     "type": "string",
-                    "anyOf": [{"enum": list(SCOPES)}, {"pattern": rf"^{_AREA_PREFIX}.*\S"}],
+                    "anyOf": [{"enum": list(SCOPES)}, {"pattern": rf"^{AREA_PREFIX}.*\S"}],
                     "default": cls.scope,
                 },
                 "design": {

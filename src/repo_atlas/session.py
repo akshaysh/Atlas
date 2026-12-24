@@ -24,7 +24,7 @@ from repo_atlas.common.checks import (
 from repo_atlas.common.files import read_json, read_repo_json, resolve_local, write_json
 from repo_atlas.system_map import STORY_FILENAME
 
-_MAIN_ROUTE = "Main route"
+MAIN_ROUTE = "Main route"
 
 # -- validation ------------------------------------------------------------
 
@@ -328,8 +328,8 @@ def _story(overrides: SessionOverrides, story: dict) -> dict:
         others = [
             route
             for route in as_list(story.get("routes", []), f"routes in {STORY_FILENAME}")
-            if not (isinstance(route, dict) and route.get("title") == _MAIN_ROUTE)
+            if not (isinstance(route, dict) and route.get("title") == MAIN_ROUTE)
         ]
         steps = [dict(step) for step in overrides.main_route_steps]
-        story["routes"] = [{"title": _MAIN_ROUTE, "steps": steps}, *others]
+        story["routes"] = [{"title": MAIN_ROUTE, "steps": steps}, *others]
     return story

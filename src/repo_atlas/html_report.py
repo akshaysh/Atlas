@@ -1,58 +1,38 @@
-"""Render a :class:`RepoGraph` as Mermaid diagrams, Markdown and HTML.
+"""Render a :class:`RepoGraph` as the HTML report.
 
-The HTML report has six tabs, each of which answers one question of a reader. Their
+The report has six tabs, each of which answers one question of a reader. Their
 content comes from ``arch_view``, ``flow_view``, ``system_map`` and ``views``; this module
 only writes it down. The report is one file without third-party code or network access, and
-its colors and fonts come from a :class:`DesignProfile`. The Mermaid sources carry no
-design profile styling.
-
-``build_atlas`` goes all the way from a repository to its reports, in memory.
+its colors and fonts come from a :class:`DesignProfile`.
 
 Every name, path and label comes from the analyzed repository and is therefore
-untrusted: it is escaped for whichever format it is written into.
+untrusted: it is escaped where it is written into the markup.
 """
 
 from __future__ import annotations
 
 import html
-import json
-import os
-import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath
+from dataclasses import replace
+from pathlib import PurePosixPath
 
-from repo_atlas.analyzer import _cycles, analyze_repo
-from repo_atlas.arch_view import (
-    ArchitectureDiagram,
-    build_architecture_diagram,
-    load_arch_spec,
-    render_architecture_panel,
-)
-from repo_atlas.brief import _AREA_PREFIX, AtlasBrief, load_brief
-from repo_atlas.common.checks import as_list, as_object
-from repo_atlas.common.files import read_pyproject, resolve_local
+from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
+from repo_atlas.blueprint import ArchitectureDiagram, FlowchartDiagram
+from repo_atlas.brief import AtlasBrief
 from repo_atlas.common.text import clean_text, counted, escape_text
+from repo_atlas.content import pyproject_of, scoped_area
 from repo_atlas.design import (
     BUILTIN_PRESETS,
-    PROFILE_FILENAME,
     DesignProfile,
     load_profile,
     render_tokens_css,
 )
-from repo_atlas.flow_view import FlowchartDiagram, build_flowchart, render_flowchart_panel
+from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.map_view import docstring_hints, render_map
 from repo_atlas.models import RepoGraph
-from repo_atlas.session import _MAIN_ROUTE, AtlasSession, SessionOverrides, _story
 from repo_atlas.system_map import (
-    STORY_FILENAME,
-    Band,
     SystemMap,
-    _automatic_scope,
-    _matches,
-    _named_scope,
     build_map,
-    load_map_files,
 )
 from repo_atlas.views import (
     AreaDetailView,
@@ -63,237 +43,6 @@ from repo_atlas.views import (
     MainRouteView,
     build_atlas_views,
 )
-
-_LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
-_CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
-# Characters Mermaid could read as syntax, markup, directives or math.
-_MERMAID_SPECIAL = frozenset('"#&<>`%$\\')
-_MERMAID_NAMED = {'"': "#quot;", "<": "#lt;", ">": "#gt;"}
-
-_DIAGRAM_NOTES = {
-    "flow": "Arrows follow the order in which calls are first reached from each "
-    "entrypoint; they do not always mean a direct call.",
-    "dependencies": "An arrow points from a module to a module it imports. "
-    "Thick red arrows and red nodes belong to an import cycle.",
-}
-
-
-# -- Mermaid ---------------------------------------------------------------
-
-
-def _label(text: str) -> str:
-    """A quoted Mermaid label showing ``text`` literally."""
-    text = clean_text(text)
-    special = _MERMAID_SPECIAL
-    # Mermaid's preprocessor mangles entities after a colon on "style" lines.
-    if "style" in text or "classDef" in text:
-        special = special | {":"}
-    escaped = "".join(_MERMAID_NAMED.get(c, f"#{ord(c)};") if c in special else c for c in text)
-    return f'"{escaped or " "}"'
-
-
-def _ids(prefix: str, names: Iterable) -> dict:
-    """Map each name to a distinct node ID made of ``[A-Za-z0-9_]``.
-
-    The prefix keeps IDs clear of Mermaid keywords such as ``end``.
-    """
-    result: dict = {}
-    used: set[str] = set()
-    for name in sorted(set(names)):
-        text = "_".join(name) if isinstance(name, tuple) else name
-        base = f"{prefix}_{re.sub(r'[^A-Za-z0-9_]', '_', text)}"
-        candidate, number = base, 1
-        while candidate in used:
-            number += 1
-            candidate = f"{base}_{number}"
-        used.add(candidate)
-        result[name] = candidate
-    return result
-
-
-# -- Diagram contents ------------------------------------------------------
-
-
-def _architecture(graph: RepoGraph) -> tuple[list, list[tuple[str, str]]]:
-    """Packages as ``(id, title, [(layer_id, layer, [(node_id, name)])])``, and
-    the import edges between layer IDs.
-    """
-    groups: dict[str, dict[str, list[str]]] = {}
-    for module in sorted(graph.modules):
-        layers = groups.setdefault(module.package, {})
-        layers.setdefault(module.layer, []).append(module.name)
-
-    node_ids = _ids("m", (m.name for m in graph.modules))
-    package_ids = _ids("p", groups)
-    layer_ids = _ids("l", ((p, layer) for p, layers in groups.items() for layer in layers))
-    order = {layer: index for index, layer in enumerate(_LAYERS)}
-    packages = [
-        (
-            package_ids[package],
-            package or "(top level)",
-            [
-                (
-                    layer_ids[package, layer],
-                    layer,
-                    [(node_ids[name], name) for name in groups[package][layer]],
-                )
-                for layer in sorted(groups[package], key=lambda n: (order.get(n, len(order)), n))
-            ],
-        )
-        for package in sorted(groups)
-    ]
-
-    group_of = {m.name: layer_ids[m.package, m.layer] for m in graph.modules}
-    edges = {
-        (group_of[d.source], group_of[d.target])
-        for d in graph.dependencies
-        if d.source in group_of and d.target in group_of
-    }
-    return packages, sorted((s, t) for s, t in edges if s != t)
-
-
-def _chains(graph: RepoGraph) -> list[list[tuple[str, str]]]:
-    """``(node_id, label)`` chains, one per flow: its label, then its steps."""
-    # Flows never share nodes: merging them would suggest paths that do not exist.
-    return [
-        [(f"f{index}", flow.label)]
-        + [
-            (f"f{index}_{number}", step)
-            for number, step in enumerate(flow.steps or (flow.entrypoint,))
-        ]
-        for index, flow in enumerate(sorted(graph.flows))
-    ]
-
-
-def _imports(graph: RepoGraph) -> tuple[dict[str, str], list, set[str]]:
-    """Node IDs by module name, ``(source, target, cyclic)`` edges, cycle members."""
-    edges = sorted({(d.source, d.target) for d in graph.dependencies})
-    names = {m.name for m in graph.modules}
-    names.update(name for edge in edges for name in edge)
-    component = {name: index for index, cycle in enumerate(graph.cycles) for name in cycle}
-    marked = [(s, t, s in component and component[s] == component.get(t)) for s, t in edges]
-    node_ids = _ids("m", names)
-    return node_ids, marked, set(component) & names
-
-
-_NO_MODULES = "No Python modules found"
-_NO_FLOWS = "No routes or CLI entrypoints detected"
-
-
-def render_architecture_mermaid(graph: RepoGraph) -> str:
-    """Modules grouped by package and layer, with the imports between groups."""
-    lines = ["flowchart TD"]
-    if not graph.modules:
-        return "\n".join([*lines, f'    empty["{_NO_MODULES}"]'])
-
-    packages, edges = _architecture(graph)
-    for package_id, title, layers in packages:
-        lines.append(f"    subgraph {package_id}[{_label(title)}]")
-        for layer_id, layer, modules in layers:
-            lines.append(f"        subgraph {layer_id}[{_label(layer)}]")
-            lines.extend(f"            {node}[{_label(name)}]" for node, name in modules)
-            lines.append("        end")
-        lines.append("    end")
-    lines.extend(f"    {source} --> {target}" for source, target in edges)
-    return "\n".join(lines)
-
-
-def render_flow_mermaid(graph: RepoGraph) -> str:
-    """One left-to-right chain for every HTTP route and CLI entrypoint."""
-    lines = ["flowchart LR"]
-    if not graph.flows:
-        return "\n".join([*lines, f'    empty["{_NO_FLOWS}"]'])
-
-    for (start, label), *steps in _chains(graph):
-        lines.append(f"    {start}([{_label(label)}])")
-        previous = start
-        for node, step in steps:
-            lines.append(f"    {node}[{_label(step)}]")
-            lines.append(f"    {previous} --> {node}")
-            previous = node
-    return "\n".join(lines)
-
-
-def render_dependency_mermaid(graph: RepoGraph) -> str:
-    """Module imports, with the members and edges of cycles highlighted."""
-    lines = ["flowchart LR"]
-    node_ids, edges, members = _imports(graph)
-    if not node_ids:
-        return "\n".join([*lines, f'    empty["{_NO_MODULES}"]'])
-
-    lines.extend(f"    {node}[{_label(name)}]" for name, node in node_ids.items())
-    cyclic_edges: list[str] = []
-    for index, (source, target, cyclic) in enumerate(edges):
-        arrow = "==>|cycle|" if cyclic else "-->"
-        lines.append(f"    {node_ids[source]} {arrow} {node_ids[target]}")
-        if cyclic:
-            cyclic_edges.append(str(index))  # linkStyle counts edges in order
-
-    if members:
-        lines.append(f"    classDef cycle {_CYCLE_STYLE}")
-        lines.append(f"    class {','.join(node_ids[n] for n in sorted(members))} cycle")
-    if cyclic_edges:
-        lines.append(f"    linkStyle {','.join(cyclic_edges)} stroke:#c0392b,stroke-width:3px")
-    return "\n".join(lines)
-
-
-def _diagrams(graph: RepoGraph) -> list[tuple[str, str, str]]:
-    return [
-        ("architecture", "Architecture", render_architecture_mermaid(graph)),
-        ("flow", "Request Flow", render_flow_mermaid(graph)),
-        ("dependencies", "Module Dependencies", render_dependency_mermaid(graph)),
-    ]
-
-
-def _metrics(graph: RepoGraph) -> list[tuple[str, int]]:
-    return [
-        ("modules", len(graph.modules)),
-        ("deps", len(graph.dependencies)),
-        ("cycles", len(graph.cycles)),
-        ("entrypoints", len(graph.flows)),
-        ("parse_errors", len(graph.parse_errors)),
-    ]
-
-
-def _title(graph: RepoGraph) -> str:
-    name = PurePosixPath(graph.repo_root).name or graph.repo_root
-    return f"Repo Atlas: {clean_text(name)}"
-
-
-# -- Markdown --------------------------------------------------------------
-
-
-def _md(text: str) -> str:
-    """``text`` as literal inline Markdown, including inside raw-HTML renderers."""
-    return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(clean_text(text), quote=False))
-
-
-def render_markdown(graph: RepoGraph) -> str:
-    """A report with summary metrics and the three diagrams."""
-    lines = [
-        f"# {_md(_title(graph))}",
-        "",
-        "## Summary",
-        "",
-        "| Metric | Count |",
-        "| --- | ---: |",
-    ]
-    lines.extend(f"| {name} | {count} |" for name, count in _metrics(graph))
-    for key, heading, source in _diagrams(graph):
-        lines.extend(["", f"## {heading}", ""])
-        if key in _DIAGRAM_NOTES:
-            lines.extend([_DIAGRAM_NOTES[key], ""])
-        lines.extend(["```mermaid", source, "```"])
-    if graph.cycles:
-        lines.extend(["", "## Cycles", ""])
-        lines.extend(f"- {', '.join(map(_md, cycle))}" for cycle in graph.cycles)
-    if graph.parse_errors:
-        lines.extend(["", "## Parse errors", ""])
-        lines.extend(f"- {_md(e.path)}: {_md(e.error)}" for e in graph.parse_errors)
-    return "\n".join(lines) + "\n"
-
-
-# -- HTML ------------------------------------------------------------------
 
 # Follows the profile's tokens. Every color here has to be one of those variables.
 _CSS = """
@@ -594,7 +343,7 @@ def _flow_panel(diagram: FlowchartDiagram, route: MainRouteView, audience: str) 
     return panel
 
 
-def _with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView:
+def with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView:
     """``route``, where automatic steps without a detail have the hint of their area.
 
     Not the first one, which shows the entrypoint instead.
@@ -852,18 +601,9 @@ def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemM
     )
 
 
-def _pyproject_project(repo_root: str | Path) -> dict:
-    """The ``[project]`` table of a repository that may be reached through a link."""
-    try:
-        root = resolve_local(Path(repo_root))
-    except (OSError, ValueError):
-        return {}
-    return read_pyproject(root)
-
-
 def _pyproject_name(repo_root: str) -> str:
     """The name in the ``pyproject.toml`` of a repository, or "" if it cannot be read."""
-    name = _pyproject_project(repo_root).get("name")
+    name = pyproject_of(repo_root).get("name")
     return clean_text(name) if isinstance(name, str) else ""
 
 
@@ -897,7 +637,7 @@ def render_html(
     hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
     executive = brief.audience == "executive"
     names = {area.name for area in views.areas}
-    chosen = _scoped_area(brief)
+    chosen = scoped_area(brief)
     if executive or chosen not in names:
         chosen = None
 
@@ -906,9 +646,7 @@ def render_html(
     architecture = _linked(
         build_architecture_diagram(graph, system_map, arch_spec=arch_spec), links
     )
-    flow = _linked(
-        build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec), links
-    )
+    flow = _linked(build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec), links)
     overview = [
         ("arch", "Architecture", _stage("arch", render_architecture_panel(architecture))),
         ("route", "Flow", _flow_panel(flow, views.main_route, brief.audience)),
@@ -977,350 +715,3 @@ def render_html(
 </body>
 </html>
 """
-
-
-# -- The whole atlas -------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class AtlasContent:
-    """What all reports and figures of a repository are made from."""
-
-    graph: RepoGraph
-    system_map: SystemMap
-    brief: AtlasBrief
-    views: AtlasViews
-    arch_spec: dict | None
-
-
-def build_atlas(
-    repo_root: Path,
-    *,
-    brief: AtlasBrief | None = None,
-    profile: DesignProfile | None = None,
-    max_depth: int = 4,
-    detail: str = "overview",
-    expand: Sequence[str] = (),
-    session: AtlasSession | None = None,
-    arch_spec: dict | None = None,
-) -> dict[str, str]:
-    """Analyze a repository and return its ``graph.json``, ``report.md`` and ``report.html``.
-
-    Nothing is written. The brief is ``brief``, else that of ``session``, else the
-    repository's own. The design is ``profile``, else the one that the brief names, else
-    the repository's own. The overrides of ``session`` apply to all reports: excluded
-    paths are left out as if they did not exist. The architecture and the flow show the
-    blueprint ``arch_spec``, which has the format of ``.atlas-arch.json``, else the one in
-    the repository's file of that name, which is not read otherwise. An area may be called
-    by its own name or by the one that the session gives it. Raises ``ValueError`` for
-    invalid settings and ``OSError`` if the repository cannot be read.
-    """
-    repo = Path(repo_root)
-    if brief is None:
-        brief = load_brief(repo_root=repo) if session is None else session.brief
-    if profile is None:
-        profile = atlas_profile(repo, brief)
-    content = load_content(
-        repo,
-        brief=brief,
-        max_depth=max_depth,
-        detail=detail,
-        expand=expand,
-        session=session,
-        arch_spec=arch_spec,
-    )
-    return render_reports(content, profile)
-
-
-def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, str]:
-    """The files of ``build_atlas`` for ``content``."""
-    return {
-        "graph.json": json.dumps(content.graph.to_dict(), indent=2) + "\n",
-        "report.md": render_markdown(content.graph),
-        "report.html": render_html(
-            content.graph,
-            profile=profile,
-            system_map=content.system_map,
-            brief=content.brief,
-            views=content.views,
-            arch_spec=content.arch_spec,
-        ),
-    }
-
-
-def load_content(
-    repo: Path,
-    *,
-    brief: AtlasBrief,
-    max_depth: int = 4,
-    detail: str = "overview",
-    expand: Sequence[str] = (),
-    session: AtlasSession | None = None,
-    arch_spec: dict | None = None,
-    graph: RepoGraph | None = None,
-) -> AtlasContent:
-    """Analyze a repository, with the settings of ``build_atlas``."""
-    overrides = SessionOverrides() if session is None else session.overrides
-    arch_spec = load_arch_spec(repo) if arch_spec is None else as_object(arch_spec, "the blueprint")
-    raw = analyze_repo(repo, max_depth=max_depth) if graph is None else graph
-    graph, system_map, story = _mapped(repo, raw, session, detail=detail, expand=expand)
-    steps = _main_route_steps(story)
-    renames = dict(overrides.rename_areas)
-    names = [area.name for area in system_map.areas]
-
-    def known(name: str, what: str) -> str:
-        name = name if name in names else renames.get(name, name)
-        if name not in names:
-            raise ValueError(
-                f"{what} is an unknown area: {name!r}; valid: {', '.join(names) or 'none'}"
-            )
-        return name
-
-    if overrides.focus_area is not None:
-        system_map = replace(system_map, focus=known(overrides.focus_area, "focus"))
-    scoped = _scoped_area(brief)
-    if scoped is not None:
-        brief = replace(brief, scope=_AREA_PREFIX + known(scoped, "scope"))
-    views = build_atlas_views(graph, system_map, brief=brief, story={"main_route": steps})
-    return AtlasContent(graph, system_map, brief, views, _renamed_links(arch_spec, renames))
-
-
-def _mapped(
-    repo: Path,
-    graph: RepoGraph,
-    session: AtlasSession | None = None,
-    *,
-    detail: str = "overview",
-    expand: Sequence[str] = (),
-) -> tuple[RepoGraph, SystemMap, dict]:
-    """``graph``, which is that of ``repo``, and its map as the reports show them.
-
-    The overrides of ``session`` are applied, also to the story, which is returned too.
-    """
-    overrides = SessionOverrides() if session is None else session.overrides
-    areas, story = load_map_files(repo)
-    told = _story(overrides, story or {})
-    # The map does not know the main route, which only the views use.
-    story = {key: value for key, value in told.items() if key != "main_route"}
-    if overrides.exclude_paths:
-        build_map(graph, areas=areas, story=story)  # check the files before changing them
-        graph = _without(graph, overrides.exclude_paths)
-        areas, story = _pruned(graph, areas, story)
-
-    originals = _original_names(session)
-    system_map = build_map(
-        graph,
-        areas=areas,
-        story=story,
-        detail=detail,
-        expand=[
-            originals.get(name, name) for name in ((expand,) if isinstance(expand, str) else expand)
-        ],
-    )
-    return graph, _renamed(system_map, dict(overrides.rename_areas)), told
-
-
-def _original_names(session: AtlasSession | None) -> dict[str, str]:
-    """The own name of each area that ``session`` renames, by the name that it gives it."""
-    return (
-        {}
-        if session is None
-        else {new: old for old, new in dict(session.overrides.rename_areas).items()}
-    )
-
-
-def atlas_profile(repo: Path, brief: AtlasBrief) -> DesignProfile:
-    """The design of ``brief``, whose path is relative to ``repo``, else that of ``repo``."""
-    if brief.design in BUILTIN_PRESETS:
-        return load_profile(brief.design)
-    if brief.design is not None:
-        return load_profile(repo / brief.design)
-    # Only a repository with a profile needs the loader's stricter path checks,
-    # which reject network locations.
-    if os.path.lexists(repo / PROFILE_FILENAME):
-        return load_profile(repo_root=repo)
-    return load_profile()
-
-
-def _scoped_area(brief: AtlasBrief) -> str | None:
-    """The area that is the brief's scope, if one is."""
-    if brief.scope.startswith(_AREA_PREFIX):
-        return brief.scope.removeprefix(_AREA_PREFIX)
-    return None
-
-
-def _main_route_steps(story: dict) -> object:
-    """The steps of the main route, as ``build_atlas_views`` reads them.
-
-    They are the story's ``main_route``, else they come from its ``routes``: the one
-    with the title "Main route", which a session exports, else the first one.
-    """
-    if story.get("main_route"):
-        return story["main_route"]
-    where = f"routes in {STORY_FILENAME}"
-    routes = [
-        as_object(route, f"route of {where}") for route in as_list(story.get("routes", []), where)
-    ]
-    if not routes:
-        return None
-    route = next((r for r in routes if r.get("title") == _MAIN_ROUTE), routes[0])
-    back = {
-        item.get("from"): item.get("to")
-        for item in (
-            as_object(item, f"goes_back of {where}")
-            for item in as_list(route.get("goes_back", []), f"goes_back of {where}")
-        )
-        if isinstance(item.get("from"), str)
-    }
-    steps = []
-    for step in as_list(route.get("steps", []), f"steps of {where}"):
-        step = as_object(step, f"step of {where}")
-        label = step.get("label", step.get("name"))
-        steps.append(
-            {
-                "label": label,
-                "detail": step.get("detail", step.get("role", "")),
-                "stop": step.get("stop", step.get("can_end_as", "")),
-                "loop": step.get("loop", back.get(label, "") if isinstance(label, str) else ""),
-            }
-        )
-    return steps
-
-
-def _is_within(path: str, excluded: str) -> bool:
-    """Whether ``path`` is the file or folder ``excluded`` of a session, or in that folder."""
-    wanted = PurePosixPath(excluded.replace("\\", "/")).as_posix()
-    return path == wanted or path.startswith(f"{wanted}/")
-
-
-def _without(graph: RepoGraph, paths: Iterable[str]) -> RepoGraph:
-    """``graph`` as it would be without the files and folders at ``paths``."""
-    everything = {m.path for m in graph.modules} | {e.path for e in graph.parse_errors}
-    excluded: set[str] = set()
-    for path in paths:
-        found = {p for p in everything if _is_within(p, path)}
-        if not found:
-            raise ValueError(f"excluded path matches no Python file: {path!r}")
-        excluded |= found
-
-    modules = tuple(m for m in graph.modules if m.path not in excluded)
-    gone = {m.name for m in graph.modules if m.path in excluded}
-    dependencies = tuple(d for d in graph.dependencies if not gone & {d.source, d.target})
-    # Deleting modules cannot create new cycles; restrict to prior cycle members so
-    # lazy / TYPE_CHECKING imports never resurrect excluded cycles.
-    cyclic = {name for cycle in graph.cycles for name in cycle} - gone
-    return replace(
-        graph,
-        modules=modules,
-        dependencies=dependencies,
-        cycles=_cycles(
-            {m.name: m for m in modules if m.name in cyclic},
-            {
-                (d.source, d.target)
-                for d in dependencies
-                if d.source in cyclic and d.target in cyclic
-            },
-        ),
-        flows=tuple(
-            replace(
-                flow,
-                steps=tuple(step for step in flow.steps if step.rpartition(":")[0] not in gone),
-            )
-            for flow in graph.flows
-            if flow.module not in gone
-        ),
-        parse_errors=tuple(e for e in graph.parse_errors if e.path not in excluded),
-    )
-
-
-def _pruned(graph: RepoGraph, areas: dict | None, story: dict) -> tuple[dict | None, dict]:
-    """``areas`` and ``story``, which are valid, without what ``graph`` lacks."""
-    if areas is None:
-        files = {file.path for file in _automatic_scope(graph)[1]}
-    else:
-        files = {file.path for file in _named_scope(graph, areas["scope"])[1]}
-        # A file belongs to the longest path that matches it.
-        listed = [path for area in areas["areas"] for path in area["paths"]]
-        used = {
-            max((p for p in listed if _matches(p, file)), key=len, default="") for file in files
-        }
-        areas = {
-            **areas,
-            "areas": [
-                {
-                    **area,
-                    "paths": [p for p in area["paths"] if any(_matches(p, file) for file in files)],
-                }
-                for area in areas["areas"]
-                if used.intersection(area["paths"])
-            ],
-        }
-    names = {area.name for area in build_map(graph, areas=areas).areas}
-    story = dict(story)
-    if "areas" in story:
-        story["areas"] = [area for area in story["areas"] if area["name"] in names]
-    if story.get("focus") not in names:
-        story.pop("focus", None)
-    if "show" in story:
-        story["show"] = [path for path in story["show"] if path in files]
-    return areas, story
-
-
-def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
-    """``system_map`` with other names for its areas."""
-    names = [area.name for area in system_map.areas]
-    for old in renames:
-        if old not in names:
-            raise ValueError(
-                f"cannot rename unknown area {old!r}; valid: {', '.join(names) or 'none'}"
-            )
-
-    def new(name: str) -> str:
-        return renames.get(name, name)
-
-    def each(group: Iterable[str]) -> tuple[str, ...]:
-        return tuple(map(new, group))
-
-    if len(set(each(names))) < len(names):
-        raise ValueError(f"renamed areas must have different names: {', '.join(each(names))}")
-    return replace(
-        system_map,
-        focus=None if system_map.focus is None else new(system_map.focus),
-        tangles=tuple(map(each, system_map.tangles)),
-        bands=tuple(
-            Band(band.name, band.note, tuple(map(each, band.rows))) for band in system_map.bands
-        ),
-        foundations=each(system_map.foundations),
-        areas=tuple(replace(area, name=new(area.name)) for area in system_map.areas),
-        connections=tuple(
-            replace(c, source=new(c.source), target=new(c.target)) for c in system_map.connections
-        ),
-    )
-
-
-def _renamed_links(arch_spec: dict | None, renames: dict[str, str]) -> dict | None:
-    """``arch_spec`` with other names for the areas that it links to.
-
-    What is not valid is left as it is, for whoever checks the blueprint.
-    """
-    if not isinstance(arch_spec, dict) or not renames:
-        return arch_spec
-
-    def renamed(diagram: object) -> object:
-        if not isinstance(diagram, dict) or not isinstance(diagram.get("nodes"), list):
-            return diagram
-        return {
-            **diagram,
-            "nodes": [
-                (
-                    {**node, "area": renames.get(node["area"], node["area"])}
-                    if isinstance(node, dict) and isinstance(node.get("area"), str)
-                    else node
-                )
-                for node in diagram["nodes"]
-            ],
-        }
-
-    spec = renamed(arch_spec)
-    assert isinstance(spec, dict)
-    return {**spec, "flow": renamed(spec["flow"])} if "flow" in spec else spec

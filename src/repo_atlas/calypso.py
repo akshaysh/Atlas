@@ -17,15 +17,15 @@ from collections import defaultdict
 from pathlib import Path
 
 from repo_atlas.analyzer import analyze_repo
-from repo_atlas.arch_view import arch_schema
+from repo_atlas.blueprint import arch_schema
 from repo_atlas.common.files import MAX_FILE_BYTES, is_link, resolve_local
 from repo_atlas.common.text import clean_text
+from repo_atlas.content import mapped_repo, pyproject_of
 from repo_atlas.map_view import docstring_hints
 
 # Not in ``__all__``, whose list of names is fixed.
 from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
-from repo_atlas.render import _mapped, _pyproject_project
 from repo_atlas.session import AtlasSession
 from repo_atlas.system_map import SystemMap, build_map
 from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
@@ -110,7 +110,7 @@ def build_llm_context(
     """
     root = Path(repo_root)
     raw = analyze_repo(root, max_depth=max_depth) if graph is None else graph
-    graph, system_map, _ = _mapped(root, raw, session)
+    graph, system_map, _ = mapped_repo(root, raw, session)
     area_of = _locate_areas(graph, system_map)
     views = build_atlas_views(graph, system_map)
     hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
@@ -154,7 +154,7 @@ def build_llm_context(
 
 
 def _project(root: Path) -> dict[str, str]:
-    project = _pyproject_project(root)
+    project = pyproject_of(root)
 
     def told(key: str) -> str:
         value = project.get(key)

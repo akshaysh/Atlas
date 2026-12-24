@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from itertools import product
 
-from repo_atlas import arch_view, flow_view
+from repo_atlas.blueprint import architecture_from_blueprint, flow_from_blueprint
 from repo_atlas.common.text import clean_text
 
 MODES = ("auto", "arch", "flow")
@@ -137,9 +137,9 @@ def import_mermaid(text: str, *, mode: str = "auto") -> dict:
     spec = _flow(chart) if mode == "flow" else _architecture(chart)
     try:
         if mode == "flow":
-            flow_view._from_blueprint(spec["flow"])
+            flow_from_blueprint(spec["flow"])
         else:
-            arch_view._from_blueprint(spec)
+            architecture_from_blueprint(spec)
     except ValueError as error:
         raise ValueError(f"the Mermaid flowchart does not fit into a blueprint: {error}") from error
     return spec

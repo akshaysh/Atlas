@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 from repo_atlas.assets import icon_html
 from repo_atlas.common.text import (
-    _ELLIPSIS,
+    ELLIPSIS,
     clean_text,
     counted,
     escape_text,
@@ -696,7 +696,7 @@ def _cut(text: str) -> str:
     """``text``, ended at a word if it is too long for a hint."""
     if len(text) <= _HINT_CHARS:
         return text
-    return text[:_HINT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + _ELLIPSIS
+    return text[:_HINT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + ELLIPSIS
 
 
 def render_map(

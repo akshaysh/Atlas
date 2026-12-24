@@ -5,18 +5,21 @@
     { "name": "Agent", "paths": ["hesperia/"] },
     {
       "name": "Static analysis",
-      "paths": ["calypso.py", "analyzer.py", "models.py", "system_map.py", "views.py", "mermaid_import.py"]
+      "paths": ["calypso.py", "analyzer.py", "models.py", "system_map.py", "views.py", "content.py"]
     },
     {
       "name": "Checks and sessions",
-      "paths": ["dione.py", "style_lint.py", "brief.py", "session.py"]
+      "paths": [
+        "dione.py", "blueprint.py", "mermaid_import.py", "style_lint.py", "brief.py", "session.py"
+      ]
     },
     {
       "name": "Rendering",
       "paths": [
-        "maia.py", "design.py", "render.py", "arch_view.py", "flow_view.py", "map_view.py",
-        "export.py", "assets.py"
+        "maia.py", "design.py", "reports.py", "html_report.py", "markdown.py", "arch_view.py",
+        "flow_view.py", "map_view.py", "svg.py", "export.py", "assets.py"
       ]
-    }
+    },
+    { "name": "Shared helpers", "paths": ["common/"] }
   ]
 }

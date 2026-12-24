@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import Literal, cast
 
 from repo_atlas import dione
-from repo_atlas.arch_view import ARCH_FILENAME, load_arch_spec
+from repo_atlas.blueprint import ARCH_FILENAME, load_arch_spec
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.common.checks import json_copy
 from repo_atlas.common.files import resolve_local, write_json
+from repo_atlas.content import load_content, original_names, renamed_links
 from repo_atlas.design import DesignProfile
 from repo_atlas.export import TARGET_SIZES, export_figures
 from repo_atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
@@ -34,13 +35,7 @@ from repo_atlas.hesperia.publish import (
 )
 from repo_atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
 from repo_atlas.models import RepoGraph
-from repo_atlas.render import (
-    _original_names,
-    _renamed_links,
-    atlas_profile,
-    load_content,
-    render_reports,
-)
+from repo_atlas.reports import atlas_profile, render_reports
 from repo_atlas.session import (
     AtlasSession,
     create_session,
@@ -131,7 +126,7 @@ def run_atlas_agent(
     _check_destinations(repo, names, publisher, session_path, write_blueprint)
     # The backend knows the areas by the names of the session. A blueprint is saved with their
     # own ones, which stay valid without the session and after another renaming.
-    previous = _renamed_links(
+    previous = renamed_links(
         _previous_blueprint(repo, session, session_path), dict(session.overrides.rename_areas)
     )
 
@@ -139,7 +134,7 @@ def run_atlas_agent(
     spec, warnings, rounds, kept = _generate(
         backend, context, toolset, brief, previous, feedback, config.max_repair_rounds
     )
-    spec = _renamed_links(spec, _original_names(session)) or spec
+    spec = renamed_links(spec, original_names(session)) or spec
     artifacts, notices = _render(repo, brief, profile, session, spec, graph=graph)
     notices = kept + notices
     violations = _style_violations(artifacts, profile)
