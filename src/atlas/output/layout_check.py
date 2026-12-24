@@ -1,23 +1,26 @@
 """Check the geometry of rendered diagrams: a report.html or a standalone SVG file.
 
 ``check_layout`` reads the drawing itself and not the blueprint behind it, see ``drawing``, so
-it finds what a reader would see: boxes on top of each other, lines through boxes, and texts
-that do not fit. Nothing is rendered. The widths of texts are the estimates that the diagrams
-are laid out with, see ``common.text``.
+it finds what a reader would see: boxes on top of each other, lines through boxes, texts that do
+not fit or are too small to read, and arrows in a tangle. Nothing is rendered. The widths of
+texts are the estimates that the diagrams are laid out with, see ``common.text``.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Literal
+from xml.etree import ElementTree
 
 from atlas.common.text import clean_text
 from atlas.output.drawing import Diagram, Label, Line, Shape, container_of, read_diagrams
-from atlas.output.geometry import TOLERANCE, Box, Point, bounds
+from atlas.output.export import TARGET_SIZES
+from atlas.output.geometry import TOLERANCE, Box, Point, bounds, crossings, numbers
 from atlas.output.svg import BYPASS_MARK
 
 Severity = Literal["error", "warning"]
@@ -25,6 +28,13 @@ Severity = Literal["error", "warning"]
 _TOUCH = 4.0  # how far the end of a line may be from the node that it belongs to
 _PADDING = 4.0  # between a text and the outline around it
 _HEAD_REACH = 24.0  # from the end of a line to the tip of its arrowhead, at most
+_MIN_TEXT = 7.5  # pixels, below which a text cannot be read
+_SHOWN_WIDTH = 1600  # pixels, that a page or a screen has for a figure
+_FLOW = re.compile(r"Flow|Chart \d+:.*", re.DOTALL)  # the names of the charts of a flow
+_MOVE = (
+    "move a path into a detail chart of the flow, but never drop a failure, an approval, "
+    "a bypass or a write for it"
+)
 
 
 @dataclass(frozen=True)
@@ -49,10 +59,24 @@ class LayoutIssue:
 
 
 @dataclass(frozen=True)
+class LineCount:
+    """How tangled the arrows of a diagram are."""
+
+    diagram: str
+    arrows: int
+    crossings: int  # of two arrows; where they only touch or share an end does not count
+
+    def to_dict(self) -> dict[str, object]:
+        """Return a fresh, JSON-serializable dict."""
+        return {"diagram": self.diagram, "arrows": self.arrows, "crossings": self.crossings}
+
+
+@dataclass(frozen=True)
 class LayoutReport:
     source: str
     diagrams_checked: int
     issues: tuple[LayoutIssue, ...]
+    lines: tuple[LineCount, ...] = ()  # of each diagram but the Code Map
 
     @property
     def valid(self) -> bool:
@@ -72,6 +96,7 @@ class LayoutReport:
             "valid": self.valid,
             "strict_valid": self.strict_valid,
             "issues": [issue.to_dict() for issue in self.issues],
+            "lines": [count.to_dict() for count in self.lines],
         }
 
 
@@ -93,10 +118,24 @@ def check_layout(path_or_text: Path | str, *, source: str = "<memory>") -> Layou
             source = str(path_or_text)
     try:
         diagrams = read_diagrams(text, source)
-        issues = [issue for diagram in diagrams for issue in _check(diagram)]
+        own_width = _own_width(text)
+        counts = {
+            index: LineCount(diagram.name, len(diagram.lines), _crossings(diagram))
+            for index, diagram in enumerate(diagrams)
+            if diagram.name != "Code Map"  # which fades all lines but those of one area
+        }
+        issues = [
+            issue
+            for index, diagram in enumerate(diagrams)
+            for issue in (
+                *_check(diagram),
+                *_small_text(diagram, own_width),
+                *_many_crossings(counts.get(index)),
+            )
+        ]
     except OverflowError as error:
         raise ValueError(f"the coordinates in {source} are too large") from error
-    return LayoutReport(source, len(diagrams), tuple(issues))
+    return LayoutReport(source, len(diagrams), tuple(issues), tuple(counts.values()))
 
 
 # -- Rules -----------------------------------------------------------------
@@ -289,3 +328,87 @@ def _pill_overlaps(diagram: Diagram) -> Iterator[LayoutIssue]:
                 f"move the label at least {_way_out(other.box, pill.box)}, "
                 "or shorten its text so that its pill is narrower",
             )
+
+
+def _own_width(text: str) -> float | None:
+    """The width in pixels at which an SVG file shows its view, or None if it does not say.
+
+    That of a figure for a document counts as not said: the page scales it, and the images of
+    it are twice as wide. In a page, a drawing has the width of its view at most.
+    """
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        return None
+    width, height = (_pixels(root.get(key, "")) for key in ("width", "height"))
+    if width is None or width == TARGET_SIZES["design-doc"][0]:
+        return None
+    view = numbers(root.get("viewBox", ""))
+    if height is None or len(view) != 4 or view[3] <= 0:
+        return width
+    return min(width, height * view[2] / view[3])
+
+
+def _pixels(size: str) -> float | None:
+    """A size that is given in pixels, and not as a share or in another unit."""
+    found = numbers(size)
+    is_plain = size.strip().removesuffix("px").strip()[-1:].isdigit()
+    return found[0] if is_plain and found and found[0] > 0 else None
+
+
+def _small_text(diagram: Diagram, own_width: float | None) -> Iterator[LayoutIssue]:
+    # The box of a text is as high as its font, unless it is rotated, which Atlas never does.
+    label = min(
+        (label for label in diagram.labels if label.box.height > 0),
+        key=lambda label: label.box.height,
+        default=None,
+    )
+    if label is None:
+        return
+    # The view of a slide is all of it, also what is around the drawing.
+    shown = min(own_width or diagram.view.width, _SHOWN_WIDTH)
+    size = round(label.box.height * shown / diagram.view.width, 3)
+    if size >= _MIN_TEXT:
+        return
+    drawn = bounds(
+        corner
+        for box in (
+            *(shape.box for shape in diagram.of("node", "pill")),
+            *(bounds(line.points) for line in diagram.lines),
+            label.box,
+        )
+        for corner in ((box.left, box.top), (box.right, box.bottom))
+    )
+    smaller = size / _MIN_TEXT
+    yield LayoutIssue(
+        diagram.name,
+        "small-text",
+        "warning",
+        label.text,
+        f"the smallest text is {math.floor(size * 10) / 10:g} px high where the figure is "
+        f"{shown:g} px wide, less than {_MIN_TEXT:g} px: the drawing itself is "
+        f"{math.ceil(drawn.width)} px wide and {math.ceil(drawn.height)} px high; {_MOVE}",
+        f"make the drawing about {math.floor(smaller * 100)}% of its present size, with fewer "
+        "boxes beside each other, and in a figure of a fixed height also fewer below each other",
+    )
+
+
+def _crossings(diagram: Diagram) -> int:
+    return sum(
+        crossings(first.points, second.points) for first, second in combinations(diagram.lines, 2)
+    )
+
+
+def _many_crossings(count: LineCount | None) -> Iterator[LayoutIssue]:
+    if count is None or not _FLOW.fullmatch(count.diagram) or count.crossings <= count.arrows:
+        return
+    yield LayoutIssue(
+        count.diagram,
+        "many-crossings",
+        "warning",
+        count.diagram,
+        f"{count.arrows} arrows cross each other {count.crossings} times, more than once per "
+        f"arrow; {_MOVE}",
+        "give the steps whose arrows cross the most a chart of their own, and list steps that "
+        "follow each other one after the other",
+    )

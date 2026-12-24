@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -13,6 +13,7 @@ Matrix = tuple[float, float, float, float, float, float]
 
 TOLERANCE = 1.0  # up to which a difference does not count
 _CURVE_STEPS = 16
+_ON_LINE = 1e-6  # how far from a line a point is still on it
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,78 @@ def multiply(outer: Matrix, inner: Matrix) -> Matrix:
         e,
         f,
     )
+
+
+def crossings(first: Sequence[Point], second: Sequence[Point]) -> int:
+    """How often two lines of straight parts cross.
+
+    They have to go on to the other side of each other. So lines that only touch, that run on
+    top of each other or that meet at an end of one of them do not count.
+    """
+    first, second = _without_middles(first), _without_middles(second)
+    if len(first) < 2 or len(second) < 2:
+        return 0
+    if min(bounds(first).overlap(bounds(second))) < 0:
+        return 0
+    places = [
+        place
+        for a, b in pairwise(first)
+        for c, d in pairwise(second)
+        if (place := _crossing(a, b, c, d)) is not None
+    ]
+    places += [*_corners_on(first, second), *_corners_on(second, first)]
+    ends = (first[0], first[-1], second[0], second[-1])
+    return sum(all(math.dist(place, end) > TOLERANCE for end in ends) for place in places)
+
+
+def _side(point: Point, start: Point, end: Point) -> int:
+    """On which side of the line through two points ``point`` is: 1, -1, or 0 for on it."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    away = (dx * (point[1] - start[1]) - dy * (point[0] - start[0])) / math.hypot(dx, dy)
+    return 0 if abs(away) <= _ON_LINE else 1 if away > 0 else -1
+
+
+def _without_middles(points: Sequence[Point]) -> list[Point]:
+    """``points`` without repeated ones and those on the way straight on."""
+    kept: list[Point] = []
+    for point in points:
+        if kept and math.dist(kept[-1], point) <= _ON_LINE:
+            continue
+        if len(kept) > 1 and _side(kept[-1], kept[-2], point) == 0:
+            (ax, ay), (bx, by) = kept[-2:]
+            if (bx - ax) * (point[0] - bx) + (by - ay) * (point[1] - by) > 0:
+                kept.pop()
+        kept.append(point)
+    return kept
+
+
+def _crossing(a: Point, b: Point, c: Point, d: Point) -> Point | None:
+    """Where the inner parts of the lines from ``a`` to ``b`` and from ``c`` to ``d`` cross."""
+    if (
+        max(a[0], b[0]) < min(c[0], d[0])
+        or max(c[0], d[0]) < min(a[0], b[0])
+        or max(a[1], b[1]) < min(c[1], d[1])
+        or max(c[1], d[1]) < min(a[1], b[1])
+    ):
+        return None
+    if _side(a, c, d) * _side(b, c, d) >= 0 or _side(c, a, b) * _side(d, a, b) >= 0:
+        return None
+    dx, dy, ex, ey = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    part = ((c[0] - a[0]) * ey - (c[1] - a[1]) * ex) / (dx * ey - dy * ex)
+    return a[0] + part * dx, a[1] + part * dy
+
+
+def _corners_on(line: Sequence[Point], other: Sequence[Point]) -> Iterator[Point]:
+    """The corners of ``line`` that are on ``other``, where it goes on to the other side."""
+    for before, corner, after in zip(line, line[1:], line[2:], strict=False):
+        for start, end in pairwise(other):
+            if (
+                _side(corner, start, end) == 0
+                and bounds((start, end)).distance(corner) <= _ON_LINE
+                and min(math.dist(corner, start), math.dist(corner, end)) > _ON_LINE
+                and _side(before, start, end) * _side(after, start, end) < 0
+            ):
+                yield corner
 
 
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")

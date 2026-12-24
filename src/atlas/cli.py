@@ -252,14 +252,19 @@ def _layout_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atlas check-layout",
         description="Check the diagrams in a report.html or an SVG file for boxes, lines and "
-        "labels that overlap, do not fit or are cut off. The exit status is 1 if there are "
-        "errors.",
+        "labels that overlap, do not fit or are cut off, for text that is too small to read, and "
+        "for flow charts whose arrows cross too often. The exit status is 1 if there are errors.",
     )
     parser.add_argument("artifact_path", help="HTML or SVG file to check")
     parser.add_argument(
         "--strict", action="store_true", help="the exit status is 1 for warnings as well"
     )
-    parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print the result as a JSON object, also with how often the arrows of each "
+        "diagram cross",
+    )
     return parser
 
 

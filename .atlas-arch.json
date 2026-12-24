@@ -1,4 +1,10 @@
 {
+  "paths": [
+    {"id": "main", "name": "Agent run"},
+    {"id": "repair", "name": "Repair by the model"},
+    {"id": "warnings", "name": "Goes on despite warnings"},
+    {"id": "plain", "name": "Plain atlas, without AI"}
+  ],
   "zones": [
     {"id": "entry", "label": "CALLERS & ENTRY"},
     {"id": "core", "label": "FACTS & AGENT"},
@@ -21,36 +27,32 @@
     {"id": "publish", "title": "Publishers", "subtitle": "Local directory or memory", "badge": "SVC", "kind": "service", "zone": "out", "column": 4, "area": "Agent", "step": "08"}
   ],
   "edges": [
-    {"source": "user", "target": "cli", "label": "command", "kind": "primary"},
-    {"source": "cli", "target": "user", "label": "status + paths", "kind": "secondary"},
-    {"source": "caller", "target": "handler", "label": "payload", "kind": "primary"},
-    {"source": "handler", "target": "caller", "label": "state + artifacts", "kind": "secondary"},
-    {"source": "cli", "target": "runner", "label": "agent command", "kind": "primary"},
-    {"source": "handler", "target": "runner", "label": "run_atlas_agent", "kind": "primary"},
-    {"source": "runner", "target": "analysis", "label": "get_context", "kind": "primary"},
-    {"source": "runner", "target": "backends", "label": "context + brief", "kind": "primary"},
-    {"source": "backends", "target": "runner", "label": "blueprint", "kind": "secondary"},
-    {"source": "backends", "target": "models", "label": "prompt", "kind": "primary"},
-    {"source": "models", "target": "backends", "label": "JSON answer", "kind": "secondary"},
-    {"source": "runner", "target": "checks", "label": "spec + artifacts", "kind": "primary"},
+    {"source": "user", "target": "cli", "label": "command", "kind": "primary", "path": "main"},
+    {"source": "cli", "target": "user", "label": "status + paths", "kind": "secondary", "path": "main"},
+    {"source": "caller", "target": "handler", "label": "payload", "kind": "primary", "path": "main"},
+    {"source": "handler", "target": "caller", "label": "state + artifacts", "kind": "secondary", "path": "main"},
+    {"source": "cli", "target": "runner", "label": "agent command", "kind": "primary", "path": "main"},
+    {"source": "handler", "target": "runner", "label": "run_atlas_agent", "kind": "primary", "path": "main"},
+    {"source": "runner", "target": "analysis", "label": "get_context", "kind": "primary", "path": "main"},
+    {"source": "runner", "target": "backends", "label": "context + brief", "kind": "primary", "path": "main"},
+    {"source": "backends", "target": "runner", "label": "blueprint", "kind": "secondary", "path": "main"},
+    {"source": "backends", "target": "models", "label": "prompt", "kind": "primary", "path": "main"},
+    {"source": "models", "target": "backends", "label": "JSON answer", "kind": "secondary", "path": "main"},
+    {"source": "runner", "target": "checks", "label": "spec + artifacts", "kind": "primary", "path": "main"},
     {"source": "checks", "target": "runner", "label": "PASS / REJECTED", "kind": "danger"},
-    {"source": "runner", "target": "render", "label": "checked blueprint", "kind": "primary"},
-    {"source": "render", "target": "analysis", "label": "analyze_repo", "kind": "secondary"},
-    {"source": "cli", "target": "render", "label": "analyze command", "kind": "secondary"},
-    {"source": "runner", "target": "session", "label": "save revision", "kind": "change"},
-    {"source": "runner", "target": "publish", "label": "artifacts", "kind": "primary"}
+    {"source": "runner", "target": "render", "label": "checked blueprint", "kind": "primary", "path": "main"},
+    {"source": "render", "target": "analysis", "label": "analyze_repo", "kind": "secondary", "path": "plain"},
+    {"source": "cli", "target": "render", "label": "analyze command", "kind": "secondary", "path": "plain"},
+    {"source": "runner", "target": "session", "label": "save revision", "kind": "change", "path": "main"},
+    {"source": "runner", "target": "publish", "label": "artifacts", "kind": "primary", "path": "main"}
   ],
   "flow": {
     "note": "The flow of atlas agent. Plain atlas skips the model: it reads the blueprint of the repository and renders.",
     "nodes": [
       {"id": "start", "label": "atlas agent", "subtitle": "Target repository and --out", "kind": "start", "area": "Command line"},
       {"id": "context", "label": "Build repository context", "subtitle": "Areas, entrypoints, signals, schema", "kind": "step", "area": "Static analysis"},
-      {"id": "write", "label": "Model writes the blueprint", "subtitle": "Claude, Codex or Strands on Bedrock", "kind": "step", "area": "Agent"},
-      {"id": "stop1", "label": "Stop: backend failed", "subtitle": "Unless an earlier answer is usable", "kind": "stop"},
-      {"id": "valid", "label": "Blueprint valid?", "subtitle": "Checked strictly against the code", "kind": "decision", "area": "Checks and sessions"},
-      {"id": "left", "label": "Repair rounds left?", "subtitle": "Up to max_repair_rounds", "kind": "decision", "area": "Agent"},
-      {"id": "usable", "label": "Usable answer so far?", "subtitle": "Warnings alone do not stop the run", "kind": "decision", "area": "Agent"},
-      {"id": "stop2", "label": "Stop: invalid blueprint", "subtitle": "The message lists the errors", "kind": "stop"},
+      {"id": "blueprint", "label": "Get a checked blueprint", "subtitle": "From the model, with repair rounds", "kind": "step", "area": "Agent", "opens": "rounds"},
+      {"id": "stop0", "label": "Stop: no valid blueprint", "subtitle": "Nothing is written", "kind": "stop"},
       {"id": "render", "label": "Render reports and figures", "subtitle": "Figures only for documents or slides", "kind": "step", "area": "Rendering"},
       {"id": "style", "label": "Style check passed?", "subtitle": "HTML and SVG against the profile", "kind": "decision", "area": "Checks and sessions"},
       {"id": "stop3", "label": "Stop: style violations", "subtitle": "Nothing is written", "kind": "stop"},
@@ -58,20 +60,45 @@
       {"id": "end", "label": "Report the result", "subtitle": "Rounds, artifacts and warnings", "kind": "end", "area": "Command line"}
     ],
     "edges": [
-      {"source": "start", "target": "context", "kind": "happy"},
-      {"source": "context", "target": "write", "kind": "happy"},
-      {"source": "write", "target": "valid", "kind": "happy"},
-      {"source": "write", "target": "stop1", "label": "backend error", "kind": "stop"},
-      {"source": "valid", "target": "render", "label": "yes", "kind": "happy"},
-      {"source": "valid", "target": "left", "label": "no", "kind": "branch"},
-      {"source": "left", "target": "write", "label": "yes, repair", "kind": "loop"},
-      {"source": "left", "target": "usable", "label": "no", "kind": "branch"},
-      {"source": "usable", "target": "render", "label": "yes", "kind": "branch"},
-      {"source": "usable", "target": "stop2", "label": "no", "kind": "stop"},
-      {"source": "render", "target": "style", "kind": "happy"},
-      {"source": "style", "target": "save", "label": "yes", "kind": "happy"},
+      {"source": "start", "target": "context", "kind": "happy", "path": "main"},
+      {"source": "context", "target": "blueprint", "kind": "happy", "path": "main"},
+      {"source": "blueprint", "target": "render", "kind": "happy", "path": "main"},
+      {"source": "blueprint", "target": "stop0", "label": "no usable one", "kind": "stop"},
+      {"source": "render", "target": "style", "kind": "happy", "path": "main"},
+      {"source": "style", "target": "save", "label": "yes", "kind": "happy", "path": "main"},
       {"source": "style", "target": "stop3", "label": "no", "kind": "stop"},
-      {"source": "save", "target": "end", "kind": "happy"}
+      {"source": "save", "target": "end", "kind": "happy", "path": "main"}
+    ],
+    "details": [
+      {
+        "id": "rounds",
+        "title": "How a blueprint is checked and repaired",
+        "path": "repair",
+        "nodes": [
+          {"id": "ask", "label": "Context and brief", "subtitle": "The first round", "kind": "start", "area": "Agent"},
+          {"id": "write", "label": "Model writes the blueprint", "subtitle": "Claude, Codex or Strands on Bedrock", "kind": "step", "area": "Agent"},
+          {"id": "stop1", "label": "Stop: backend failed", "subtitle": "Unless an earlier answer is usable", "kind": "stop"},
+          {"id": "valid", "label": "Blueprint valid?", "subtitle": "Checked strictly against the code", "kind": "decision", "area": "Checks and sessions"},
+          {"id": "readable", "label": "Figures readable?", "subtitle": "Text size and crossing arrows", "kind": "decision", "area": "Agent"},
+          {"id": "left", "label": "Repair rounds left?", "subtitle": "Up to max_repair_rounds", "kind": "decision", "area": "Agent"},
+          {"id": "usable", "label": "Usable answer so far?", "subtitle": "Warnings alone do not stop the run", "kind": "decision", "area": "Agent"},
+          {"id": "stop2", "label": "Stop: invalid blueprint", "subtitle": "The message lists the errors", "kind": "stop"},
+          {"id": "chosen", "label": "The best blueprint", "subtitle": "With a notice if it is hard to read", "kind": "end", "area": "Agent"}
+        ],
+        "edges": [
+          {"source": "ask", "target": "write", "kind": "happy", "path": "main"},
+          {"source": "write", "target": "valid", "kind": "happy", "path": "main"},
+          {"source": "write", "target": "stop1", "label": "backend error", "kind": "stop"},
+          {"source": "valid", "target": "readable", "label": "yes", "kind": "happy", "path": "main"},
+          {"source": "valid", "target": "left", "label": "no", "kind": "branch", "path": "repair"},
+          {"source": "readable", "target": "chosen", "label": "yes", "kind": "happy", "path": "main"},
+          {"source": "readable", "target": "left", "label": "no", "kind": "branch", "path": "repair"},
+          {"source": "left", "target": "write", "label": "yes, repair", "kind": "loop", "path": "repair"},
+          {"source": "left", "target": "usable", "label": "no", "kind": "branch", "path": "warnings"},
+          {"source": "usable", "target": "chosen", "label": "yes", "kind": "branch", "path": "warnings"},
+          {"source": "usable", "target": "stop2", "label": "no", "kind": "stop"}
+        ]
+      }
     ]
   },
   "omitted": [
@@ -82,6 +109,7 @@
     {"kind": "failure", "what": "If the backend fails in a repair round, an earlier blueprint without errors is used", "reason": "The flow shows the usual case, a failure in the first round", "flow_node": "write", "where": "src/atlas/hesperia/runner.py"},
     {"kind": "step", "what": "Settings, session, design and output places are checked before the model is asked", "reason": "They only refuse wrong options", "flow_node": "start", "where": "src/atlas/hesperia/runner.py"},
     {"kind": "step", "what": "An answer that is no blueprint goes to the next repair round, like an invalid one", "reason": "It takes the same way through the flow", "flow_node": "valid", "where": "src/atlas/hesperia/runner.py"},
+    {"kind": "step", "what": "A later blueprint that dropped over a quarter of its failures and bypasses does not replace an earlier one", "reason": "It goes to the next repair round, like an unreadable one", "flow_node": "readable", "where": "src/atlas/hesperia/runner.py"},
     {"what": "The parts of rendering: Code Map, HTML and Markdown reports, figures, design profiles", "reason": "They share one box, as they all draw the same content and none decides anything", "node": "render", "where": "src/atlas/output/reports.py"},
     {"what": "The local Edge or Chrome that turns SVG figures into PNG or JPEG", "reason": "Only documents and slides need it", "node": "render", "where": "src/atlas/output/export.py"},
     {"what": "The shared helpers for text, files and checks of input", "reason": "Nearly every part uses them, so their arrows would hide the others", "where": "src/atlas/common/files.py"},

@@ -73,6 +73,30 @@ Common errors and how to fix them. For any other message of `validate-arch`, see
 
 ---
 
+## `check-layout` reports `small-text` or `many-crossings`
+
+**Symptom:** `atlas check-layout <file> --strict` exits `1`, or `atlas agent` ends with a notice such as `hard to read: [small-text] flowchart.svg: ...`.
+
+**Cause:** One chart shows too much. The more boxes it has side by side, the smaller its text gets on a page. On a slide, the height counts too. The message gives the size of the text and of the drawing, or how often the arrows cross.
+
+**Resolution:**
+- Move a path into a [detail chart](file-formats.md#detail-charts) that a step of the main chart `opens`. About 8 to 14 boxes in the main chart are easy to read, and at most 8 on a slide.
+- For `architecture.svg`, move single steps into the `flow`, and use at most 5 columns.
+- **Never drop** a failure, an approval, a bypass or a write to get rid of the warning. Move it into a detail chart, or list it in [`omitted`](file-formats.md#what-is-left-out).
+- `atlas agent` tries this by itself in its repair rounds. If the notice stays, run it again with `--feedback "Move the repair path into a detail chart"`, or allow more rounds with `max_repair_rounds` in `.atlas-agent.json`.
+
+---
+
+## `atlas agent` kept the blueprint of an earlier round
+
+**Symptom:** A notice says `it has only 6 statements about failures and bypasses, where an earlier one had 12`.
+
+**Cause:** The last blueprint was easier to read, but over a quarter of its ways to a stop, omissions of the kinds `failure` and `bypass`, and `bypass` texts were gone. Atlas does not take that for an improvement, and keeps the earlier one.
+
+**Resolution:** Run the agent again with feedback that names the part to move into a detail chart, or edit the blueprint yourself.
+
+---
+
 ## `validate-arch` reports `unknown-area` or `unmapped-area`
 
 **Symptom:** Validation fails because a node's `"area"` is not recognized or a major area is missing.

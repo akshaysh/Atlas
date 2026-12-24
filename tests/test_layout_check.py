@@ -8,8 +8,8 @@ from unittest import mock
 
 from atlas import dione
 from atlas.output.design import BUILTIN_PRESETS
-from atlas.output.export import export_figures
-from atlas.output.geometry import path_lines
+from atlas.output.export import export_figures, resolve_svg_standalone
+from atlas.output.geometry import crossings, path_lines
 from atlas.output.layout_check import (
     LayoutIssue,
     LayoutReport,
@@ -17,7 +17,7 @@ from atlas.output.layout_check import (
 )
 from atlas.output.reports import render_reports
 from atlas.project.brief import load_brief
-from atlas.project.content import load_content
+from atlas.project.content import AtlasContent, load_content
 from tests.helpers import ROOT, run_cli
 
 
@@ -258,6 +258,121 @@ class TestPillOverlap(LayoutCase):
         self.check(svg(A, B, edge("e", "M120 130L220 130", label)), ("pill-overlap", "l"))
 
 
+class TestSmallText(LayoutCase):
+    text = '<text x="40" y="60" font-size="{}">word</text>'
+
+    def test_size_at_1600_px(self):
+        # 12 px in a view of 3200 is 6 px on 1600.
+        report = self.check(svg(self.text.format(12), view="0 0 3200 400"), ("small-text", "word"))
+        message = report.issues[0].message
+        self.assertIn("smallest text is 6 px high where the figure is 1600 px wide", message)
+        self.assertIn("move a path into a detail chart", message)
+        self.assertIn("never drop a failure, an approval, a bypass or a write", message)
+        self.check(svg(self.text.format(15), view="0 0 3200 400"))
+        self.check(svg(self.text.format(14.9), view="0 0 3200 400"), ("small-text", "word"))
+        # A narrower drawing is not blown up.
+        self.check(svg(self.text.format(7.5)))
+        self.check(svg(self.text.format(7.4)), ("small-text", "word"))
+
+    def test_the_smallest_text_counts_with_its_scale(self):
+        small = f'<g transform="scale(0.5)">{self.text.format(12).replace("word", "tiny")}</g>'
+        self.check(svg(self.text.format(12), small), ("small-text", "tiny"))
+        self.check(svg(self.text.format(12), '<text x="9" y="9" font-size="0">none</text>'))
+
+    def test_width_of_the_drawing(self):
+        wide = svg(node("A", 100, 100), node("B", 3000, 100), view="0 0 4000 400")
+        report = self.check(wide, ("small-text", "Node"))
+        self.assertIn("the drawing itself is 3000 px wide and 60 px high", report.issues[0].message)
+
+    def test_own_size_of_a_figure(self):
+        text, view = self.text.format(12), "0 0 1600 900"
+        for size, found in (
+            ('width="800" height="450"', True),
+            ('width="800px"', True),
+            ('width="1600" height="450"', True),  # as high as it may be, it is 800 wide
+            ('width="1100" height="619"', False),
+            ('width="100%"', False),
+            ('width="10in"', False),
+            ('width="0"', False),
+            # A document scales a figure to its page, and the images have twice the pixels.
+            ('width="1200" height="675"', False),
+        ):
+            with self.subTest(size):
+                expected = [("small-text", "word")] if found else []
+                self.check(svg(text, view=view, attributes=size), *expected)
+
+    def test_slide(self):
+        panel = svg(self.text.format(12), view="0 0 1200 1500")
+        profile = BUILTIN_PRESETS["claude-editorial"]
+        # 12 px of a drawing that is 1500 high is 7.2 px on a slide that is 900 high.
+        slide = resolve_svg_standalone(panel, profile, width=1600, height=900)
+        report = self.check(slide, ("small-text", "word"))
+        self.assertIn(" 7.2 px high", report.issues[0].message)
+        self.check(resolve_svg_standalone(panel, profile, width=1200))
+        lower = panel.replace("1500", "1400")
+        self.check(resolve_svg_standalone(lower, profile, width=1600, height=900))
+
+
+class TestCrossings(LayoutCase):
+    across = [(0.0, 50.0), (100.0, 50.0)]
+
+    def test_what_is_a_crossing(self):
+        for other, count in (
+            ([(50, 0), (50, 100)], 1),
+            ([(50, 100), (50, 0)], 1),
+            ([(0, 0), (100, 100)], 1),
+            ([(20, 0), (20, 90), (60, 90), (60, 0)], 2),
+            ([(50, 0), (50, 50), (50, 100)], 1),  # with a point on the way
+            ([(20, 0), (50, 50), (90, 100)], 1),  # a corner on the line
+            ([(50, 0), (50, 50)], 0),  # touches
+            ([(50, 0), (50, 50.5)], 0),
+            ([(20, 0), (50, 50), (90, 0)], 0),  # touches with a corner
+            ([(50, 0), (50, 50), (90, 50), (90, 0)], 0),  # on top of it for a while
+            ([(0, 50), (100, 50)], 0),
+            ([(0, 50), (0, 0)], 0),  # the same start
+            ([(0, 0), (0, 100)], 0),  # through its start
+            ([(100, 0), (100, 50)], 0),  # the same end
+            ([(0, 60), (100, 60)], 0),
+            ([(50, 0), (50, 0)], 0),
+            ([(50, 0)], 0),
+        ):
+            with self.subTest(other):
+                self.assertEqual(crossings(self.across, other), count)
+                self.assertEqual(crossings(other, self.across), count)
+
+    def grid(self, count, name="Flowchart", length=100):
+        """``count`` level lines and as many upright ones, which cross if they are long."""
+        lines = [edge(f"l{i}", f"M20 {30 + 9 * i}H{20 + length}") for i in range(count)]
+        lines += [edge(f"u{i}", f"M{30 + 9 * i} 20V{20 + length}") for i in range(count)]
+        return svg(*lines, attributes=f'aria-label="{name}"')
+
+    def test_more_than_once_per_arrow(self):
+        self.check(self.grid(2))  # 4 arrows and 4 crossings
+        report = self.check(self.grid(3), ("many-crossings", "Flow"))
+        message = report.issues[0].message
+        self.assertIn("6 arrows cross each other 9 times", message)
+        self.assertIn("move a path into a detail chart", message)
+        self.assertIn("never drop a failure, an approval, a bypass or a write", message)
+        self.assertEqual(
+            report.to_dict()["lines"], [{"diagram": "Flow", "arrows": 6, "crossings": 9}]
+        )
+        self.check(self.grid(3, "Chart 2: Repair"), ("many-crossings", "Chart 2: Repair"))
+
+    def test_lines_that_only_touch(self):
+        ends = [edge(f"e{i}", f"M100 100L{20 + 30 * i} 20") for i in range(9)]
+        touching = [edge(f"t{i}", f"M{20 + 30 * i} 200V100") for i in range(9)]
+        along = edge("a", "M20 100H400")
+        report = self.check(svg(*ends, *touching, along, attributes='aria-label="Flowchart"'))
+        self.assertEqual([count.crossings for count in report.lines], [0])
+
+    def test_the_architecture_only_has_the_number(self):
+        report = self.check(self.grid(3, "Architecture"))
+        self.assertTrue(report.strict_valid)
+        self.assertEqual(
+            report.to_dict()["lines"], [{"diagram": "Architecture", "arrows": 6, "crossings": 9}]
+        )
+
+
 class TestDocuments(LayoutCase):
     def page(self, *diagrams):
         icon = '<svg class="icon" aria-hidden="true" viewBox="0 0 9 9"><path d="M0 0h99"/></svg>'
@@ -388,6 +503,8 @@ class TestCommand(unittest.TestCase):
 class TestOwnDiagrams(unittest.TestCase):
     """What Atlas draws of itself, with its blueprint and without."""
 
+    content: AtlasContent
+
     @classmethod
     def setUpClass(cls):
         cls.content = load_content(ROOT, brief=load_brief(repo_root=ROOT))
@@ -401,15 +518,29 @@ class TestOwnDiagrams(unittest.TestCase):
     def test_report_and_figures(self):
         profile = BUILTIN_PRESETS["claude-editorial"]
         blueprint = self.content
-        for content in (blueprint, replace(blueprint, arch_spec=None)):
+        for content, details in ((blueprint, 1), (replace(blueprint, arch_spec=None), 0)):
             with self.subTest(blueprint=content.arch_spec is not None):
-                self.assert_no_errors(render_reports(content, profile)["report.html"], 3)
+                self.assert_no_errors(render_reports(content, profile)["report.html"], 3 + details)
+                names = ["architecture.svg", "flowchart-2.svg", "flowchart.svg"]
+                if not details:
+                    names.remove("flowchart-2.svg")
                 for target in ("design-doc", "slides"):
                     sized = replace(content, brief=replace(content.brief, target=target))
                     figures, _ = export_figures(sized, profile, png=False)
-                    self.assertEqual(sorted(figures), ["architecture.svg", "flowchart.svg"])
+                    self.assertEqual(sorted(figures), names)
                     for figure in figures.values():
                         self.assert_no_errors(figure.decode("utf-8"), 1)
+
+    def test_own_blueprint_can_be_read(self):
+        content, profile = self.content, BUILTIN_PRESETS["claude-editorial"]
+        assert content.arch_spec is not None
+        self.assertGreaterEqual(len(content.arch_spec["paths"]), 2)
+        self.assertEqual(check_layout(render_reports(content, profile)["report.html"]).issues, ())
+        for target in ("design-doc", "slides"):
+            sized = replace(content, brief=replace(content.brief, target=target))
+            for name, figure in export_figures(sized, profile, png=False)[0].items():
+                with self.subTest(target, name=name):
+                    self.assertEqual(check_layout(figure.decode("utf-8")).issues, ())
 
     def test_no_shape_is_missed(self):
         # A checker that finds no shapes would have nothing to complain about either.
@@ -418,13 +549,20 @@ class TestOwnDiagrams(unittest.TestCase):
         page = render_reports(content, profile)["report.html"]
         with mock.patch("atlas.output.layout_check._check", return_value=iter(())) as check:
             check_layout(page)
-        architecture, flow, code_map = (call.args[0] for call in check.call_args_list)
+        architecture, flow, detail, code_map = (call.args[0] for call in check.call_args_list)
         self.assertEqual(
             [diagram.name for diagram in (architecture, flow, code_map)],
             ["Architecture", "Flow", "Code Map"],
         )
         spec = content.arch_spec
-        for diagram, described in ((architecture, spec), (flow, spec["flow"])):
+        assert spec is not None
+        [described_detail] = spec["flow"]["details"]
+        self.assertEqual(detail.name, f"Chart 2: {described_detail['title']}")
+        for diagram, described in (
+            (architecture, spec),
+            (flow, spec["flow"]),
+            (detail, described_detail),
+        ):
             self.assertEqual(len(diagram.of("node")), len(described["nodes"]))
             self.assertEqual(len(diagram.lines), len(described["edges"]))
             labels = [item for item in described["edges"] if item.get("label")]

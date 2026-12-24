@@ -80,6 +80,16 @@ Leaving something out is fine, but leaving it out silently is not. The list "omi
 there, and only empty if nothing important is left out. An omission is not a way to avoid \
 drawing an approval, its bypass, a rejection or a write to a main or shared store.
 
+How to keep it readable without losing any of that:
+- Name in "paths" the 2 to 4 paths that suit this system, the main path first, and give each edge \
+its "path". Say in the name what the path is for, such as "Automatic, skips the owner" for one \
+that goes around a person.
+- Keep the main chart of the flow to the story from start to end, with about 8 to 14 boxes, or at \
+most 8 if the target in "brief" is slides. Give each busy path a detail chart in "details", which \
+a box of the main chart opens with "opens".
+- Draw a way around an approval on the same chart as that approval.
+- Move detail, never drop it: what leaves the main chart is in a detail chart or in "omitted".
+
 Rules:
 - Follow the JSON Schema in context.arch_schema, and keep to its recommended label limits.
 - State only what the code backs up. Never invent a node, an edge or a label.
@@ -115,8 +125,9 @@ Input:
 _REPAIR = """
 The last answer was refused for the errors and warnings in "validation_feedback". Correct all of \
 them from the facts in the code, and keep the rest of "previous_spec", if there is one. Do not \
-make up a reason, a bypass or a "can_fail" to pass a check: read the code first. What is listed \
-as "advice" is no reason for a refusal.
+make up a reason, a bypass or a "can_fail" to pass a check: read the code first. For \
+small-text, many-crossings and crowded-flow, move a path into a detail chart; an answer that drops \
+failures or bypasses instead is not used. What is listed as "advice" is no reason for a refusal.
 """
 _REVISE = """
 "previous_spec" is the present blueprint. Keep what is still true, and correct the rest.

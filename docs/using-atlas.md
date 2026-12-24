@@ -43,7 +43,7 @@ Your code and the small JSON files are the source. The report is a result that y
 | Rename areas or leave files out, without AI | `atlas session start`, then `refine` |
 | Set up a company style | `atlas init-profile <file>` |
 | Check a report against a style | `atlas check-style <file>` |
-| Find overlaps and cut off text in the diagrams | `atlas check-layout <file>` |
+| Find overlaps, tangled arrows and text that is cut off or too small | `atlas check-layout <file>` |
 | See what a change does to the architecture | `atlas diff <repo> <base_ref>` |
 
 Only `atlas agent` uses AI. Every other command runs on your machine and gives the same result for the same code and commit.
@@ -98,6 +98,8 @@ Run it again with `--feedback "..."` until you are happy. Good feedback names a 
 
 The agent has to say how an approval can be skipped, what happens when a step fails, and [what it left out](file-formats.md#what-is-left-out). Otherwise its blueprint goes back for repair, and the run fails if no round gets it right. Read the list `omitted`: the check sees that a reason is given, not that it is true.
 
+It also has to be readable. If the text of a figure is too small or its arrows cross too often, the agent is asked to move a path into a detail chart, and not to drop it. If that does not work in the rounds that it has, you get the best blueprint, with a notice that names the figure. [What to do then](troubleshooting.md#check-layout-reports-small-text-or-many-crossings)
+
 **Write it yourself.** Start from the [example](file-formats.md#blueprint-atlas-archjson). `atlas context path/to/repo` lists the area names to use.
 
 **Start from a Mermaid flowchart.** See [Import a Mermaid flowchart](how-to-guides.md#import-a-mermaid-flowchart).
@@ -110,7 +112,9 @@ Then check it:
 atlas validate-arch path/to/repo --strict
 ```
 
-Fix what it reports before you share the diagram. [What the messages mean](file-formats.md#what-the-check-reports)
+To check that the figures can be read as well, make them and run `atlas check-layout <file> --strict` on each.
+
+Fix what they report before you share the diagram. [What the messages mean](file-formats.md#what-the-check-reports)
 
 An agent's blueprint can pass every check and still tell the wrong story. The check compares areas and imports with the code; it cannot know what you meant. Have someone who knows the system read the diagram.
 

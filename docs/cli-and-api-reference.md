@@ -34,6 +34,8 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 ### `atlas agent <target_repo> [--out <dir>]`
 Have an AI agent write the blueprint. It sends source code to the model provider; see [what each backend protects](architecture.md#security--trust-boundaries). The command builds the facts about the repository, has the model read key files and write a blueprint, checks and repairs it, renders the reports, checks their style, writes them, and then saves the session. The blueprint has to list [what it leaves out](file-formats.md#what-is-left-out), and always gets `"written_by": "agent"`. The command prints the number of omissions, which is `summary.omitted` with `--json`.
 
+Each round, the figures are drawn in memory for the target, or as for `design-doc` if it has none. `small-text` and `many-crossings` of [`check-layout`](#atlas-check-layout-file---strict---json) and `crowded-flow` go back to the agent with the other warnings, within the same number of rounds. They never fail a run: a figure that stays hard to read gets a notice with the rule and its file name (`summary.notices`). A later blueprint that dropped over a quarter of its statements about failures and bypasses does not replace an earlier one.
+
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
 | `--out DIR` | path | `./atlas-out` | Output directory (must not be a symlink/junction) |
@@ -73,7 +75,16 @@ Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`
 Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`. Exits `0` on 0 violations, `1` otherwise.
 
 ### `atlas check-layout <file> [--strict] [--json]`
-Check the diagrams in a `report.html` or an SVG file for boxes that overlap, lines through boxes, and text that does not fit. Exits `1` for errors, and with `--strict` for warnings too.
+Check the diagrams in a `report.html` or an SVG file for boxes that overlap, lines through boxes, text that does not fit or is too small to read, and arrows in a tangle. Exits `1` for errors, and with `--strict` for warnings too.
+
+| Rule | Level | Found when |
+| --- | --- | --- |
+| `box-overlap`, `out-of-frame` | error | A box lies on another one, or something is outside of the drawing |
+| `edge-crosses-node`, `pill-overlap`, `label-overflow` | warning | A line runs through a box, a label lies on something, or a text is cut off or does not fit |
+| `small-text` | warning | The smallest text is under 7.5 px high when the figure is shown 1600 px wide, or at its own size if it is narrower. On a slide, it is the size on the slide. An SVG for `design-doc` counts as 1600 px wide, as a document scales it to its page. |
+| `many-crossings` | warning | The arrows of a flow chart cross each other more than once per arrow on average. Arrows that only touch or share an end do not count. |
+
+`--json` also has `lines`: the number of `arrows` and of `crossings` of each diagram but the Code Map, so also of the architecture, which gets no warning for it. [How to fix `small-text` and `many-crossings`](troubleshooting.md#check-layout-reports-small-text-or-many-crossings)
 
 ### `atlas diff <repo> <base_ref> [head_ref]`
 Compare the architecture at two Git commits, branches or tags: areas, modules, imports between areas, and import cycles. Without `head_ref`, the base is compared with your working tree. The repository is only read. Git filters and downloads of missing files are switched off, because the settings of a repository could use them to run programs. This needs Git 2.31 or newer.
