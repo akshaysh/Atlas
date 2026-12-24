@@ -55,9 +55,12 @@ class TestAtlasBrief(unittest.TestCase):
             AtlasBrief().audience = "executive"
 
     def test_every_valid_choice_round_trips(self):
-        for key, values in (("audience", AUDIENCES), ("target", TARGETS),
-                            ("scope", (*SCOPES, "area:Safety guards", "area:a:b")),
-                            ("design", (None, "yggdrasil", "styles/mine.json"))):
+        for key, values in (
+            ("audience", AUDIENCES),
+            ("target", TARGETS),
+            ("scope", (*SCOPES, "area:Safety guards", "area:a:b")),
+            ("design", (None, "yggdrasil", "styles/mine.json")),
+        ):
             for value in values:
                 with self.subTest(key=key, value=value):
                     data = AtlasBrief.from_dict({key: value}).to_dict()
@@ -66,10 +69,11 @@ class TestAtlasBrief(unittest.TestCase):
 
     def test_invalid_values(self):
         for key, values in (
-                ("audience", ("", "Architect", None, 1, ["architect"])),
-                ("target", ("pdf", None, {})),
-                ("scope", ("", "area", "area:", "area:  ", "area:a\nb", "Area:x", None, 3)),
-                ("design", ("", "  ", 5, [], "a\0b"))):
+            ("audience", ("", "Architect", None, 1, ["architect"])),
+            ("target", ("pdf", None, {})),
+            ("scope", ("", "area", "area:", "area:  ", "area:a\nb", "Area:x", None, 3)),
+            ("design", ("", "  ", 5, [], "a\0b")),
+        ):
             for value in values:
                 with self.subTest(key=key, value=value):
                     with self.assertRaisesRegex(ValueError, key):
@@ -119,8 +123,10 @@ class TestLoadBrief(_TempDir):
         for content in (b"{", b"[]", b"null", b"\xff", b'{"target": "pdf"}', b'{"x": 1}'):
             path.write_bytes(content)
             for args in ({"path": path}, {"repo_root": self.root}):
-                with self.subTest(content=content, args=args), self.assertRaisesRegex(
-                        ValueError, re.escape(BRIEF_FILENAME)):
+                with (
+                    self.subTest(content=content, args=args),
+                    self.assertRaisesRegex(ValueError, re.escape(BRIEF_FILENAME)),
+                ):
                     load_brief(**args)
 
     def test_a_missing_explicit_file_is_an_error(self):
@@ -148,22 +154,32 @@ class TestSession(_TempDir):
     def test_create(self):
         session = self.session()
         self.assertEqual(session, AtlasSession("s1", str(self.root), AtlasBrief()))
-        self.assertEqual(create_session(self.root, brief=AtlasBrief(target="agent")).brief.target,
-                         "agent")
-        self.assertNotEqual(create_session(self.root).session_id,
-                            create_session(self.root).session_id)
+        self.assertEqual(
+            create_session(self.root, brief=AtlasBrief(target="agent")).brief.target, "agent"
+        )
+        self.assertNotEqual(
+            create_session(self.root).session_id, create_session(self.root).session_id
+        )
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_refine_appends_and_does_not_mutate(self):
         first = self.session()
         before = first.to_dict()
         brief_patch = {"audience": "executive"}
-        overrides_patch = {"rename_areas": {"b": "Two", "a": "One"}, "title": "Atlas",
-                           "main_route_steps": [{"name": "Start"}]}
+        overrides_patch = {
+            "rename_areas": {"b": "Two", "a": "One"},
+            "title": "Atlas",
+            "main_route_steps": [{"name": "Start"}],
+        }
         hashes = {"report.html": "abc"}
         given = copy.deepcopy((brief_patch, overrides_patch, hashes))
-        second = refine_session(first, feedback="Shorter", brief_patch=brief_patch,
-                                overrides_patch=overrides_patch, artifact_hashes=hashes)
+        second = refine_session(
+            first,
+            feedback="Shorter",
+            brief_patch=brief_patch,
+            overrides_patch=overrides_patch,
+            artifact_hashes=hashes,
+        )
         second_before = second.to_dict()
         third = refine_session(second, feedback="No title", overrides_patch={"title": None})
 
@@ -180,8 +196,9 @@ class TestSession(_TempDir):
         self.assertEqual(third.revisions[0], second.revisions[0])
         self.assertEqual(third.revisions[0].feedback, "Shorter")
         self.assertEqual(third.revisions[0].artifact_hashes, hashes)
-        self.assertEqual(third.revisions[0].patch,
-                         {"brief": brief_patch, "overrides": overrides_patch})
+        self.assertEqual(
+            third.revisions[0].patch, {"brief": brief_patch, "overrides": overrides_patch}
+        )
 
         # Nothing is shared with what the caller holds.
         overrides_patch["main_route_steps"][0]["name"] = "Changed"
@@ -191,20 +208,26 @@ class TestSession(_TempDir):
 
     def test_invalid_patches(self):
         for args in (
-                {"brief_patch": {"target": "pdf"}}, {"brief_patch": {"x": 1}},
-                {"brief_patch": []}, {"overrides_patch": []}, {"overrides_patch": {"x": 1}},
-                {"overrides_patch": {"exclude_paths": "docs"}},
-                {"overrides_patch": {"exclude_paths": [""]}},
-                {"overrides_patch": {"exclude_paths": None}},
-                {"overrides_patch": {"rename_areas": {"a": ""}}},
-                {"overrides_patch": {"rename_areas": [["a", "b"], ["a", "c"]]}},
-                {"overrides_patch": {"rename_areas": ["ab"]}},
-                {"overrides_patch": {"focus_area": 1}},
-                {"overrides_patch": {"title": "x" * 61}},
-                {"overrides_patch": {"sentence": "x" * 201}},
-                {"overrides_patch": {"main_route_steps": [{}]}},
-                {"overrides_patch": {"main_route_steps": [{"name": 1}]}},
-                {"artifact_hashes": {"a": 1}}, {"artifact_hashes": []}, {"feedback": None}):
+            {"brief_patch": {"target": "pdf"}},
+            {"brief_patch": {"x": 1}},
+            {"brief_patch": []},
+            {"overrides_patch": []},
+            {"overrides_patch": {"x": 1}},
+            {"overrides_patch": {"exclude_paths": "docs"}},
+            {"overrides_patch": {"exclude_paths": [""]}},
+            {"overrides_patch": {"exclude_paths": None}},
+            {"overrides_patch": {"rename_areas": {"a": ""}}},
+            {"overrides_patch": {"rename_areas": [["a", "b"], ["a", "c"]]}},
+            {"overrides_patch": {"rename_areas": ["ab"]}},
+            {"overrides_patch": {"focus_area": 1}},
+            {"overrides_patch": {"title": "x" * 61}},
+            {"overrides_patch": {"sentence": "x" * 201}},
+            {"overrides_patch": {"main_route_steps": [{}]}},
+            {"overrides_patch": {"main_route_steps": [{"name": 1}]}},
+            {"artifact_hashes": {"a": 1}},
+            {"artifact_hashes": []},
+            {"feedback": None},
+        ):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 refine_session(self.session(), **{"feedback": "x", **args})
 
@@ -212,11 +235,18 @@ class TestSession(_TempDir):
         session = self.session()
         for number in range(3):
             session = refine_session(
-                session, feedback=f"é {number}\n", brief_patch={"scope": "area:Core"},
-                overrides_patch={"exclude_paths": ("docs", "tests"), "focus_area": "Core",
-                                 "rename_areas": (("core", "Core"),), "sentence": "Ünï.",
-                                 "main_route_steps": ({"name": "Start", "role": "Go"},)},
-                artifact_hashes={"report.md": str(number)})
+                session,
+                feedback=f"é {number}\n",
+                brief_patch={"scope": "area:Core"},
+                overrides_patch={
+                    "exclude_paths": ("docs", "tests"),
+                    "focus_area": "Core",
+                    "rename_areas": (("core", "Core"),),
+                    "sentence": "Ünï.",
+                    "main_route_steps": ({"name": "Start", "role": "Go"},),
+                },
+                artifact_hashes={"report.md": str(number)},
+            )
         path = self.root / "new" / "session.json"
         self.assertEqual(save_session(session, path), path)
         self.assertEqual(load_session(path), session)
@@ -237,15 +267,21 @@ class TestSession(_TempDir):
         revision = valid["revisions"][0]
         path = self.root / "session.json"
         for data in (
-                [], {}, {**valid, "x": 1}, {**valid, "session_id": ""},
-                {**valid, "repo_root": None}, {**valid, "brief": None},
-                {**valid, "overrides": None}, {**valid, "revisions": {}},
-                {**valid, "revisions": [revision, revision]},
-                {**valid, "revisions": [{**revision, "rev_id": "rev-2"}]},
-                {**valid, "revisions": [{**revision, "created_at_utc": "today"}]},
-                {**valid, "revisions": [{**revision, "created_at_utc": "2026-12-23T10:00:00"}]},
-                {**valid, "revisions": [{**revision, "patch": []}]},
-                {**valid, "revisions": [{"rev_id": "rev-1"}]}):
+            [],
+            {},
+            {**valid, "x": 1},
+            {**valid, "session_id": ""},
+            {**valid, "repo_root": None},
+            {**valid, "brief": None},
+            {**valid, "overrides": None},
+            {**valid, "revisions": {}},
+            {**valid, "revisions": [revision, revision]},
+            {**valid, "revisions": [{**revision, "rev_id": "rev-2"}]},
+            {**valid, "revisions": [{**revision, "created_at_utc": "today"}]},
+            {**valid, "revisions": [{**revision, "created_at_utc": "2026-12-23T10:00:00"}]},
+            {**valid, "revisions": [{**revision, "patch": []}]},
+            {**valid, "revisions": [{"rev_id": "rev-1"}]},
+        ):
             with self.subTest(data=data):
                 path.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "session.json"):
@@ -262,8 +298,12 @@ class TestSession(_TempDir):
 
 class TestExport(_TempDir):
     def session(self, **overrides):
-        return AtlasSession("s1", "repo", AtlasBrief(target="design-doc", scope="area:Core"),
-                            SessionOverrides(**overrides))
+        return AtlasSession(
+            "s1",
+            "repo",
+            AtlasBrief(target="design-doc", scope="area:Core"),
+            SessionOverrides(**overrides),
+        )
 
     def test_only_the_brief_without_a_story(self):
         target = self.root / "new"
@@ -276,14 +316,19 @@ class TestExport(_TempDir):
         steps = ({"name": "Start"}, {"name": "Stop", "can_end_as": "Refused"})
         graph = RepoGraph(repo_root="demo", modules=[Module("m", "m.py", "", "module")])
         for overrides, expected in (
-                ({"title": "Atlas"}, {"subject": "Atlas"}),
-                ({"sentence": "It maps."}, {"sentence": "It maps."}),
-                ({"main_route_steps": steps},
-                 {"routes": [{"title": "Main route", "steps": list(steps)}]})):
+            ({"title": "Atlas"}, {"subject": "Atlas"}),
+            ({"sentence": "It maps."}, {"sentence": "It maps."}),
+            (
+                {"main_route_steps": steps},
+                {"routes": [{"title": "Main route", "steps": list(steps)}]},
+            ),
+        ):
             with self.subTest(overrides=overrides), tempfile.TemporaryDirectory() as folder:
                 target = Path(folder)
-                self.assertEqual(export_repo_config(self.session(**overrides), target),
-                                 [target / BRIEF_FILENAME, target / STORY])
+                self.assertEqual(
+                    export_repo_config(self.session(**overrides), target),
+                    [target / BRIEF_FILENAME, target / STORY],
+                )
                 story = load_map_files(target)[1]
                 self.assertEqual(story, expected)
                 data = build_map(graph, story=story)
@@ -293,11 +338,22 @@ class TestExport(_TempDir):
     def test_an_existing_story_keeps_its_other_content(self):
         other = {"title": "Release", "steps": []}
         path = self.root / STORY
-        path.write_text(json.dumps({"subject": "Old", "focus": "Core", "routes": [
-            other, {"title": "Main route", "steps": [{"name": "Old"}]}]}), encoding="utf-8")
+        path.write_text(
+            json.dumps(
+                {
+                    "subject": "Old",
+                    "focus": "Core",
+                    "routes": [other, {"title": "Main route", "steps": [{"name": "Old"}]}],
+                }
+            ),
+            encoding="utf-8",
+        )
         session = self.session(title="New", main_route_steps=({"name": "Start"},))
-        expected = {"subject": "New", "focus": "Core", "routes": [
-            {"title": "Main route", "steps": [{"name": "Start"}]}, other]}
+        expected = {
+            "subject": "New",
+            "focus": "Core",
+            "routes": [{"title": "Main route", "steps": [{"name": "Start"}]}, other],
+        }
         for _ in range(2):
             export_repo_config(session, self.root)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), expected)
@@ -309,7 +365,8 @@ class TestExport(_TempDir):
                 path.write_text(content, encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "atlas-story"):
                     export_repo_config(
-                        self.session(main_route_steps=({"name": "Start"},)), self.root)
+                        self.session(main_route_steps=({"name": "Start"},)), self.root
+                    )
                 self.assertEqual(path.read_text(encoding="utf-8"), content)
                 self.assertEqual(list(self.root.iterdir()), [path])
 

@@ -3,6 +3,7 @@
 Target code is parsed, never imported or executed. Resolution is conservative:
 anything that cannot be determined statically is left out rather than guessed.
 """
+
 from __future__ import annotations
 
 import ast
@@ -19,8 +20,18 @@ from pathlib import Path
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
 
 _SKIP_DIRS = {
-    ".git", ".venv", "venv", "env", "ENV", "__pycache__", "node_modules",
-    ".rw2-clones", "build", "dist", "site-packages", "htmlcov",
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    "ENV",
+    "__pycache__",
+    "node_modules",
+    ".rw2-clones",
+    "build",
+    "dist",
+    "site-packages",
+    "htmlcov",
 }
 
 _HTTP_VERBS = {"get", "post", "put", "delete", "patch", "head", "options", "trace"}
@@ -34,14 +45,31 @@ _MAX_PYPROJECT_BYTES = 256 * 1024
 _ENTRY_STEMS = {"main", "cli", "app", "manage", "wsgi", "asgi"}
 _LAYER_WORDS = {
     "controller": {
-        "controller", "controllers", "route", "routes", "router", "routers",
-        "api", "view", "views", "handler", "handlers", "endpoints",
+        "controller",
+        "controllers",
+        "route",
+        "routes",
+        "router",
+        "routers",
+        "api",
+        "view",
+        "views",
+        "handler",
+        "handlers",
+        "endpoints",
     },
     "service": {"service", "services", "usecase", "usecases"},
     "model": {"model", "models", "schema", "schemas", "entity", "entities"},
     "storage": {
-        "storage", "store", "stores", "repository", "repositories", "db",
-        "database", "dao", "persistence",
+        "storage",
+        "store",
+        "stores",
+        "repository",
+        "repositories",
+        "db",
+        "database",
+        "dao",
+        "persistence",
     },
 }
 
@@ -51,8 +79,14 @@ _FunctionNode = (ast.FunctionDef, ast.AsyncFunctionDef)
 _NestedScope = (*_FunctionNode, ast.ClassDef, ast.Lambda)
 
 _DICT_CHANGES = {
-    "clear", "pop", "popitem", "setdefault", "update",
-    "__delitem__", "__ior__", "__setitem__",
+    "clear",
+    "pop",
+    "popitem",
+    "setdefault",
+    "update",
+    "__delitem__",
+    "__ior__",
+    "__setitem__",
 }
 
 # What a name is assigned: an expression, and for a tuple assignment the name's
@@ -113,6 +147,7 @@ class _Function:
 @dataclass(frozen=True)
 class _IgnoreRule:
     """One ``.gitignore`` pattern."""
+
     negated: bool
     directories_only: bool
     segments: tuple[re.Pattern[str] | None, ...]  # None stands for "**"
@@ -127,8 +162,7 @@ class _IgnoreRule:
                 # A trailing "**" matches what is inside a directory, not itself.
                 reached = set(range(min(reached) + (index == last), len(parts) + 1))
             else:
-                reached = {n + 1 for n in reached
-                           if n < len(parts) and segment.match(parts[n])}
+                reached = {n + 1 for n in reached if n < len(parts) and segment.match(parts[n])}
             if not reached:
                 return False
         return len(parts) in reached
@@ -171,22 +205,15 @@ def _ignore_rule(line: str) -> _IgnoreRule | None:
 def _segment(pattern: str) -> re.Pattern[str]:
     """Compile a pattern for one path component."""
     # fnmatch has no backslash escapes and negates sets with "!" only.
-    pattern = re.sub(r"\\(.)", lambda m: f"[{m[1]}]" if m[1] in "*?[" else m[1],
-                     pattern.replace("[^", "[!"))
+    pattern = re.sub(
+        r"\\(.)", lambda m: f"[{m[1]}]" if m[1] in "*?[" else m[1], pattern.replace("[^", "[!")
+    )
     return re.compile(fnmatch.translate(pattern))
 
 
-def _is_ignored(rules: list[_IgnoreRule], parts: tuple[str, ...], *, is_dir: bool) -> bool:
-    """Whether the last rule matching the path ignores it.
-
-    As in git, nothing inside an ignored directory can be included again; the
-    caller ensures that by not descending into it.
-    """
-    return _is_ignored_in_levels([rules], parts, is_dir=is_dir)
-
-
-def _is_ignored_in_levels(levels: list[list[_IgnoreRule]], parts: tuple[str, ...], *,
-                          is_dir: bool) -> bool:
+def _is_ignored_in_levels(
+    levels: list[list[_IgnoreRule]], parts: tuple[str, ...], *, is_dir: bool
+) -> bool:
     """Whether git ignores a path, by the rules of each folder on the way to it.
 
     As in git, the last rule of the innermost folder that has a matching one decides.
@@ -251,15 +278,17 @@ class _Analyzer:
             cli = self._cli_flows(source)
             flows.extend(routes)
             flows.extend(cli)
-            modules.append(Module(
-                name=name,
-                path=source.path,
-                package=source.package,
-                layer=_layer(source, has_routes=bool(routes), has_cli=bool(cli)),
-                external_imports=tuple(sorted(external)),
-                lines=source.lines,
-                doc=_doc(source.tree),
-            ))
+            modules.append(
+                Module(
+                    name=name,
+                    path=source.path,
+                    package=source.package,
+                    layer=_layer(source, has_routes=bool(routes), has_cli=bool(cli)),
+                    external_imports=tuple(sorted(external)),
+                    lines=source.lines,
+                    doc=_doc(source.tree),
+                )
+            )
 
         return RepoGraph(
             repo_root=self.root.as_posix(),
@@ -281,13 +310,17 @@ class _Analyzer:
                 rules_by_dir[parents] = _ignore_rules(Path(directory))
             levels = [rules_by_dir[parents[:i]] for i in range(len(parents) + 1)]
             dirnames[:] = sorted(
-                d for d in dirnames
-                if d not in _SKIP_DIRS and not d.startswith(".") and not d.endswith(".egg-info")
+                d
+                for d in dirnames
+                if d not in _SKIP_DIRS
+                and not d.startswith(".")
+                and not d.endswith(".egg-info")
                 and not _is_ignored_in_levels(levels, (*parents, d), is_dir=True)
             )
             for filename in filenames:
                 if not filename.endswith(".py") or _is_ignored_in_levels(
-                        levels, (*parents, filename), is_dir=False):
+                    levels, (*parents, filename), is_dir=False
+                ):
                     continue
                 path = Path(directory, filename)
                 # Never follow a file symlink that leads out of the repository.
@@ -309,7 +342,10 @@ class _Analyzer:
         # A "src" directory that is not itself a package is an import root.
         start = 0
         for index, part in enumerate(directories):
-            if part == "src" and not (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file():
+            if (
+                part == "src"
+                and not (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()
+            ):
                 start = index + 1
         name_dirs = list(directories[start:])
         parts = name_dirs if is_package else [*name_dirs, path.stem]
@@ -319,8 +355,11 @@ class _Analyzer:
 
         # Index in ``name_dirs`` of the outermost regular package, if any.
         outermost = next(
-            (index - start for index in range(start, len(directories))
-             if (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()),
+            (
+                index - start
+                for index in range(start, len(directories))
+                if (self.root.joinpath(*directories[: index + 1]) / "__init__.py").is_file()
+            ),
             None,
         )
         # For namespace packages, group by the top directory.
@@ -337,8 +376,7 @@ class _Analyzer:
         depths = [len(name_dirs) - package_depth]
         if outermost is not None:
             depths.append(outermost)
-        bases = tuple(dict.fromkeys(
-            ".".join(name_dirs[:depth]) for depth in depths if depth))
+        bases = tuple(dict.fromkeys(".".join(name_dirs[:depth]) for depth in depths if depth))
 
         source = _Source(name, relative.as_posix(), is_package, bases, package)
         self.sources[name] = source
@@ -374,7 +412,8 @@ class _Analyzer:
         if top in self.namespaces:
             return True
         return top not in sys.stdlib_module_names and any(
-            f"{base}.{top}" in self.namespaces for base in importer.bases)
+            f"{base}.{top}" in self.namespaces for base in importer.bases
+        )
 
     def _from_base(self, importer: _Source, node: ast.ImportFrom) -> str | None:
         """Dotted base of a ``from`` import; None if it climbs above the repository."""
@@ -389,19 +428,20 @@ class _Analyzer:
             return None
         return ".".join([*package[:keep], *([node.module] if node.module else [])])
 
-    def _from_target(self, importer: _Source, base: str,
-                     symbol: str) -> tuple[str | None, bool]:
+    def _from_target(self, importer: _Source, base: str, symbol: str) -> tuple[str | None, bool]:
         """Internal module that ``from base import symbol`` depends on.
 
         The flag is true when ``symbol`` is a submodule. As in Python, a name
         bound by the package initializer wins over a same-named submodule.
         """
         package = self._find(importer, base or "__init__")
-        submodule = None if symbol == "*" else self._find(
-            importer, f"{base}.{symbol}" if base else symbol)
+        submodule = (
+            None if symbol == "*" else self._find(importer, f"{base}.{symbol}" if base else symbol)
+        )
         # An initializer importing from itself is how it loads its submodules.
         if submodule and not (
-                package and package != importer.name and self._exports(package, symbol)):
+            package and package != importer.name and self._exports(package, symbol)
+        ):
             return submodule, True
         return package, False
 
@@ -430,10 +470,12 @@ class _Analyzer:
             if found is None or found in seen or self.sources[found].scope is None:
                 continue
             target = self.sources[found]
-            public = (not name.startswith("_") if target.exported is None
-                      else name in target.exported)
-            if public and (name in target.scope.bindings
-                           or self._star_source(found, name, seen)):
+            if target.scope is None:
+                continue
+            public = (
+                not name.startswith("_") if target.exported is None else name in target.exported
+            )
+            if public and (name in target.scope.bindings or self._star_source(found, name, seen)):
                 return found
         return None
 
@@ -492,7 +534,7 @@ class _Analyzer:
                     stack.extend((child, is_runtime) for child in reversed(node.orelse))
                     stack.extend((child, is_runtime) for child in reversed(node.body))
             else:
-                # Imports in Python grammar can only occur in statement blocks, never in expressions.
+                # Imports in Python grammar only appear in statement blocks, never expressions.
                 for block in _child_stmt_blocks(node):
                     stack.extend((child, is_runtime) for child in reversed(block))
         return targets, runtime_targets, external
@@ -500,6 +542,8 @@ class _Analyzer:
     # -- symbol tables -----------------------------------------------------
 
     def _index(self, source: _Source) -> None:
+        if source.tree is None:
+            return
         source.scope = _Scope(module=source.name)
         self._bind(source, source.tree.body, source.scope, prefix="")
         source.exported = _literal_all(source.tree.body)
@@ -531,8 +575,10 @@ class _Analyzer:
                                 source.click_groups.add(target.id)
             elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 call = node.value
-                if (isinstance(call.func, ast.Attribute)
-                        and call.func.attr in ("include_router", "register_blueprint")):
+                if isinstance(call.func, ast.Attribute) and call.func.attr in (
+                    "include_router",
+                    "register_blueprint",
+                ):
                     source.mount_calls.append(call)
             elif isinstance(node, _FunctionNode):
                 for dec in node.decorator_list:
@@ -551,29 +597,43 @@ class _Analyzer:
 
     def _find_changed_tables(self) -> None:
         """Find the dict literals whose entries are not all there is to them."""
-        if not any(binding and binding[0] == "table" for source in self.sources.values()
-                   if source.scope for binding in source.scope.bindings.values()):
+        if not any(
+            binding and binding[0] == "table"
+            for source in self.sources.values()
+            if source.scope
+            for binding in source.scope.bindings.values()
+        ):
             return
         for source in self.sources.values():
             if source.tree is None:
                 continue
             nodes = list(ast.walk(source.tree))
-            changed = {tuple(names) for node in nodes for expression in _changed(node)
-                       if (names := _dotted(expression))}
+            changed = {
+                tuple(names)
+                for node in nodes
+                for expression in _changed(node)
+                if (names := _dotted(expression))
+            }
             # Functions can import a table too.
             imports = _Scope(parent=source.scope)
             if changed:
-                self._bind(source, [node for node in nodes
-                                    if isinstance(node, (ast.Import, ast.ImportFrom))],
-                           imports, prefix="")
-            for names in changed:
+                self._bind(
+                    source,
+                    [node for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))],
+                    imports,
+                    prefix="",
+                )
+            for changed_names in changed:
                 for scope in (source.scope, imports):
-                    binding = self._resolve(scope, list(names), set())
+                    if scope is None:
+                        continue
+                    binding = self._resolve(scope, list(changed_names), set())
                     if binding and binding[0] == "table":
                         self.changed_tables.add(binding)
 
-    def _bind(self, source: _Source, body: list, scope: _Scope, prefix: str,
-              owner: str | None = None) -> None:
+    def _bind(
+        self, source: _Source, body: list, scope: _Scope, prefix: str, owner: str | None = None
+    ) -> None:
         """Record the bindings made by ``body`` (not descending into nested scopes)."""
         handled = _handled_stores(body)
         for node in _walk(body):
@@ -584,9 +644,10 @@ class _Analyzer:
                     scope.bindings[node.name] = ("class", source.name, qualname)
                     self._bind(source, node.body, _Scope(parent=scope), f"{qualname}.", qualname)
                 else:
-                    outer = scope.parent if owner else scope  # methods skip class scope
+                    outer = scope.parent if owner and scope.parent is not None else scope
                     source.functions[qualname] = _Function(
-                        source.name, qualname, node, outer, owner)
+                        source.name, qualname, node, outer, owner
+                    )
                     scope.bindings[node.name] = ("def", source.name, qualname)
             elif isinstance(node, ast.Import):
                 for alias in node.names:
@@ -601,20 +662,23 @@ class _Analyzer:
                             scope.stars.append(base)
                     else:
                         scope.bindings[alias.asname or alias.name] = (
-                            None if base is None
-                            else ("import", source.name, base, alias.name))
+                            None if base is None else ("import", source.name, base, alias.name)
+                        )
             elif isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for target in targets:
                     if isinstance(target, ast.Name):
                         # Rebinding to a different constructor makes the type unknown.
-                        value = ("instance", node.value.func)
+                        bound_val: tuple[str, ast.expr] | None = ("instance", node.value.func)
                         old = scope.bindings.get(target.id)
                         if target.id in scope.bindings and not (
-                                old and old[0] == "instance"
-                                and ast.dump(old[1]) == ast.dump(value[1])):
-                            value = None
-                        scope.bindings[target.id] = value
+                            old
+                            and old[0] == "instance"
+                            and bound_val is not None
+                            and ast.dump(old[1]) == ast.dump(bound_val[1])
+                        ):
+                            bound_val = None
+                        scope.bindings[target.id] = bound_val
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
                 if (node.id, node.lineno, node.col_offset) not in handled:
                     scope.bindings[node.id] = None
@@ -627,8 +691,13 @@ class _Analyzer:
         source = self.sources[function.module]
         scope = _Scope(parent=function.outer)
         arguments = function.node.args
-        for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
-                    arguments.vararg, arguments.kwarg):
+        for arg in (
+            *arguments.posonlyargs,
+            *arguments.args,
+            *arguments.kwonlyargs,
+            arguments.vararg,
+            arguments.kwarg,
+        ):
             if arg is not None:
                 scope.bindings[arg.arg] = None
         positional = [*arguments.posonlyargs, *arguments.args]
@@ -668,7 +737,7 @@ class _Analyzer:
         if names[0] in source.scope.bindings:
             return self._resolve(source.scope, names, seen)
         star = self._star_source(module, names[0], set())
-        return self._symbol(star, names, seen)
+        return self._symbol(star, names, seen) if star is not None else None
 
     def _resolve(self, scope: _Scope, names: list[str], seen: set) -> tuple | None:
         """Resolve a dotted name to ("def"|"class"|"module", module, qualname).
@@ -708,8 +777,9 @@ class _Analyzer:
             return self._symbol(found, rest if is_submodule else [symbol, *rest], seen)
         return self._module_path(importer, binding[2], rest, seen)
 
-    def _module_path(self, importer: _Source, dotted: str, rest: list[str],
-                     seen: set) -> tuple | None:
+    def _module_path(
+        self, importer: _Source, dotted: str, rest: list[str], seen: set
+    ) -> tuple | None:
         """Resolve ``dotted.rest``, walking attributes from the outermost module.
 
         Going outside-in lets package bindings take precedence over submodules.
@@ -731,6 +801,8 @@ class _Analyzer:
         method = f"{qualname}.{names[0]}"
         if method in source.functions:
             return ("def", module, method)
+        if source.scope is None:
+            return None
         for expression in source.classes[qualname].bases:
             base_names = _dotted(expression)
             base = base_names and self._resolve(source.scope, base_names, seen)
@@ -749,10 +821,14 @@ class _Analyzer:
         default = None
         if isinstance(expression, ast.Subscript):
             table, key = expression.value, expression.slice
-        elif (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Attribute)
-                and expression.func.attr == "get" and not expression.keywords
-                and len(expression.args) in (1, 2)
-                and not any(isinstance(arg, ast.Starred) for arg in expression.args)):
+        elif (
+            isinstance(expression, ast.Call)
+            and isinstance(expression.func, ast.Attribute)
+            and expression.func.attr == "get"
+            and not expression.keywords
+            and len(expression.args) in (1, 2)
+            and not any(isinstance(arg, ast.Starred) for arg in expression.args)
+        ):
             table, key = expression.func.value, expression.args[0]
             default = expression.args[1] if len(expression.args) == 2 else None
         else:
@@ -765,7 +841,7 @@ class _Analyzer:
         if None in node.keys:  # ``**other``
             return []
         # As in Python, the last of several equal keys wins.
-        entries = [(_key(k), value) for k, value in zip(node.keys, node.values)]
+        entries = [(_key(k), value) for k, value in zip(node.keys, node.values, strict=False)]
         wanted = _key(key)
         if isinstance(wanted, ast.expr):
             values = list(dict(entries).values())
@@ -777,10 +853,14 @@ class _Analyzer:
                 elif k == wanted:
                     values = [value]  # replaces what an earlier key gave
                     default = None  # the key is present
-        found = [(value, self.sources[module].scope) for value in values]
+        mod_scope = self.sources[module].scope
+        found: list[tuple[ast.expr, _Scope]] = (
+            [(value, mod_scope) for value in values] if mod_scope is not None else []
+        )
         # None cannot be called, so it adds no possibility.
         if default is not None and not (
-                isinstance(default, ast.Constant) and default.value is None):
+            isinstance(default, ast.Constant) and default.value is None
+        ):
             found.append((default, scope))
         return found
 
@@ -791,8 +871,11 @@ class _Analyzer:
             for option, where in self._looked_up(expression, scope) or [(expression, scope)]:
                 if position:
                     index, size = position
-                    if (not isinstance(option, ast.Tuple) or len(option.elts) != size
-                            or any(isinstance(e, ast.Starred) for e in option.elts)):
+                    if (
+                        not isinstance(option, ast.Tuple)
+                        or len(option.elts) != size
+                        or any(isinstance(e, ast.Starred) for e in option.elts)
+                    ):
                         return []
                     option = option.elts[index]
                 names = _dotted(option)
@@ -801,8 +884,9 @@ class _Analyzer:
                     return []
                 function = self.sources[target[1]].functions[target[2]]
                 if function.owner and any(
-                        (_dotted(d) or [""])[-1] in ("property", "cached_property")
-                        for d in function.node.decorator_list):
+                    (_dotted(d) or [""])[-1] in ("property", "cached_property")
+                    for d in function.node.decorator_list
+                ):
                     return []  # the value is what the property returns
                 found.setdefault(function.ref, function)
         return list(found.values())
@@ -828,9 +912,10 @@ class _Analyzer:
             target = self._resolve(scope, names, set())
         elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Call):
             constructor = _dotted(call.func.value.func)  # Service().run()
-            cls = constructor and self._resolve(scope, constructor, set())
-            is_class = cls and cls[0] == "class"
-            target = self._member(cls, [call.func.attr], set()) if is_class else None
+            cls = self._resolve(scope, constructor, set()) if constructor else None
+            target = (
+                self._member(cls, [call.func.attr], set()) if cls and cls[0] == "class" else None
+            )
         else:
             target = None
         if target is None or target[0] in ("module", "table"):
@@ -842,9 +927,16 @@ class _Analyzer:
         expand = self.sources[init[1]].functions[init[2]] if init else None
         return f"{module}:{qualname}", expand
 
-    def _trace(self, entry: str, body: list, scope: _Scope, *, as_main: bool = False,
-               start: int = 0, choice: tuple[ast.Call, int] | None = None,
-               ) -> tuple[tuple[str, ...], dict[ast.Call, tuple[int, list[_Step]]]]:
+    def _trace(
+        self,
+        entry: str,
+        body: list,
+        scope: _Scope,
+        *,
+        as_main: bool = False,
+        start: int = 0,
+        choice: tuple[ast.Call, int] | None = None,
+    ) -> tuple[tuple[str, ...], dict[ast.Call, tuple[int, list[_Step]]]]:
         """Depth-first, source-ordered call trace starting at ``entry``.
 
         ``as_main`` says that ``body`` is module code run as ``__main__``. It
@@ -886,8 +978,9 @@ class _Analyzer:
                     stack.append((iter(self._cached_calls(function)), depth + 1))
         return tuple(steps), open_calls
 
-    def _calls(self, body: list, scope: _Scope, *,
-               as_main: bool = False) -> Iterator[tuple[ast.Call, list[_Step]]]:
+    def _calls(
+        self, body: list, scope: _Scope, *, as_main: bool = False
+    ) -> Iterator[tuple[ast.Call, list[_Step]]]:
         for node in _walk(body, evaluation_order=True, as_main=as_main):
             if isinstance(node, ast.Call):
                 callees = self._callees(node, scope)
@@ -896,8 +989,9 @@ class _Analyzer:
 
     # -- flows -------------------------------------------------------------
 
-    def _flows(self, flow: Flow, body: list, scope: _Scope, *,
-               as_main: bool = False) -> list[tuple[Flow, int, Flow]]:
+    def _flows(
+        self, flow: Flow, body: list, scope: _Scope, *, as_main: bool = False
+    ) -> list[tuple[Flow, int, Flow]]:
         """Trace ``flow``, split into one flow per function that it can choose.
 
         Each comes after a sort key that keeps those flows together, in order.
@@ -909,14 +1003,25 @@ class _Analyzer:
 
         def reach(call: ast.Call) -> int:
             depth, callees = open_calls[call]
-            return len({step for ref, function in callees for step in self._trace(
-                ref, function.node.body, self._function_scope(function), start=depth + 1)[0]})
+            return len(
+                {
+                    step
+                    for ref, function in callees
+                    if function is not None
+                    for step in self._trace(
+                        ref, function.node.body, self._function_scope(function), start=depth + 1
+                    )[0]
+                }
+            )
 
         call = max(open_calls, key=reach)  # the first one on a tie
         result = []
         for index, (_, function) in enumerate(open_calls[call][1]):
+            if function is None:
+                continue
             steps, _ = self._trace(
-                flow.entrypoint, body, scope, as_main=as_main, choice=(call, index))
+                flow.entrypoint, body, scope, as_main=as_main, choice=(call, index)
+            )
             label = f"{flow.label}: {function.node.name}"
             result.append((flow, index, replace(flow, label=label, steps=steps)))
         return result
@@ -928,11 +1033,12 @@ class _Analyzer:
             if not source.mount_calls or source.scope is None:
                 continue
             for node in source.mount_calls:
+                if not isinstance(node.func, ast.Attribute):
+                    continue
                 method = node.func.attr
                 prefix_kw = ("prefix",) if method == "include_router" else ("url_prefix",)
                 mount_prefix = _call_str_kwarg(node, prefix_kw) or ""
-                arg = node.args[0] if node.args else _call_kwarg(
-                    node, ("router", "blueprint"))
+                arg = node.args[0] if node.args else _call_kwarg(node, ("router", "blueprint"))
                 target_ref = self._resolve_router_ref(source, arg) if arg is not None else None
                 if target_ref is None:
                     continue
@@ -1012,12 +1118,15 @@ class _Analyzer:
             return []
         routers = _ROUTER_NAMES | source.routers
         router_prefixes = {
-            var: prefix for var in routers
-            if (prefix := self._full_router_prefix(source.name, var))
+            var: prefix for var in routers if (prefix := self._full_router_prefix(source.name, var))
         }
         flows: list[tuple[Flow, int, Flow]] = []
         # Walk with each function's scope so handlers in app factories resolve.
-        pending = [(source.tree.body, source.scope, "", None)]
+        if source.scope is None:
+            return []
+        pending: list[tuple[list[ast.stmt], _Scope, str, str | None]] = [
+            (source.tree.body, source.scope, "", None)
+        ]
         while pending:
             body, scope, prefix, owner = pending.pop()
             for node in _walk(body):
@@ -1025,20 +1134,23 @@ class _Analyzer:
                     qualname = f"{prefix}{node.name}"
                     pending.append((node.body, scope, f"{qualname}.", qualname))
                 elif isinstance(node, _FunctionNode):
-                    function = _Function(
-                        source.name, f"{prefix}{node.name}", node, scope, owner)
+                    function = _Function(source.name, f"{prefix}{node.name}", node, scope, owner)
                     inner = self._function_scope(function)
                     pending.append((node.body, inner, f"{function.qualname}.", None))
                     for decorator in node.decorator_list:
                         label = _route_label(decorator, routers, router_prefixes)
                         if label:
-                            flows.extend(self._flows(
-                                Flow("http_route", label, source.name, function.ref),
-                                node.body, inner))
+                            flows.extend(
+                                self._flows(
+                                    Flow("http_route", label, source.name, function.ref),
+                                    node.body,
+                                    inner,
+                                )
+                            )
         return flows
 
     def _cli_flows(self, source: _Source) -> list[tuple[Flow, int, Flow]]:
-        """CLI flows of a module: pyproject scripts, Click/Typer commands, ``__main__``, ``main()``."""
+        """CLI flows: pyproject scripts, Click/Typer commands, ``__main__``, ``main()``."""
         if source.tree is None:
             return []
         flows: list[tuple[Flow, int, Flow]] = []
@@ -1053,15 +1165,23 @@ class _Analyzer:
                 continue
             traced_refs.add(function.ref)
             inner = self._function_scope(function)
-            flows.extend(self._flows(
-                Flow("cli_entrypoint", f"{script_names[0]} ({source.name})",
-                     source.name, function.ref),
-                function.node.body, inner))
+            flows.extend(
+                self._flows(
+                    Flow(
+                        "cli_entrypoint",
+                        f"{script_names[0]} ({source.name})",
+                        source.name,
+                        function.ref,
+                    ),
+                    function.node.body,
+                    inner,
+                )
+            )
 
         # 2. Click / Typer decorated commands
         if source.has_click_decorators:
             click_groups = source.click_groups
-            for qualname, function in source.functions.items():
+            for function in source.functions.values():
                 if function.owner is not None or function.ref in traced_refs:
                     continue
                 cmd_name = _click_command_name(function.node, click_groups, source)
@@ -1069,32 +1189,54 @@ class _Analyzer:
                     continue
                 traced_refs.add(function.ref)
                 inner = self._function_scope(function)
-                flows.extend(self._flows(
-                    Flow("cli_entrypoint", f"{cmd_name} ({source.name})",
-                         source.name, function.ref),
-                    function.node.body, inner))
+                flows.extend(
+                    self._flows(
+                        Flow(
+                            "cli_entrypoint",
+                            f"{cmd_name} ({source.name})",
+                            source.name,
+                            function.ref,
+                        ),
+                        function.node.body,
+                        inner,
+                    )
+                )
 
         # 3. __main__.py or ``if __name__ == "__main__"`` guard, else fallback ``main()``
         is_dunder = source.path.rpartition("/")[2] == "__main__.py"
-        guards = [n for n in _walk(source.tree.body, as_main=True) if _is_main_guard(n)]
-        if is_dunder or guards:
+        guards = [
+            n
+            for n in _walk(source.tree.body, as_main=True)
+            if isinstance(n, ast.If) and _is_main_guard(n)
+        ]
+        if (is_dunder or guards) and source.scope is not None:
             body = source.tree.body if is_dunder else [s for g in guards for s in g.body]
             entry = f"{source.name}:__main__"
-            flows.extend(self._flows(
-                Flow("cli_entrypoint", f"__main__ ({source.name})", source.name, entry),
-                body, source.scope, as_main=True))
+            flows.extend(
+                self._flows(
+                    Flow("cli_entrypoint", f"__main__ ({source.name})", source.name, entry),
+                    body,
+                    source.scope,
+                    as_main=True,
+                )
+            )
             return flows
         main = source.functions.get("main")
         if main is not None and main.ref not in traced_refs:
             inner = self._function_scope(main)
-            flows.extend(self._flows(
-                Flow("cli_entrypoint", f"main() ({source.name})", source.name, main.ref),
-                main.node.body, inner))
+            flows.extend(
+                self._flows(
+                    Flow("cli_entrypoint", f"main() ({source.name})", source.name, main.ref),
+                    main.node.body,
+                    inner,
+                )
+            )
         return flows
 
 
-def _walk(body: list, *, evaluation_order: bool = False,
-          as_main: bool = False) -> Iterator[ast.AST]:
+def _walk(
+    body: list, *, evaluation_order: bool = False, as_main: bool = False
+) -> Iterator[ast.AST]:
     """Iterate the nodes of one scope in source order, iteratively.
 
     Function, class and lambda nodes are yielded (unless tracing calls) but not
@@ -1139,8 +1281,10 @@ def _truth_as_main(test: ast.expr) -> bool | None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return None
     sides = [test.left, test.comparators[0]]
-    if not (any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
-            and any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides)):
+    if not (
+        any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
+        and any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides)
+    ):
         return None
     if isinstance(test.ops[0], ast.Eq):
         return True
@@ -1160,11 +1304,14 @@ def _handled_stores(body: list) -> set[tuple[str, int, int]]:
     """
     found: set[tuple[str, int, int]] = set()
     for node in _walk(body):
-        if (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call)
-                or isinstance(node, ast.AnnAssign) and node.value is None):
+        if (
+            isinstance(node, (ast.Assign, ast.AnnAssign))
+            and isinstance(node.value, ast.Call)
+            or isinstance(node, ast.AnnAssign)
+            and node.value is None
+        ):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            found.update((t.id, t.lineno, t.col_offset)
-                         for t in targets if isinstance(t, ast.Name))
+            found.update((t.id, t.lineno, t.col_offset) for t in targets if isinstance(t, ast.Name))
     return found
 
 
@@ -1186,8 +1333,9 @@ def _child_stmt_blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
                 yield case.body
 
 
-def _assigned(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, *,
-              dicts_only: bool = False) -> dict[str, list[_Value]]:
+def _assigned(
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, *, dicts_only: bool = False
+) -> dict[str, list[_Value]]:
     """The names that ``scope`` binds by plain or tuple assignment only.
 
     Each comes with its values in source order. Names that are bound in any
@@ -1201,7 +1349,8 @@ def _assigned(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, *,
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                 named: list[tuple[ast.expr, tuple[int, int] | None]] = [(target, None)]
                 if isinstance(target, (ast.Tuple, ast.List)) and not any(
-                        isinstance(e, ast.Starred) for e in target.elts):
+                    isinstance(e, ast.Starred) for e in target.elts
+                ):
                     named = [(e, (i, len(target.elts))) for i, e in enumerate(target.elts)]
                 for name, position in named:
                     if isinstance(name, ast.Name):
@@ -1213,16 +1362,22 @@ def _assigned(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, *,
                 other.add(node.id)
         elif isinstance(node, ast.alias):
             other.add((node.asname or node.name).partition(".")[0])
-        elif isinstance(node, (*_FunctionNode, ast.ClassDef, ast.ExceptHandler,
-                               ast.MatchAs, ast.MatchStar)):
-            other.add(node.name)
+        elif isinstance(
+            node, (*_FunctionNode, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
+        ):
+            if node.name is not None:
+                other.add(node.name)
         elif isinstance(node, ast.MatchMapping):
-            other.add(node.rest)
+            if node.rest is not None:
+                other.add(node.rest)
     if dicts_only:
         values = {
-            name: found for name, found in values.items()
-            if name not in other and len(found) == 1
-            and isinstance(found[0][0], ast.Dict) and found[0][1] is None
+            name: found
+            for name, found in values.items()
+            if name not in other
+            and len(found) == 1
+            and isinstance(found[0][0], ast.Dict)
+            and found[0][1] is None
         }
     if values:
         for node in ast.walk(scope):
@@ -1256,11 +1411,16 @@ def _literal_all(body: list) -> frozenset[str] | None:
     """The names in ``__all__``, if it is assigned a literal list or tuple."""
     exported = None
     for node in _walk(body):
-        if (isinstance(node, ast.Assign) and isinstance(node.value, (ast.List, ast.Tuple))
-                and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets)):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, (ast.List, ast.Tuple))
+            and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets)
+        ):
             exported = frozenset(
-                e.value for e in node.value.elts
-                if isinstance(e, ast.Constant) and isinstance(e.value, str))
+                e.value
+                for e in node.value.elts
+                if isinstance(e, ast.Constant) and isinstance(e.value, str)
+            )
     return exported
 
 
@@ -1326,8 +1486,9 @@ def _join_url_paths(*parts: str) -> str:
     return result
 
 
-def _click_command_name(node: ast.FunctionDef | ast.AsyncFunctionDef,
-                        groups: set[str], source: _Source) -> str | None:
+def _click_command_name(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, groups: set[str], source: _Source
+) -> str | None:
     """Command name if ``node`` has a Click/Typer command or group decorator."""
     click_imported = False
     if source.scope is not None:
@@ -1363,8 +1524,9 @@ def _click_command_name(node: ast.FunctionDef | ast.AsyncFunctionDef,
     return None
 
 
-def _route_label(decorator: ast.expr, routers: set[str],
-                 router_prefixes: dict[str, str] | None = None) -> str | None:
+def _route_label(
+    decorator: ast.expr, routers: set[str], router_prefixes: dict[str, str] | None = None
+) -> str | None:
     if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
         return None
     verb = decorator.func.attr
@@ -1390,10 +1552,13 @@ def _route_label(decorator: ast.expr, routers: set[str],
     methods = keywords.get("methods")
     if methods is None:
         return f"GET {text}"
-    listed = sorted({
-        e.value.upper() for e in getattr(methods, "elts", ())
-        if isinstance(e, ast.Constant) and isinstance(e.value, str)
-    })
+    listed = sorted(
+        {
+            e.value.upper()
+            for e in getattr(methods, "elts", ())
+            if isinstance(e, ast.Constant) and isinstance(e.value, str)
+        }
+    )
     return f"{','.join(listed) or 'ROUTE'} {text}"
 
 
@@ -1404,8 +1569,9 @@ def _is_main_guard(node: ast.AST) -> bool:
     if len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq):
         return False
     sides = [test.left, test.comparators[0]]
-    return (any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
-            and any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides))
+    return any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides) and any(
+        isinstance(s, ast.Constant) and s.value == "__main__" for s in sides
+    )
 
 
 def _doc(tree: ast.Module | None) -> str:
@@ -1428,8 +1594,13 @@ def _layer(source: _Source, *, has_routes: bool, has_cli: bool = False) -> str:
     if has_routes:
         return "controller"
     body = source.tree.body if source.tree else []
-    if (has_cli or parts[-1] == "__main__" or parts[-1] in _ENTRY_STEMS and not source.is_package
-            or any(_is_main_guard(n) for n in body)):
+    if (
+        has_cli
+        or parts[-1] == "__main__"
+        or parts[-1] in _ENTRY_STEMS
+        and not source.is_package
+        or any(_is_main_guard(n) for n in body)
+    ):
         return "entrypoint"
     for part in reversed(parts):
         word = part.rpartition("_")[2]

@@ -48,8 +48,8 @@ Validate an `.atlas-arch.json` blueprint against the repository's AST via **Dion
 - `--strict`: Treat quality warnings (`missing-return-path`, `gate-without-verdict`, `unmapped-area`, `unbacked-edge`, `too-many-nodes`, `too-many-edges`, `crowded-column`, `long-label`, `long-subtitle`) as exit `1`.
 
 ### `atlas export-images <target_repo> --out <dir>`
-Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNGs when Edge or Chrome is installed).
-- `--format`: `svg` or `png`
+Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG images when Edge or Chrome is installed).
+- `--format`: `svg`, `png`, or `jpeg`
 - `--target`: `design-doc` (`1200px` wide) or `slides` (`1600×900`, `16:9`)
 - `--theme`: `light` *(default)* or `dark`
 - `--design`: preset name or profile JSON path
@@ -74,18 +74,18 @@ Manage deterministic, zero-LLM refinement sessions. For the targets `design-doc`
 
 ---
 
-## Repository Configuration Files
+## Repository & Working-Directory Configuration Files
 
-All files are optional and auto-discovered at the repository root:
+All files are optional. The first five are auto-discovered at the target repository root; `.atlas-agent.json` is auto-discovered in the **current working directory**:
 
-| File | Purpose |
-| --- | --- |
-| `.atlas-brief.json` | Default closed brief (`audience`, `target`, `scope`, `design`) |
-| `.atlas-design.json` | Project or company visual design profile (supports `"extends"`) |
-| `.atlas-arch.json` | Curated or agent-authored Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
-| `.atlas-areas.json` | Optional manual grouping of repository paths into named Code Map areas |
-| `.atlas-story.json` | Optional subject title, one-sentence summary, band labels, and named routes |
-| `.atlas-agent.json` | Default Hesperia agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
+| File | Location | Purpose |
+| --- | --- | --- |
+| `.atlas-brief.json` | Target repo root | Default closed brief (`audience`, `target`, `scope`, `design`) |
+| `.atlas-design.json` | Target repo root | Project or company visual design profile (supports `"extends"`) |
+| `.atlas-arch.json` | Target repo root | Curated or agent-authored Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
+| `.atlas-areas.json` | Target repo root | Optional manual grouping of repository paths into named Code Map areas |
+| `.atlas-story.json` | Target repo root | Optional subject title, one-sentence summary, band labels, and named routes |
+| `.atlas-agent.json` | Current working directory | Default Hesperia agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
 
 ---
 

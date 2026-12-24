@@ -6,6 +6,7 @@ from an analyzed repository and are therefore untrusted: every value is
 validated when its dataclass is constructed, so no profile can hold a string
 that escapes the CSS declaration it is written into.
 """
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ _RGB = re.compile(
     rf"rgba?\( *(?:"
     rf"({_NUMBER}) *, *({_NUMBER}) *, *({_NUMBER})(?: *, *({_NUMBER}))?"
     rf"|({_NUMBER}) +({_NUMBER}) +({_NUMBER})(?: */ *({_NUMBER}))?"
-    rf") *\)", re.ASCII)
+    rf") *\)",
+    re.ASCII,
+)
 # CSS and markup syntax that has no place in any profile string.
 _UNSAFE_TEXT = ("{", "}", ";", "<", ">", "\\", "/*", "*/")
 # Font lists are written unquoted into CSS and into Markdown code spans.
@@ -58,6 +61,7 @@ def _check_text(key: str, value: object, *, required: bool = False) -> None:
 
 def _check_font(key: str, value: object) -> None:
     _check_text(key, value, required=True)
+    assert isinstance(value, str)
     if any(bad in value for bad in _UNSAFE_FONT) or not _FONT_LIST.fullmatch(value):
         raise ValueError(f"{key} is not a valid font list: {value!r}")
     words = _QUOTED.sub("", value).replace(",", " ").lower().split()
@@ -75,8 +79,10 @@ def _check_color(key: str, value: object) -> None:
             limits = [255, 255, 255, 1]
             # The comma syntax takes three numbers or three percentages, no mix.
             mixed = "," in value and len({part.endswith("%") for part in parts[:3]}) > 1
-            if not mixed and all(float(part.rstrip("%")) <= (100 if part.endswith("%") else limit)
-                                 for part, limit in zip(parts, limits)):
+            if not mixed and all(
+                float(part.rstrip("%")) <= (100 if part.endswith("%") else limit)
+                for part, limit in zip(parts, limits, strict=False)
+            ):
                 return
     raise ValueError(f"{key} is not a safe CSS color: {value!r}")
 
@@ -89,17 +95,25 @@ def _rgba(color: str) -> tuple[float, ...]:
             digits = "".join(digit * 2 for digit in digits)
         red, green, blue, alpha = bytes.fromhex(digits.ljust(8, "f"))
         return red, green, blue, alpha / 255
-    parts = [part for part in _RGB.fullmatch(color).groups() if part is not None]
-    return tuple(float(part[:-1]) * full / 100 if part.endswith("%") else float(part)
-                 for part, full in zip([*parts, "1"], (255, 255, 255, 1)))
+    match = _RGB.fullmatch(color)
+    assert match is not None
+    parts = [part for part in match.groups() if part is not None]
+    return tuple(
+        float(part[:-1]) * full / 100 if part.endswith("%") else float(part)
+        for part, full in zip([*parts, "1"], (255, 255, 255, 1), strict=False)
+    )
 
 
-def _check_number(key: str, value: object, valid, rule: str,
-                  types: tuple[type, ...] = (int, float)) -> None:
+def _check_number(
+    key: str, value: object, valid, rule: str, types: tuple[type, ...] = (int, float)
+) -> None:
     # bool is an int subclass, but "true" is not a length or a count.
-    if (isinstance(value, bool) or not isinstance(value, types)
-            or (isinstance(value, float) and not math.isfinite(value))
-            or not valid(value)):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, types)
+        or (isinstance(value, float) and not math.isfinite(value))
+        or not valid(value)
+    ):
         raise ValueError(f"{key} must be {rule}: {value!r}")
 
 
@@ -107,17 +121,33 @@ def _check_number(key: str, value: object, valid, rule: str,
 
 # Format 2 colors that follow another color unless a profile sets them.
 _FOLLOWS = {
-    "structure": "muted", "focus": "accent_tint", "focus_edge": "accent",
-    "on_focus_muted": "muted", "on_focus_change": "change", "action": "ink",
-    "on_action": "paper", "heat_1": "surface", "heat_2": "paper_alt", "heat_3": "rule",
-    "heat_4": "muted", "on_heat_4": "paper",
+    "structure": "muted",
+    "focus": "accent_tint",
+    "focus_edge": "accent",
+    "on_focus_muted": "muted",
+    "on_focus_change": "change",
+    "action": "ink",
+    "on_action": "paper",
+    "heat_1": "surface",
+    "heat_2": "paper_alt",
+    "heat_3": "rule",
+    "heat_4": "muted",
+    "on_heat_4": "paper",
 }
 # Format 2 colors with no older color to follow.
 _FIXED = {
-    "light": {"change": "#2c6a70", "change_fill": "#dcebea",
-              "warning": "#795522", "warning_fill": "#f5ead7"},
-    "dark": {"change": "#7abbc0", "change_fill": "#17323a",
-             "warning": "#d0b081", "warning_fill": "#32291e"},
+    "light": {
+        "change": "#2c6a70",
+        "change_fill": "#dcebea",
+        "warning": "#795522",
+        "warning_fill": "#f5ead7",
+    },
+    "dark": {
+        "change": "#7abbc0",
+        "change_fill": "#17323a",
+        "warning": "#d0b081",
+        "warning_fill": "#32291e",
+    },
 }
 _FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"])
 # Colors that a profile file decides together with the one they follow, so that a
@@ -198,12 +228,10 @@ class LayoutTokens:
     line_widths: tuple[float, ...] = (1.5, 3, 5)  # 1 to 2, 3 to 5, 6 or more imports
 
     def __post_init__(self) -> None:
-        _check_number("grid_unit", self.grid_unit, lambda v: v >= 1,
-                      "an integer >= 1", (int,))
+        _check_number("grid_unit", self.grid_unit, lambda v: v >= 1, "an integer >= 1", (int,))
         _check_number("radius", self.radius, lambda v: v >= 0, "a number >= 0")
         _check_number("stroke_width", self.stroke_width, lambda v: v > 0, "a number > 0")
-        _check_number("max_accents", self.max_accents, lambda v: v >= 1,
-                      "an integer >= 1", (int,))
+        _check_number("max_accents", self.max_accents, lambda v: v >= 1, "an integer >= 1", (int,))
         if not isinstance(self.allow_shadows, bool):
             raise ValueError(f"allow_shadows must be a boolean: {self.allow_shadows!r}")
         widths = self.line_widths
@@ -276,26 +304,43 @@ _CLAUDE = DesignProfile(
     extends=None,
     brand=BrandMeta(label="Repo Atlas", footer=""),
     light=ColorTokens(
-        paper="#f5f4ed", paper_alt="#f0eee6", surface="#faf9f5",
-        ink="#141413", ink_strong="#000000", muted="#5e5d59", soft="#87867f",
-        rule="#e8e6dc", rule_solid="#d4d1c5",
-        accent="#c96442", accent_tint="rgba(201, 100, 66, 0.10)",
-        danger="#b83a2d", danger_tint="rgba(184, 58, 45, 0.10)",
+        paper="#f5f4ed",
+        paper_alt="#f0eee6",
+        surface="#faf9f5",
+        ink="#141413",
+        ink_strong="#000000",
+        muted="#5e5d59",
+        soft="#87867f",
+        rule="#e8e6dc",
+        rule_solid="#d4d1c5",
+        accent="#c96442",
+        accent_tint="rgba(201, 100, 66, 0.10)",
+        danger="#b83a2d",
+        danger_tint="rgba(184, 58, 45, 0.10)",
     ),
     dark=ColorTokens(
-        paper="#141413", paper_alt="#1f1f1d", surface="#1a1a18",
-        ink="#f5f4ed", ink_strong="#ffffff", muted="#b0aea5", soft="#87867f",
-        rule="#30302e", rule_solid="#45443f",
-        accent="#d97757", accent_tint="rgba(217, 119, 87, 0.16)",
-        danger="#e06c60", danger_tint="rgba(224, 108, 96, 0.16)",
+        paper="#141413",
+        paper_alt="#1f1f1d",
+        surface="#1a1a18",
+        ink="#f5f4ed",
+        ink_strong="#ffffff",
+        muted="#b0aea5",
+        soft="#87867f",
+        rule="#30302e",
+        rule_solid="#45443f",
+        accent="#d97757",
+        accent_tint="rgba(217, 119, 87, 0.16)",
+        danger="#e06c60",
+        danger_tint="rgba(224, 108, 96, 0.16)",
     ),
     typography=TypographyTokens(
         display='"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
         body='Seravek, "Gill Sans Nova", "Segoe UI", Calibri, system-ui, sans-serif',
         mono='ui-monospace, "Cascadia Code", Consolas, Menlo, monospace',
     ),
-    layout=LayoutTokens(grid_unit=4, radius=4, stroke_width=1.25,
-                        max_accents=2, allow_shadows=False),
+    layout=LayoutTokens(
+        grid_unit=4, radius=4, stroke_width=1.25, max_accents=2, allow_shadows=False
+    ),
 )
 
 _COOL = replace(
@@ -303,18 +348,34 @@ _COOL = replace(
     name="cool-editorial",
     description="Neutral grey and slate editorial style with a burnt orange accent.",
     light=ColorTokens(
-        paper="#f5f5f5", paper_alt="#ececec", surface="#fafafa",
-        ink="#2d3142", ink_strong="#1b1e2b", muted="#4f5d75", soft="#7d869a",
-        rule="#e0e0e0", rule_solid="#c8c9cf",
-        accent="#bf4520", accent_tint="rgba(191, 69, 32, 0.10)",
-        danger="#b3261e", danger_tint="rgba(179, 38, 30, 0.10)",
+        paper="#f5f5f5",
+        paper_alt="#ececec",
+        surface="#fafafa",
+        ink="#2d3142",
+        ink_strong="#1b1e2b",
+        muted="#4f5d75",
+        soft="#7d869a",
+        rule="#e0e0e0",
+        rule_solid="#c8c9cf",
+        accent="#bf4520",
+        accent_tint="rgba(191, 69, 32, 0.10)",
+        danger="#b3261e",
+        danger_tint="rgba(179, 38, 30, 0.10)",
     ),
     dark=ColorTokens(
-        paper="#2d3142", paper_alt="#393e53", surface="#33384b",
-        ink="#f5f5f5", ink_strong="#ffffff", muted="#c3c7d6", soft="#9298ad",
-        rule="#444a61", rule_solid="#585f79",
-        accent="#f08a59", accent_tint="rgba(240, 138, 89, 0.16)",
-        danger="#ff8a80", danger_tint="rgba(255, 138, 128, 0.16)",
+        paper="#2d3142",
+        paper_alt="#393e53",
+        surface="#33384b",
+        ink="#f5f5f5",
+        ink_strong="#ffffff",
+        muted="#c3c7d6",
+        soft="#9298ad",
+        rule="#444a61",
+        rule_solid="#585f79",
+        accent="#f08a59",
+        accent_tint="rgba(240, 138, 89, 0.16)",
+        danger="#ff8a80",
+        danger_tint="rgba(255, 138, 128, 0.16)",
     ),
 )
 
@@ -336,9 +397,11 @@ _SECTIONS = {
 }
 
 BUILTIN_PRESETS: dict[str, DesignProfile] = {
-    p.name: p for p in (_CLAUDE, _COOL, _packaged("yggdrasil"), _packaged("parchment"))}
+    p.name: p for p in (_CLAUDE, _COOL, _packaged("yggdrasil"), _packaged("parchment"))
+}
 
 # -- Loading ---------------------------------------------------------------
+
 
 def _read(path: Path) -> dict:
     """Read one profile file and check its shape (values are checked later)."""
@@ -362,8 +425,11 @@ def _read(path: Path) -> dict:
     if "schema_version" in data:
         _check_version(data["schema_version"])
         if data["schema_version"] == 1:
-            newer = {f"{theme}.{key}" for theme in ("light", "dark")
-                     for key in _FORMAT_2_COLORS & set(data.get(theme, ()))}
+            newer = {
+                f"{theme}.{key}"
+                for theme in ("light", "dark")
+                for key in _FORMAT_2_COLORS & set(data.get(theme, ()))
+            }
             newer |= {"layout.line_widths"} & {f"layout.{key}" for key in data.get("layout", ())}
             if newer:
                 raise ValueError(f"{path} needs schema_version 2 for: {', '.join(sorted(newer))}")
@@ -409,7 +475,7 @@ def _resolve_local(path: Path) -> Path:
             if links > _MAX_LINKS:
                 raise ValueError(f"too many links in {path}")
             _reject_network(target)
-            path = resolved.joinpath(target, *parts[index + 1:])
+            path = resolved.joinpath(target, *parts[index + 1 :])
             break
         else:
             return resolved
@@ -433,8 +499,7 @@ def _with_linked(colors: dict, theme: str) -> dict:
     if "accent" in colors and "accent_tint" not in colors:
         _check_color("accent", colors["accent"])
         red, green, blue, _ = _rgba(colors["accent"])
-        colors["accent_tint"] = (
-            f"rgba({red:.0f}, {green:.0f}, {blue:.0f}, {_TINT_OPACITY[theme]})")
+        colors["accent_tint"] = f"rgba({red:.0f}, {green:.0f}, {blue:.0f}, {_TINT_OPACITY[theme]})"
     for name in _LINKED:
         if _FOLLOWS[name] in colors:
             colors.setdefault(name, colors[_FOLLOWS[name]])
@@ -476,8 +541,7 @@ def _load_file(path: Path) -> DesignProfile:
     return DesignProfile(**merged)
 
 
-def load_profile(spec: str | Path | None = None, *,
-                 repo_root: Path | None = None) -> DesignProfile:
+def load_profile(spec: str | Path | None = None, *, repo_root: Path | None = None) -> DesignProfile:
     """Load a profile.
 
     ``spec`` is a preset name or a JSON file path. Without it, the repository's
@@ -525,19 +589,35 @@ def create_profile_template(name: str, *, extends: str = DEFAULT_PRESET) -> dict
 # Color, background and lowest contrast ratio: 4.5 for text, 3 for lines and frames.
 # The same list as ``contrast`` in the design language.
 _CONTRAST = (
-    *((color, on, 4.5) for color, backgrounds in (
-        ("ink", ("paper", "paper_alt", "surface", "focus", "change_fill", "warning_fill",
-                 "heat_1", "heat_2", "heat_3")),
-        ("muted", ("paper", "paper_alt", "surface", "change_fill", "warning_fill")),
-        ("accent", ("paper",)),
-        ("danger", ("paper", "surface")),
-        ("change", ("paper", "change_fill")),
-        ("warning", ("paper", "warning_fill")),
-        ("on_focus_muted", ("focus",)),
-        ("on_focus_change", ("focus",)),
-        ("on_heat_4", ("heat_4",)),
-        ("on_action", ("action",)),
-    ) for on in backgrounds),
+    *(
+        (color, on, 4.5)
+        for color, backgrounds in (
+            (
+                "ink",
+                (
+                    "paper",
+                    "paper_alt",
+                    "surface",
+                    "focus",
+                    "change_fill",
+                    "warning_fill",
+                    "heat_1",
+                    "heat_2",
+                    "heat_3",
+                ),
+            ),
+            ("muted", ("paper", "paper_alt", "surface", "change_fill", "warning_fill")),
+            ("accent", ("paper",)),
+            ("danger", ("paper", "surface")),
+            ("change", ("paper", "change_fill")),
+            ("warning", ("paper", "warning_fill")),
+            ("on_focus_muted", ("focus",)),
+            ("on_focus_change", ("focus",)),
+            ("on_heat_4", ("heat_4",)),
+            ("on_action", ("action",)),
+        )
+        for on in backgrounds
+    ),
     ("structure", "paper", 3),
     ("focus_edge", "paper", 3),
 )
@@ -546,39 +626,48 @@ _CONTRAST = (
 def _over(color: str, backdrop: tuple[float, ...]) -> tuple[float, ...]:
     """``color`` as opaque red, green and blue, on top of ``backdrop``."""
     *channels, alpha = _rgba(color)
-    return tuple(top * alpha + below * (1 - alpha) for top, below in zip(channels, backdrop))
+    return tuple(
+        top * alpha + below * (1 - alpha) for top, below in zip(channels, backdrop, strict=False)
+    )
 
 
 def _luminance(channels: tuple[float, ...]) -> float:
     """The WCAG relative luminance of an opaque color."""
     red, green, blue = (
         value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-        for value in (channel / 255 for channel in channels))
+        for value in (channel / 255 for channel in channels)
+    )
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
 def weak_contrast(profile: DesignProfile) -> list[str]:
     """One message for each pair of colors that is too faint to read, in either theme."""
     weak = []
-    for theme, tokens, canvas in (("light", profile.light, (255, 255, 255)),
-                                  ("dark", profile.dark, (0, 0, 0))):
+    for theme, tokens, canvas in (
+        ("light", profile.light, (255, 255, 255)),
+        ("dark", profile.dark, (0, 0, 0)),
+    ):
         colors = asdict(tokens.filled(theme))
         # Cards lie on the paper, which shows through a translucent fill.
         paper = _over(colors["paper"], canvas)
         for name, on, at_least in _CONTRAST:
             background = paper if on == "paper" else _over(colors[on], paper)
-            low, high = sorted((_luminance(background),
-                                _luminance(_over(colors[name], background))))
+            low, high = sorted(
+                (_luminance(background), _luminance(_over(colors[name], background)))
+            )
             ratio = (high + 0.05) / (low + 0.05)
             if ratio < at_least:
                 # Rounded down, so that it never reads as the lowest value itself.
-                weak.append(f"{theme} theme: {name} ({colors[name]}) on {on} ({colors[on]}) has "
-                            f"a contrast of {math.floor(ratio * 100) / 100:.2f}:1, "
-                            f"below {at_least}:1")
+                weak.append(
+                    f"{theme} theme: {name} ({colors[name]}) on {on} ({colors[on]}) has "
+                    f"a contrast of {math.floor(ratio * 100) / 100:.2f}:1, "
+                    f"below {at_least}:1"
+                )
     return weak
 
 
 # -- Compilers -------------------------------------------------------------
+
 
 def _length(value: float) -> str:
     """A pixel length, never in exponent notation."""
@@ -586,13 +675,20 @@ def _length(value: float) -> str:
 
 
 def _colors(colors: ColorTokens) -> list[tuple[str, str]]:
-    return [(f"--{key.replace('_', '-')}", value) for key, value in asdict(colors).items()
-            if value is not None]
+    return [
+        (f"--{key.replace('_', '-')}", value)
+        for key, value in asdict(colors).items()
+        if value is not None
+    ]
 
 
 def _block(selector: str, scheme: str, declarations: list[tuple[str, str]]) -> list[str]:
-    return [f"{selector} {{", f"  color-scheme: {scheme};",
-            *(f"  {name}: {value};" for name, value in declarations), "}"]
+    return [
+        f"{selector} {{",
+        f"  color-scheme: {scheme};",
+        *(f"  {name}: {value};" for name, value in declarations),
+        "}",
+    ]
 
 
 def render_tokens_css(profile: DesignProfile) -> str:
@@ -605,17 +701,26 @@ def render_tokens_css(profile: DesignProfile) -> str:
         ("--font-mono", profile.typography.mono),
         ("--radius", _length(profile.layout.radius)),
         ("--stroke-width", _length(profile.layout.stroke_width)),
-        *((f"--line-{index}", _length(width))
-          for index, width in enumerate(profile.layout.line_widths, 1)),
+        *(
+            (f"--line-{index}", _length(width))
+            for index, width in enumerate(profile.layout.line_widths, 1)
+        ),
     ]
     media = [f"  {line}" for line in _block(":root", "dark", dark)]
     # The attribute selectors come last so that they beat the media query.
-    return "\n".join([
-        *_block(":root", "light", light + shared),
-        "@media (prefers-color-scheme: dark) {", *media, "}",
-        *_block('[data-theme="dark"]', "dark", dark),
-        *_block('[data-theme="light"]', "light", light),
-    ]) + "\n"
+    return (
+        "\n".join(
+            [
+                *_block(":root", "light", light + shared),
+                "@media (prefers-color-scheme: dark) {",
+                *media,
+                "}",
+                *_block('[data-theme="dark"]', "dark", dark),
+                *_block('[data-theme="light"]', "light", light),
+            ]
+        )
+        + "\n"
+    )
 
 
 def _md(text: str) -> str:
@@ -627,8 +732,11 @@ def render_style_guide_md(profile: DesignProfile) -> str:
     """A concise Design Contract that any coding model can follow."""
     layout, fonts = profile.layout, profile.typography
     unit = f"{layout.grid_unit}px"
-    shadows = ("Subtle shadows are permitted. No gradients."
-               if layout.allow_shadows else "No shadows and no gradients.")
+    shadows = (
+        "Subtle shadows are permitted. No gradients."
+        if layout.allow_shadows
+        else "No shadows and no gradients."
+    )
     lines = [f"# Design Contract: {_md(profile.name)}", ""]
     if profile.description:
         lines += [_md(profile.description), ""]
@@ -642,23 +750,38 @@ def render_style_guide_md(profile: DesignProfile) -> str:
     if profile.brand.footer:
         lines.append(f"- Footer: {_md(profile.brand.footer)}")
     lines += [
-        "", "## Semantic tokens", "",
-        "Use the CSS variables, not literal colors.", "",
-        "| Token | Light | Dark |", "| --- | --- | --- |",
-        *(f"| `{name}` | `{light}` | `{dark}` |"
-          for (name, light), (_, dark) in zip(_colors(profile.light.filled("light")),
-                                              _colors(profile.dark.filled("dark")))),
-        "", "## Typography", "",
+        "",
+        "## Semantic tokens",
+        "",
+        "Use the CSS variables, not literal colors.",
+        "",
+        "| Token | Light | Dark |",
+        "| --- | --- | --- |",
+        *(
+            f"| `{name}` | `{light}` | `{dark}` |"
+            for (name, light), (_, dark) in zip(
+                _colors(profile.light.filled("light")),
+                _colors(profile.dark.filled("dark")),
+                strict=False,
+            )
+        ),
+        "",
+        "## Typography",
+        "",
         f"- Display (`--font-display`): `{fonts.display}`",
         f"- Body (`--font-body`): `{fonts.body}`",
         f"- Mono (`--font-mono`): `{fonts.mono}`",
-        "", "## Editorial layout rules", "",
+        "",
+        "## Editorial layout rules",
+        "",
         f"- Snap positions, sizes and spacing to the {unit} grid.",
         f"- Corner radius is {_length(layout.radius)} (`--radius`), "
         f"stroke width is {_length(layout.stroke_width)} (`--stroke-width`).",
         f"- Use the accent on at most {layout.max_accents} focal element(s) per view.",
         f"- {shadows}",
-        "", "## Output rules", "",
+        "",
+        "## Output rules",
+        "",
         "- Deliver self-contained HTML with inline CSS and inline SVG.",
         "- It must work offline: no CDNs, web fonts, remote images or network requests.",
         "- Support light and dark themes through `prefers-color-scheme` and `data-theme`.",

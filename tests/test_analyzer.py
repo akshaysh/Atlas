@@ -41,9 +41,10 @@ class AnalyzerTestCase(unittest.TestCase):
 
 class TestImports(AnalyzerTestCase):
     def test_absolute_relative_and_external(self):
-        graph = self.analyze({
-            "src/pkg/__init__.py": "",
-            "src/pkg/a.py": """
+        graph = self.analyze(
+            {
+                "src/pkg/__init__.py": "",
+                "src/pkg/a.py": """
                 import os, requests.sessions
                 import pkg.b
                 from . import c
@@ -51,85 +52,127 @@ class TestImports(AnalyzerTestCase):
                 from pkg.sub import d
                 from pkg.missing import nothing
             """,
-            "src/pkg/b.py": "",
-            "src/pkg/c.py": "",
-            "src/pkg/sub/__init__.py": "from .. import b",
-            "src/pkg/sub/d.py": "thing = 1",
-        })
-        self.assertEqual(self.edges(graph), [
-            ("pkg.a", "pkg.b"), ("pkg.a", "pkg.c"), ("pkg.a", "pkg.sub.d"),
-            ("pkg.sub", "pkg.b"),
-        ])
+                "src/pkg/b.py": "",
+                "src/pkg/c.py": "",
+                "src/pkg/sub/__init__.py": "from .. import b",
+                "src/pkg/sub/d.py": "thing = 1",
+            }
+        )
+        self.assertEqual(
+            self.edges(graph),
+            [
+                ("pkg.a", "pkg.b"),
+                ("pkg.a", "pkg.c"),
+                ("pkg.a", "pkg.sub.d"),
+                ("pkg.sub", "pkg.b"),
+            ],
+        )
         self.assertEqual(self.modules(graph)["pkg.a"]["external_imports"], ["os", "requests"])
         self.assertEqual(self.modules(graph)["pkg.a"]["package"], "pkg")
 
     def test_imports_from_a_nested_project_directory(self):
-        graph = self.analyze({
-            "backend/app/__init__.py": "",
-            "backend/app/x.py": "",
-            "backend/app/y.py": "from app import x",
-        })
+        graph = self.analyze(
+            {
+                "backend/app/__init__.py": "",
+                "backend/app/x.py": "",
+                "backend/app/y.py": "from app import x",
+            }
+        )
         self.assertEqual(self.edges(graph), [("backend.app.y", "backend.app.x")])
         self.assertEqual({m["package"] for m in graph["modules"]}, {"app"})
 
     def test_imports_from_a_namespace_directory_in_a_nested_project(self):
-        graph = self.analyze({
-            "backend/app/__init__.py": "",
-            "backend/app/x.py": "def run():\n    pass",
-            "backend/app/namespace/helper.py": "",
-            "backend/app/namespace/y.py": """
+        graph = self.analyze(
+            {
+                "backend/app/__init__.py": "",
+                "backend/app/x.py": "def run():\n    pass",
+                "backend/app/namespace/helper.py": "",
+                "backend/app/namespace/y.py": """
                 import helper
                 from app import x
 
                 def main():
                     x.run()
             """,
-        })
+            }
+        )
         source = "backend.app.namespace.y"
-        self.assertEqual(self.edges(graph), [
-            (source, "backend.app.namespace.helper"), (source, "backend.app.x"),
-        ])
+        self.assertEqual(
+            self.edges(graph),
+            [
+                (source, "backend.app.namespace.helper"),
+                (source, "backend.app.x"),
+            ],
+        )
         self.assertEqual(self.modules(graph)[source]["external_imports"], [])
-        self.assertEqual(graph["flows"][0]["steps"],
-                         [f"{source}:main", "backend.app.x:run"])
+        self.assertEqual(graph["flows"][0]["steps"], [f"{source}:main", "backend.app.x:run"])
 
     def test_package_grouping(self):
-        graph = self.analyze({
-            "top.py": "",
-            "src/pkg/__init__.py": "",
-            "src/pkg/namespace/m.py": "",
-            "services/pkg2/sub/__init__.py": "",
-            "services/pkg2/__init__.py": "",
-            "loose/m.py": "",
-        })
-        self.assertEqual({m["name"]: m["package"] for m in graph["modules"]}, {
-            "top": "", "pkg": "pkg", "pkg.namespace.m": "pkg",
-            "services.pkg2": "pkg2", "services.pkg2.sub": "pkg2", "loose.m": "loose",
-        })
+        graph = self.analyze(
+            {
+                "top.py": "",
+                "src/pkg/__init__.py": "",
+                "src/pkg/namespace/m.py": "",
+                "services/pkg2/sub/__init__.py": "",
+                "services/pkg2/__init__.py": "",
+                "loose/m.py": "",
+            }
+        )
+        self.assertEqual(
+            {m["name"]: m["package"] for m in graph["modules"]},
+            {
+                "top": "",
+                "pkg": "pkg",
+                "pkg.namespace.m": "pkg",
+                "services.pkg2": "pkg2",
+                "services.pkg2.sub": "pkg2",
+                "loose.m": "loose",
+            },
+        )
 
     def test_skipped_directories(self):
-        graph = self.analyze({
-            "keep.py": "import dropped",
-            **{f"{d}/dropped.py": "" for d in (
-                ".git", ".venv", "venv", "env", "ENV", "__pycache__", "node_modules",
-                ".rw2-clones", ".hidden", "build", "dist", "site-packages", "htmlcov",
-                "demo.egg-info")},
-        })
+        graph = self.analyze(
+            {
+                "keep.py": "import dropped",
+                **{
+                    f"{d}/dropped.py": ""
+                    for d in (
+                        ".git",
+                        ".venv",
+                        "venv",
+                        "env",
+                        "ENV",
+                        "__pycache__",
+                        "node_modules",
+                        ".rw2-clones",
+                        ".hidden",
+                        "build",
+                        "dist",
+                        "site-packages",
+                        "htmlcov",
+                        "demo.egg-info",
+                    )
+                },
+            }
+        )
         self.assertEqual(list(self.modules(graph)), ["keep"])
         self.assertEqual(graph["dependencies"], [])
 
     def test_cycles(self):
-        graph = self.analyze({
-            "a.py": "import b",
-            "b.py": "import c",
-            "c.py": "import a",
-            "d.py": "import a",
-        })
+        graph = self.analyze(
+            {
+                "a.py": "import b",
+                "b.py": "import c",
+                "c.py": "import a",
+                "d.py": "import a",
+            }
+        )
         self.assertEqual(graph["cycles"], [["a", "b", "c"]])
 
     def test_type_checking_and_lazy_imports_are_not_cycles(self):
-        graph = self.analyze({
-            "a.py": """
+        graph = self.analyze(
+            {
+                "a.py": """
                 from typing import TYPE_CHECKING
                 if TYPE_CHECKING:
                     import b
@@ -137,24 +180,27 @@ class TestImports(AnalyzerTestCase):
                     import c
                     return c
             """,
-            "b.py": "import a",
-            "c.py": "import a",
-        })
+                "b.py": "import a",
+                "c.py": "import a",
+            }
+        )
         self.assertEqual(graph["cycles"], [])
         self.assertIn(("a", "b"), self.edges(graph))
         self.assertIn(("a", "c"), self.edges(graph))
 
     def test_not_type_checking_else_branch_is_not_a_cycle(self):
-        graph = self.analyze({
-            "a.py": """
+        graph = self.analyze(
+            {
+                "a.py": """
                 import typing
                 if not typing.TYPE_CHECKING:
                     x = 1
                 else:
                     import b
             """,
-            "b.py": "import a",
-        })
+                "b.py": "import a",
+            }
+        )
         self.assertEqual(graph["cycles"], [])
 
     def test_atlas_itself_has_no_cycles(self):
@@ -166,18 +212,23 @@ class TestPackageExports(AnalyzerTestCase):
     """A name bound by ``__init__.py`` wins over a same-named submodule."""
 
     def check(self, initializer, consumer, **extra):
-        graph = self.analyze({
-            "pkg/__init__.py": initializer,
-            "pkg/service.py": "def run():\n    pass",
-            "pkg/run.py": "import cli",
-            "cli.py": consumer + "\n",
-            **extra,
-        })
+        graph = self.analyze(
+            {
+                "pkg/__init__.py": initializer,
+                "pkg/service.py": "def run():\n    pass",
+                "pkg/run.py": "import cli",
+                "cli.py": consumer + "\n",
+                **extra,
+            }
+        )
         return graph, self.flows(graph)["main() (cli)"]["steps"]
 
     def test_exported_function(self):
-        for initializer in ("from pkg.service import run", "from .service import run",
-                            "from .service import *"):
+        for initializer in (
+            "from pkg.service import run",
+            "from .service import run",
+            "from .service import *",
+        ):
             for consumer in (
                 "from pkg import run\ndef main():\n    run()",
                 "import pkg\ndef main():\n    pkg.run()",
@@ -192,22 +243,31 @@ class TestPackageExports(AnalyzerTestCase):
 
     def test_submodule_when_not_exported(self):
         for initializer in (
-            "", "from . import run", "from pkg import run", "import pkg.run as run",
-            "run: object", "__all__ = []\nfrom .hidden import *",
+            "",
+            "from . import run",
+            "from pkg import run",
+            "import pkg.run as run",
+            "run: object",
+            "__all__ = []\nfrom .hidden import *",
         ):
             with self.subTest(initializer=initializer):
                 graph, steps = self.check(
-                    initializer, "from pkg import run\ndef main():\n    run.go()",
-                    **{"pkg/run.py": "import cli\ndef go():\n    pass",
-                       "pkg/hidden.py": "__all__ = []\ndef run():\n    pass"})
+                    initializer,
+                    "from pkg import run\ndef main():\n    run.go()",
+                    **{
+                        "pkg/run.py": "import cli\ndef go():\n    pass",
+                        "pkg/hidden.py": "__all__ = []\ndef run():\n    pass",
+                    },
+                )
                 self.assertEqual(steps, ["cli:main", "pkg.run:go"])
                 self.assertIn(("cli", "pkg.run"), self.edges(graph))
                 self.assertEqual(graph["cycles"][0][0], "cli")
 
     def test_wildcard_import_in_the_caller(self):
-        graph = self.analyze({
-            "pkg/__init__.py": "",
-            "pkg/service.py": """
+        graph = self.analyze(
+            {
+                "pkg/__init__.py": "",
+                "pkg/service.py": """
                 def run():
                     pass
 
@@ -218,8 +278,8 @@ class TestPackageExports(AnalyzerTestCase):
                     def work(self):
                         pass
             """,
-            "pkg/limited.py": "__all__ = []\ndef hidden():\n    pass",
-            "cli.py": """
+                "pkg/limited.py": "__all__ = []\ndef hidden():\n    pass",
+                "cli.py": """
                 from pkg.service import *
                 from pkg.limited import *
 
@@ -229,16 +289,24 @@ class TestPackageExports(AnalyzerTestCase):
                     _private()
                     hidden()
             """,
-        })
-        self.assertEqual(self.flows(graph)["main() (cli)"]["steps"], [
-            "cli:main", "pkg.service:run", "pkg.service:Worker",
-            "pkg.service:Worker.work",
-        ])
+            }
+        )
+        self.assertEqual(
+            self.flows(graph)["main() (cli)"]["steps"],
+            [
+                "cli:main",
+                "pkg.service:run",
+                "pkg.service:Worker",
+                "pkg.service:Worker.work",
+            ],
+        )
 
     def test_circular_star_imports_terminate(self):
         graph, steps = self.check(
-            "from .a import *", "from pkg import run\ndef main():\n    run()",
-            **{"pkg/a.py": "from pkg import *"})
+            "from .a import *",
+            "from pkg import run\ndef main():\n    run()",
+            **{"pkg/a.py": "from pkg import *"},
+        )
         self.assertEqual(steps, ["cli:main"])
 
 
@@ -254,8 +322,7 @@ class TestLayers(AnalyzerTestCase):
             "tests.test_service": "other",
         }
         graph = self.analyze({name.replace(".", "/") + ".py": "" for name in expected})
-        self.assertEqual(
-            {m["name"]: m["layer"] for m in graph["modules"]}, expected)
+        self.assertEqual({m["name"]: m["layer"] for m in graph["modules"]}, expected)
 
 
 class TestFlows(AnalyzerTestCase):
@@ -328,20 +395,31 @@ class TestFlows(AnalyzerTestCase):
 
     def test_http_routes(self):
         flows = self.flows(self.analyze(self.FILES))
-        self.assertEqual(flows["GET /users"], {
-            "kind": "http_route",
-            "label": "GET /users",
-            "module": "app.routes",
-            "entrypoint": "app.routes:list_users",
-            "steps": [
-                "app.routes:list_users", "app.service:UserService.all",
-                "app.service:Base.audit", "app.repo:fetch",
+        self.assertEqual(
+            flows["GET /users"],
+            {
+                "kind": "http_route",
+                "label": "GET /users",
+                "module": "app.routes",
+                "entrypoint": "app.routes:list_users",
+                "steps": [
+                    "app.routes:list_users",
+                    "app.service:UserService.all",
+                    "app.service:Base.audit",
+                    "app.repo:fetch",
+                ],
+            },
+        )
+        self.assertEqual(
+            flows["DELETE /users/{uid}"]["steps"],
+            [
+                "app.routes:delete_user",
+                "app.repo:remove",
+                "app.repo:fetch",
+                "app.service:ping",
+                "app.service:pong",
             ],
-        })
-        self.assertEqual(flows["DELETE /users/{uid}"]["steps"], [
-            "app.routes:delete_user", "app.repo:remove", "app.repo:fetch",
-            "app.service:ping", "app.service:pong",
-        ])
+        )
         self.assertEqual(flows["GET,POST /f"]["entrypoint"], "app.routes:create_app.index")
         self.assertEqual(len([f for f in flows.values() if f["kind"] == "http_route"]), 3)
 
@@ -369,14 +447,22 @@ class TestFlows(AnalyzerTestCase):
             def trace():
                 pass
         """})
-        self.assertEqual(sorted(self.flows(graph)), [
-            "GET /default", "GET,POST /items", "HEAD /h", "OPTIONS /o", "TRACE /t",
-        ])
+        self.assertEqual(
+            sorted(self.flows(graph)),
+            [
+                "GET /default",
+                "GET,POST /items",
+                "HEAD /h",
+                "OPTIONS /o",
+                "TRACE /t",
+            ],
+        )
 
     def test_router_and_blueprint_prefixes(self):
-        graph = self.analyze({
-            "app/__init__.py": "",
-            "app/users.py": """
+        graph = self.analyze(
+            {
+                "app/__init__.py": "",
+                "app/users.py": """
                 from fastapi import APIRouter
                 router = APIRouter(prefix="/users")
 
@@ -388,13 +474,13 @@ class TestFlows(AnalyzerTestCase):
                 def list_users():
                     pass
             """,
-            "app/api.py": """
+                "app/api.py": """
                 from fastapi import APIRouter
                 from .users import router as users_router
                 api_router = APIRouter(prefix="/v1")
                 api_router.include_router(users_router)
             """,
-            "app/web.py": """
+                "app/web.py": """
                 from flask import Blueprint
                 bp = Blueprint("web", __name__, url_prefix="/pages")
 
@@ -402,7 +488,7 @@ class TestFlows(AnalyzerTestCase):
                 def home():
                     pass
             """,
-            "app/main.py": """
+                "app/main.py": """
                 from fastapi import FastAPI
                 from flask import Flask
                 from . import api, web
@@ -411,31 +497,36 @@ class TestFlows(AnalyzerTestCase):
                 flask_app = Flask(__name__)
                 flask_app.register_blueprint(web.bp, url_prefix="/site")
             """,
-        })
+            }
+        )
         routes = sorted(f["label"] for f in graph["flows"] if f["kind"] == "http_route")
-        self.assertEqual(routes, [
-            "GET /api/v1/users/",
-            "GET /api/v1/users/{uid}",
-            "GET /site/pages/home",
-        ])
+        self.assertEqual(
+            routes,
+            [
+                "GET /api/v1/users/",
+                "GET /api/v1/users/{uid}",
+                "GET /site/pages/home",
+            ],
+        )
 
     def test_pyproject_scripts_and_click_commands(self):
-        graph = self.analyze({
-            "pyproject.toml": """
+        graph = self.analyze(
+            {
+                "pyproject.toml": """
                 [project]
                 name = "demo"
                 [project.scripts]
                 mytool = "demo.runner:start"
                 mytool-alias = "demo.runner:start"
             """,
-            "src/demo/__init__.py": "",
-            "src/demo/core.py": "def work():\n    pass",
-            "src/demo/runner.py": """
+                "src/demo/__init__.py": "",
+                "src/demo/core.py": "def work():\n    pass",
+                "src/demo/runner.py": """
                 from .core import work
                 def start():
                     work()
             """,
-            "src/demo/commands.py": """
+                "src/demo/commands.py": """
                 import click
                 from .core import work
 
@@ -447,22 +538,30 @@ class TestFlows(AnalyzerTestCase):
                 def build_cmd():
                     work()
             """,
-        })
+            }
+        )
         flows = self.flows(graph)
-        self.assertEqual(flows["mytool (demo.runner)"]["steps"],
-                         ["demo.runner:start", "demo.core:work"])
+        self.assertEqual(
+            flows["mytool (demo.runner)"]["steps"], ["demo.runner:start", "demo.core:work"]
+        )
         self.assertNotIn("mytool-alias (demo.runner)", flows)
-        self.assertEqual(flows["build (demo.commands)"]["steps"],
-                         ["demo.commands:build_cmd", "demo.core:work"])
+        self.assertEqual(
+            flows["build (demo.commands)"]["steps"], ["demo.commands:build_cmd", "demo.core:work"]
+        )
         self.assertIn("cli (demo.commands)", flows)
         self.assertEqual(self.modules(graph)["demo.runner"]["layer"], "entrypoint")
         self.assertEqual(self.modules(graph)["demo.commands"]["layer"], "entrypoint")
 
     def test_cli_entrypoints(self):
         flows = self.flows(self.analyze(self.FILES))
-        self.assertEqual(flows["__main__ (app.__main__)"]["steps"], [
-            "app.__main__:__main__", "app.cli:main", "app.cli:helper",
-        ])
+        self.assertEqual(
+            flows["__main__ (app.__main__)"]["steps"],
+            [
+                "app.__main__:__main__",
+                "app.cli:main",
+                "app.cli:helper",
+            ],
+        )
         self.assertEqual(flows["__main__ (app.cli)"]["kind"], "cli_entrypoint")
 
     def test_unreachable_main_branches_are_not_traced(self):
@@ -484,20 +583,28 @@ class TestFlows(AnalyzerTestCase):
                 if filename == "run.py" and not code.startswith("if __name__ =="):
                     continue
                 with self.subTest(code=code, filename=filename):
-                    graph = self.analyze({
-                        "work.py": work,
-                        filename: f"from work import main, imported_only\n{code}\n",
-                    })
+                    graph = self.analyze(
+                        {
+                            "work.py": work,
+                            filename: f"from work import main, imported_only\n{code}\n",
+                        }
+                    )
                     name = filename.removesuffix(".py")
                     self.assertEqual(
                         self.flows(graph)[f"__main__ ({name})"]["steps"],
-                        [f"{name}:__main__", "work:main"])
+                        [f"{name}:__main__", "work:main"],
+                    )
 
     def test_max_depth(self):
         flows = self.flows(self.analyze(self.FILES, max_depth=1))
-        self.assertEqual(flows["DELETE /users/{uid}"]["steps"], [
-            "app.routes:delete_user", "app.repo:remove", "app.service:ping",
-        ])
+        self.assertEqual(
+            flows["DELETE /users/{uid}"]["steps"],
+            [
+                "app.routes:delete_user",
+                "app.repo:remove",
+                "app.service:ping",
+            ],
+        )
 
     def test_parameters_shadow_module_names(self):
         graph = self.analyze({"m.py": """
@@ -534,9 +641,14 @@ class TestChosenCommands(AnalyzerTestCase):
         code = textwrap.dedent(self.CLI) + textwrap.dedent(extra) + "\ndef main(argv):\n"
         code += textwrap.indent(textwrap.dedent(main), "    ")
         graph = self.analyze({"cli.py": code, **{f"{k}.py": v for k, v in files.items()}})
-        return [(flow["label"].removeprefix("main() (cli)"),
-                 [step.removeprefix("cli:") for step in flow["steps"][1:]])
-                for flow in graph["flows"] if flow["module"] == "cli"]
+        return [
+            (
+                flow["label"].removeprefix("main() (cli)"),
+                [step.removeprefix("cli:") for step in flow["steps"][1:]],
+            )
+            for flow in graph["flows"]
+            if flow["module"] == "cli"
+        ]
 
     INIT = (": _init", ["_init", "save"])
     CHECK = (": _check", ["_check", "lint"])
@@ -544,13 +656,16 @@ class TestChosenCommands(AnalyzerTestCase):
     UNKNOWN = [("", [])]
 
     def test_one_flow_per_command_in_source_order(self):
-        self.assertEqual(self.steps("""
+        self.assertEqual(
+            self.steps("""
             parser, run = _parser, _analyze
             if argv and argv[0] in _COMMANDS:
                 parser, run = _COMMANDS[argv[0]]
             args = parser().parse_args(argv)
             return run(args)
-        """), [self.ANALYZE, self.INIT, self.CHECK])
+        """),
+            [self.ANALYZE, self.INIT, self.CHECK],
+        )
 
     def test_supported_choices(self):
         both = [self.INIT, self.CHECK]
@@ -559,13 +674,17 @@ class TestChosenCommands(AnalyzerTestCase):
             ("run = _RUN.get(argv[0])\nif run:\n    run(argv)", both),
             ("run = _RUN.get(argv[0], None)\nrun(argv)", both),
             ("run = _RUN.get(argv[0], _analyze)\nrun(argv)", [*both, self.ANALYZE]),
-            ("_, run = _COMMANDS.get(argv[0], (_parser, _analyze))\nrun(argv)",
-             [*both, self.ANALYZE]),
+            (
+                "_, run = _COMMANDS.get(argv[0], (_parser, _analyze))\nrun(argv)",
+                [*both, self.ANALYZE],
+            ),
             ("_RUN[argv[0]](argv)", both),
             ("_RUN.get(argv[0])(argv)", both),
             ("run: object\nif argv:\n    run = _init\nelse:\n    run = _check\nrun(argv)", both),
-            ("run = _RUN[argv[0]]\ndef inner():\n    run(argv)\ninner()",
-             [(label, ["main.inner", *steps]) for label, steps in both]),
+            (
+                "run = _RUN[argv[0]]\ndef inner():\n    run(argv)\ninner()",
+                [(label, ["main.inner", *steps]) for label, steps in both],
+            ),
             # Only one function is possible: a direct call.
             ("run = _init\nrun(argv)", [("", self.INIT[1])]),
             ("run = _init\nif argv:\n    run = _init\nrun(argv)", [("", self.INIT[1])]),
@@ -575,8 +694,10 @@ class TestChosenCommands(AnalyzerTestCase):
             ("run = _RUN.get('check', _analyze)\nrun(argv)", [("", self.CHECK[1])]),
             ("run = _RUN.get('check', argv)\nrun(argv)", [("", self.CHECK[1])]),
             ("_RUN.get('check', _analyze)(argv)", [("", self.CHECK[1])]),
-            ("_, run = _COMMANDS.get('check', (_parser, _analyze))\nrun(argv)",
-             [("", self.CHECK[1])]),
+            (
+                "_, run = _COMMANDS.get('check', (_parser, _analyze))\nrun(argv)",
+                [("", self.CHECK[1])],
+            ),
             ("run = _RUN.get('missing', _analyze)\nrun(argv)", [("", self.ANALYZE[1])]),
         ):
             with self.subTest(main=main):
@@ -597,7 +718,8 @@ class TestChosenCommands(AnalyzerTestCase):
         ):
             with self.subTest(table=table, key=key):
                 self.assertEqual(
-                    self.steps(f"T.get({key}, _analyze)(argv)", f"T = {table}"), expected)
+                    self.steps(f"T.get({key}, _analyze)(argv)", f"T = {table}"), expected
+                )
 
     def test_anything_unknown_is_not_followed(self):
         for main in (
@@ -636,8 +758,14 @@ class TestChosenCommands(AnalyzerTestCase):
         ):
             with self.subTest(extra=extra):
                 self.assertEqual(self.steps("_RUN[argv[0]](argv)", extra), self.UNKNOWN)
-        for table in ("{**_RUN}", "{'a': _init, 'b': print}", "{'a': lambda: 0}", "{}",
-                      "dict(a=_init)", "{'a': [_init]}"):
+        for table in (
+            "{**_RUN}",
+            "{'a': _init, 'b': print}",
+            "{'a': lambda: 0}",
+            "{}",
+            "dict(a=_init)",
+            "{'a': [_init]}",
+        ):
             with self.subTest(table=table):
                 self.assertEqual(self.steps("T[argv[0]](argv)", f"T = {table}"), self.UNKNOWN)
 
@@ -649,9 +777,12 @@ class TestChosenCommands(AnalyzerTestCase):
                 self.assertEqual(self.steps(main, table=table), expected)
                 # Another module's table of the same name is another table.
                 self.assertEqual(
-                    self.steps(main, table=table, other="T = {}\nT['x'] = 1"), expected)
-                for change in ("import table\ntable.T['x'] = print",
-                               "def f():\n    from table import T as t\n    t.update(x=print)"):
+                    self.steps(main, table=table, other="T = {}\nT['x'] = 1"), expected
+                )
+                for change in (
+                    "import table\ntable.T['x'] = print",
+                    "def f():\n    from table import T as t\n    t.update(x=print)",
+                ):
                     self.assertEqual(self.steps(main, table=table, plugin=change), self.UNKNOWN)
 
     def test_splits_at_the_call_that_reaches_most(self):
@@ -660,7 +791,9 @@ class TestChosenCommands(AnalyzerTestCase):
             def small(): pass
             def tiny(): pass
         """
-        self.assertEqual(self.steps("""
+        self.assertEqual(
+            self.steps(
+                """
             first = small
             if argv: first = tiny
             first()
@@ -668,26 +801,39 @@ class TestChosenCommands(AnalyzerTestCase):
             if argv: second = big
             second()
             lint()
-        """, extra), [(": tiny", ["tiny", "lint"]),
-                      (": big", ["big", "_analyze", "load", "save", "lint"])])
-        self.assertEqual(self.steps("""
+        """,
+                extra,
+            ),
+            [(": tiny", ["tiny", "lint"]), (": big", ["big", "_analyze", "load", "save", "lint"])],
+        )
+        self.assertEqual(
+            self.steps(
+                """
             first = small
             if argv: first = tiny
             second = _parser
             if argv: second = lint
             first()
             second()
-        """, extra), [(": small", ["small"]), (": tiny", ["tiny"])])
+        """,
+                extra,
+            ),
+            [(": small", ["small"]), (": tiny", ["tiny"])],
+        )
 
     def test_depth_bounds_the_choice(self):
-        graph = self.analyze({"m.py": """
+        graph = self.analyze(
+            {"m.py": """
             def a(): b()
             def b(): pass
             T = {1: a, 2: b}
             def main(x): T[x]()
-        """}, max_depth=1)
-        self.assertEqual([f["steps"] for f in graph["flows"]], [["m:main", "m:a"],
-                                                                ["m:main", "m:b"]])
+        """},
+            max_depth=1,
+        )
+        self.assertEqual(
+            [f["steps"] for f in graph["flows"]], [["m:main", "m:a"], ["m:main", "m:b"]]
+        )
         flows = analyze_repo(self.root, max_depth=0).flows
         self.assertEqual([(f.label, f.steps) for f in flows], [("main() (m)", ("m:main",))])
 
@@ -699,10 +845,17 @@ class TestChosenCommands(AnalyzerTestCase):
             if __name__ == "__main__":
                 T[input()]()
         """})
-        self.assertEqual([(f["label"], f["steps"]) for f in graph["flows"]], [
-            ("__main__ (m): a", ["m:__main__", "m:a"]),
-            ("__main__ (m): b", ["m:__main__", "m:b"])])
-        self.assertEqual(self.steps("Tool().start()", """
+        self.assertEqual(
+            [(f["label"], f["steps"]) for f in graph["flows"]],
+            [
+                ("__main__ (m): a", ["m:__main__", "m:a"]),
+                ("__main__ (m): b", ["m:__main__", "m:b"]),
+            ],
+        )
+        self.assertEqual(
+            self.steps(
+                "Tool().start()",
+                """
             class Tool:
                 @property
                 def handler(self): return print
@@ -712,7 +865,10 @@ class TestChosenCommands(AnalyzerTestCase):
                     run()
                     walk = self.go
                     walk()
-        """), [("", ["Tool", "Tool.start", "Tool.go"])])
+        """,
+            ),
+            [("", ["Tool", "Tool.start", "Tool.go"])],
+        )
 
 
 class TestGitignore(AnalyzerTestCase):
@@ -750,31 +906,33 @@ class TestGitignore(AnalyzerTestCase):
         self.check("x/\n!keep.py\n", ["x/keep.py", "keep.py"], ["keep.py"])
 
     def test_default_skips_stay_active(self):
-        self.check("!venv/\n!node_modules/\n",
-                   ["venv/a.py", "node_modules/b.py", "c.py"], ["c.py"])
+        self.check("!venv/\n!node_modules/\n", ["venv/a.py", "node_modules/b.py", "c.py"], ["c.py"])
 
     def test_nested_gitignore_files(self):
-        graph = self.analyze({
-            ".gitignore": "*.py\n",
-            "drop.py": "",
-            "x/.gitignore": "!keep.py\n",
-            "x/drop.py": "",
-            "x/keep.py": "",
-            "y/.gitignore": "ignored.py\n",
-            "y/ignored.py": "",
-        })
+        graph = self.analyze(
+            {
+                ".gitignore": "*.py\n",
+                "drop.py": "",
+                "x/.gitignore": "!keep.py\n",
+                "x/drop.py": "",
+                "x/keep.py": "",
+                "y/.gitignore": "ignored.py\n",
+                "y/ignored.py": "",
+            }
+        )
         self.assertEqual([m["path"] for m in graph["modules"]], ["x/keep.py"])
         # A nested .gitignore does not affect sibling directories.
-        graph2 = self.analyze({
-            "x/.gitignore": "*.py\n",
-            "x/a.py": "",
-            "y/b.py": "",
-        })
+        graph2 = self.analyze(
+            {
+                "x/.gitignore": "*.py\n",
+                "x/a.py": "",
+                "y/b.py": "",
+            }
+        )
         self.assertEqual([m["path"] for m in graph2["modules"]], ["y/b.py"])
 
     def test_pathological_pattern_is_fast(self):
-        self.check("*a" * 60 + "b\n" + "**/" * 60 + "b\n",
-                   ["a" * 100 + ".py"], ["a" * 100 + ".py"])
+        self.check("*a" * 60 + "b\n" + "**/" * 60 + "b\n", ["a" * 100 + ".py"], ["a" * 100 + ".py"])
 
 
 class TestRobustness(AnalyzerTestCase):
@@ -788,8 +946,10 @@ class TestRobustness(AnalyzerTestCase):
         self.analyze({"empty.py": "", "bad.py": "def (:\n\n", "open.py": "a = 1\nb = 2"})
         (self.root / "crlf.py").write_bytes(b"a = 1\r\n\r\nb = '\x0c'\r\n")
         graph = analyze_repo(self.root).to_dict()
-        self.assertEqual({m["path"]: m["lines"] for m in graph["modules"]},
-                         {"empty.py": 0, "bad.py": 2, "open.py": 2, "crlf.py": 3})
+        self.assertEqual(
+            {m["path"]: m["lines"] for m in graph["modules"]},
+            {"empty.py": 0, "bad.py": 2, "open.py": 2, "crlf.py": 3},
+        )
 
     def test_target_code_is_not_executed(self):
         self.analyze({"boom.py": "open(__file__ + '.ran', 'w')"})

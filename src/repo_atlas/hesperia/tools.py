@@ -4,6 +4,7 @@ A repository is untrusted and so is what an agent asks for. Files are only read 
 repository, never through a link, and secrets are removed from everything that is returned,
 including the messages of errors.
 """
+
 from __future__ import annotations
 
 import codecs
@@ -15,9 +16,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path, PureWindowsPath
+from typing import Any, cast
 
-from repo_atlas.analyzer import _ignore_rules, _IgnoreRule, _is_ignored_in_levels, analyze_repo
-from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.analyzer import _ignore_rules, _is_ignored_in_levels, analyze_repo
+from repo_atlas.brief import AtlasBrief, _check_positive, load_brief
 from repo_atlas.calypso import build_llm_context
 from repo_atlas.design import (
     BUILTIN_PRESETS,
@@ -38,11 +40,6 @@ _MAX_FILE_READS = 12
 _MAX_BYTES = 16_384
 _LOOKAHEAD_BYTES = 16_384  # read past a cut, to recognize a secret that spans it
 _CHUNK_BYTES = 1 << 20
-
-
-def _check_positive(name: str, value: object) -> None:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{name} must be a positive integer, not {value!r}")
 
 
 # -- secrets ---------------------------------------------------------------
@@ -84,7 +81,8 @@ _SECRET = re.compile(
     r"[^\s\"'\\<>${}]{8,}(?=\\?[\"'])"
     r"|(?P<env>(?:PASSW(?:OR)?D|SECRET(?:_KEY)?|(?:API|ACCESS|PRIVATE)_KEY|TOKEN)=)"
     r"[^\s\"'\\()\[\]<>${},;]{6,}(?=[\s\\<\"']|\Z)",
-    re.DOTALL)
+    re.DOTALL,
+)
 
 
 def redact_secrets(text: str) -> str:
@@ -97,12 +95,13 @@ def redact_secrets(text: str) -> str:
 
 def _redact(text: str, end: int) -> str:
     """The first ``end`` characters without secrets, even one that goes on after them."""
-    parts, position = [], 0
+    parts: list[str] = []
+    position = 0
     for match in _SECRET.finditer(text):
         if match.start() >= end:
             break
         kept = match[match.lastgroup] if match.lastgroup else ""  # what tells of the secret
-        parts += (text[position:match.start()], kept, _REDACTED)
+        parts += (text[position : match.start()], kept, _REDACTED)
         position = match.end()
     return "".join([*parts, text[position:end]])
 
@@ -110,14 +109,19 @@ def _redact(text: str, end: int) -> str:
 def _redacted[T](value: T) -> T:
     """A copy of a JSON value or a dataclass in which no text has a secret."""
     if isinstance(value, str):
-        return redact_secrets(value)
+        return cast(T, redact_secrets(value))
     if isinstance(value, dict):
-        return {_redacted(key): _redacted(item) for key, item in value.items()}
+        return cast(T, {_redacted(key): _redacted(item) for key, item in value.items()})
     if isinstance(value, (list, tuple, set, frozenset)):
-        return type(value)(map(_redacted, value))
-    if is_dataclass(value):
-        return replace(value, **{field.name: _redacted(getattr(value, field.name))
-                                 for field in fields(value)})
+        return cast(T, type(value)(map(_redacted, value)))
+    if is_dataclass(value) and not isinstance(value, type):
+        return cast(
+            T,
+            replace(
+                cast(Any, value),
+                **{field.name: _redacted(getattr(value, field.name)) for field in fields(value)},
+            ),
+        )
     return value
 
 
@@ -134,13 +138,43 @@ def _redacted_errors() -> Iterator[None]:
 
 # In lower case, of files and of folders.
 _SENSITIVE_NAMES = (
-    ".env", ".env.*", "*.env", ".envrc", "*credentials*",
-    "secret.yaml", "secret.yml", "secret.json", "secret.toml",
-    "secrets.yaml", "secrets.yml", "secrets.json", "secrets.toml",
-    "*.pem", "*.key", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
-    "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".ssh", ".aws", ".gnupg",
-    ".npmrc", ".pypirc", ".netrc", "_netrc", ".pgpass", ".htpasswd",
-    "*.tfstate", "*.tfstate.*", "*.tfvars",
+    ".env",
+    ".env.*",
+    "*.env",
+    ".envrc",
+    "*credentials*",
+    "secret.yaml",
+    "secret.yml",
+    "secret.json",
+    "secret.toml",
+    "secrets.yaml",
+    "secrets.yml",
+    "secrets.json",
+    "secrets.toml",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "*.ppk",
+    "*.jks",
+    "*.keystore",
+    "*.kdbx",
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "_netrc",
+    ".pgpass",
+    ".htpasswd",
+    "*.tfstate",
+    "*.tfstate.*",
+    "*.tfvars",
 )
 
 
@@ -157,7 +191,9 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
         raise ValueError(f"refused {rel_path!r}: the path must be relative to the repository")
     if ".." in asked.parts:
         raise ValueError(f"refused {rel_path!r}: the path must not contain '..'")
-    path, parts, levels = root, (), []
+    path = root
+    parts: tuple[str, ...] = ()
+    levels = []
     for index, part in enumerate(asked.parts, 1):
         levels.append(_ignore_rules(path))
         entry = _entry(path, part)
@@ -167,8 +203,9 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
         parts += (entry.name,)
         attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
         if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or _is_link(path):
-            raise ValueError(f"refused {rel_path!r}: it is or goes through a link or another "
-                             "reparse point")
+            raise ValueError(
+                f"refused {rel_path!r}: it is or goes through a link or another " "reparse point"
+            )
         name = entry.name.lower()
         if name == ".git" or any(fnmatch.fnmatchcase(name, p) for p in _SENSITIVE_NAMES):
             raise ValueError(f"refused {rel_path!r}: it may contain credentials")
@@ -184,8 +221,10 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
 
 def _entry(folder: Path, name: str) -> os.DirEntry[str] | None:
     with os.scandir(folder) as entries:
-        return next((entry for entry in entries
-                     if os.path.normcase(entry.name) == os.path.normcase(name)), None)
+        return next(
+            (entry for entry in entries if os.path.normcase(entry.name) == os.path.normcase(name)),
+            None,
+        )
 
 
 @_redacted_errors()
@@ -209,10 +248,12 @@ def read_repo_file(repo_root: Path, rel_path: str, *, max_bytes: int = _MAX_BYTE
     truncated = len(data) > max_bytes
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     start = decoder.decode(data[:max_bytes], final=not truncated)
-    return {"path": redact_secrets(name),
-            "content": _redact(data.decode("utf-8", errors="replace"), len(start)),
-            "truncated": truncated,
-            "bytes_read": min(len(data), max_bytes) - len(decoder.getstate()[0])}
+    return {
+        "path": redact_secrets(name),
+        "content": _redact(data.decode("utf-8", errors="replace"), len(start)),
+        "truncated": truncated,
+        "bytes_read": min(len(data), max_bytes) - len(decoder.getstate()[0]),
+    }
 
 
 # -- tools -----------------------------------------------------------------
@@ -227,10 +268,15 @@ class AtlasToolset:
     """
 
     @_redacted_errors()
-    def __init__(self, repo_root: Path, *, max_file_reads: int = _MAX_FILE_READS,
-                 max_bytes_per_file: int = _MAX_BYTES,
-                 session: AtlasSession | None = None,
-                 graph: RepoGraph | None = None) -> None:
+    def __init__(
+        self,
+        repo_root: Path,
+        *,
+        max_file_reads: int = _MAX_FILE_READS,
+        max_bytes_per_file: int = _MAX_BYTES,
+        session: AtlasSession | None = None,
+        graph: RepoGraph | None = None,
+    ) -> None:
         _check_positive("max_file_reads", max_file_reads)
         _check_positive("max_bytes_per_file", max_bytes_per_file)
         self._root = _resolve_local(Path(repo_root))
@@ -250,8 +296,9 @@ class AtlasToolset:
     @_redacted_errors()
     def get_context(self) -> dict:
         """What is known about the repository, see ``build_llm_context``."""
-        return _redacted(build_llm_context(
-            self._root, session=self._session, graph=self._get_graph()))
+        return _redacted(
+            build_llm_context(self._root, session=self._session, graph=self._get_graph())
+        )
 
     @_redacted_errors()
     def read_repo_file(self, rel_path: str) -> dict:
@@ -273,9 +320,16 @@ class AtlasToolset:
     def validate_arch(self, spec: dict | None = None, *, strict: bool = False) -> dict:
         """Check a blueprint, by default the repository's own, see ``validate_arch_spec``."""
         # The agent knows the names of the session; the repository's own file has the others.
-        return _redacted(validate_arch_spec(
-            self._root, spec, strict=strict, session=self._session,
-            session_names=spec is not None, graph=self._get_graph()).to_dict())
+        return _redacted(
+            validate_arch_spec(
+                self._root,
+                spec,
+                strict=strict,
+                session=self._session,
+                session_names=spec is not None,
+                graph=self._get_graph(),
+            ).to_dict()
+        )
 
     @_redacted_errors()
     def build_atlas(self, brief: dict | None = None) -> dict[str, str]:
@@ -283,10 +337,13 @@ class AtlasToolset:
         chosen = self._brief() if brief is None else AtlasBrief.from_dict(brief)
         profile = self._profile(chosen.design)
         # Before rendering, as escaped text would hide a secret.
-        content = _redacted(load_content(
-            self._root, brief=chosen, session=self._session, graph=self._get_graph()))
-        return {name: text if name.endswith(".json") else redact_secrets(text)
-                for name, text in render_reports(content, profile).items()}
+        content = _redacted(
+            load_content(self._root, brief=chosen, session=self._session, graph=self._get_graph())
+        )
+        return {
+            name: text if name.endswith(".json") else redact_secrets(text)
+            for name, text in render_reports(content, profile).items()
+        }
 
     @_redacted_errors()
     def check_style(self, content: str, design: str | None = None) -> dict:
@@ -295,8 +352,9 @@ class AtlasToolset:
             raise ValueError("content must be a string")
         profile = self._profile(self._brief().design if design is None else design)
         violations = [violation.to_dict() for violation in lint_artifact(content, profile)]
-        return _redacted({"valid": not violations, "profile": profile.name,
-                          "violations": violations})
+        return _redacted(
+            {"valid": not violations, "profile": profile.name, "violations": violations}
+        )
 
     def _brief(self) -> AtlasBrief:
         return load_brief(repo_root=self._root)
@@ -322,8 +380,9 @@ class AtlasToolset:
             if PureWindowsPath(parent).anchor:
                 raise ValueError(f"refused {parent!r}: the path must be relative")
             opened = _resolve_local(path.parent / parent)  # as the loader does
-            path, name = _locate(self._root, os.path.normpath(
-                os.path.join(os.path.dirname(name), parent)))
+            path, name = _locate(
+                self._root, os.path.normpath(os.path.join(os.path.dirname(name), parent))
+            )
             if opened != path:  # a link before a '..' leads somewhere else
                 raise ValueError(f"refused {parent!r}: it goes through a link")
         return load_profile(first)

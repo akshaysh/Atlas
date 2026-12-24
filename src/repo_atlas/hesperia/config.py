@@ -3,6 +3,7 @@
 The local backends use the subscription that their command line is logged in to, and the
 hosted one uses AWS IAM. No setting takes a key, so none can be billed or leaked.
 """
+
 from __future__ import annotations
 
 import os
@@ -11,9 +12,9 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from repo_atlas.brief import _check_choice, _read_json
+from repo_atlas.brief import _check_choice, _check_positive, _read_json
 from repo_atlas.design import _resolve_local
-from repo_atlas.hesperia.tools import _check_positive, redact_secrets
+from repo_atlas.hesperia.tools import redact_secrets
 from repo_atlas.system_map import _load, _object, _text
 
 BACKENDS = ("claude-cli", "codex-cli", "bedrock-strands")
@@ -29,13 +30,16 @@ _ENVIRONMENT = {
 }
 # Names of static credentials, however they are spelled: api_key, openaiApiKey, ...
 _CREDENTIAL_KEY = re.compile(r"apikey|accesskey|secret|token|password|credential")
-_NO_KEYS = ("static keys are not accepted: log in to the command line of the backend, "
-            "or use an AWS profile or role")
+_NO_KEYS = (
+    "static keys are not accepted: log in to the command line of the backend, "
+    "or use an AWS profile or role"
+)
 
 
 @dataclass(frozen=True)
 class AgentConfig:
     """Raises ``ValueError`` if constructed with an invalid value."""
+
     backend: str = "claude-cli"
     profile: str | None = None
     bedrock_model_id: str = "us.anthropic.claude-sonnet-5-6"
@@ -72,8 +76,9 @@ class AgentConfig:
         return asdict(self)
 
 
-def load_agent_config(path: str | Path | None = None, *,
-                      env: Mapping[str, str] | None = None) -> AgentConfig:
+def load_agent_config(
+    path: str | Path | None = None, *, env: Mapping[str, str] | None = None
+) -> AgentConfig:
     """Load a config.
 
     Without ``path``, ``.atlas-agent.json`` in the current directory is used if present,

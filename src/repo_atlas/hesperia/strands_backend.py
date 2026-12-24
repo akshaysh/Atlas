@@ -4,6 +4,7 @@ Strands is optional, and only imported when a blueprint is asked for. AWS is acc
 IAM role or the AWS profile of the process: there is no setting for a key, and a Bedrock API
 key in the environment is refused.
 """
+
 from __future__ import annotations
 
 import base64
@@ -56,30 +57,49 @@ class StrandsBedrockBackend:
     def __init__(self, config: AgentConfig) -> None:
         self._config = config
 
-    def generate_blueprint(self, context: dict, *, toolset: AtlasToolset, brief: AtlasBrief,
-                           previous_spec: dict | None = None,
-                           validation_feedback: dict | None = None,
-                           user_feedback: str | None = None) -> dict:
+    def generate_blueprint(
+        self,
+        context: dict,
+        *,
+        toolset: AtlasToolset,
+        brief: AtlasBrief,
+        previous_spec: dict | None = None,
+        validation_feedback: dict | None = None,
+        user_feedback: str | None = None,
+    ) -> dict:
         try:
             strands = import_module("strands")
             models = import_module("strands.models")
         except ImportError as error:
-            raise AgentRunError(f"the backend {_PROVIDER} does not run locally without Strands "
-                                f"Agents: {_INSTALL_HINT}") from error
+            raise AgentRunError(
+                f"the backend {_PROVIDER} does not run locally without Strands "
+                f"Agents: {_INSTALL_HINT}"
+            ) from error
         if os.environ.get(_BEDROCK_KEY):
-            raise AgentRunError(f"{_BEDROCK_KEY} is set, but static keys are not accepted: "
-                                "unset it, and use an IAM role or AWS_PROFILE")
-        prompt = _prompt(context, brief, self._config.max_file_reads, previous_spec,
-                         validation_feedback, user_feedback)
+            raise AgentRunError(
+                f"{_BEDROCK_KEY} is set, but static keys are not accepted: "
+                "unset it, and use an IAM role or AWS_PROFILE"
+            )
+        prompt = _prompt(
+            context,
+            brief,
+            self._config.max_file_reads,
+            previous_spec,
+            validation_feedback,
+            user_feedback,
+        )
         try:
             agent = strands.Agent(
                 model=models.BedrockModel(**self._model_options()),
                 tools=[strands.tool(function) for function in _tools(toolset)],
-                system_prompt=_SYSTEM_PROMPT, callback_handler=self._deadline())
+                system_prompt=_SYSTEM_PROMPT,
+                callback_handler=self._deadline(),
+            )
             answer = _within(self._config.timeout_seconds, lambda: str(agent(prompt)))
         except _OutOfTime:
-            raise AgentRunError("the Strands agent took longer than "
-                                f"{self._config.timeout_seconds} seconds") from None
+            raise AgentRunError(
+                "the Strands agent took longer than " f"{self._config.timeout_seconds} seconds"
+            ) from None
         # Whatever Strands, botocore or the model raise: their types are not known here.
         except Exception as error:
             detail = redact_secrets(f"{type(error).__name__}: {error}")
@@ -91,14 +111,18 @@ class StrandsBedrockBackend:
         client = import_module("botocore.config").Config(  # comes with Strands
             read_timeout=min(_READ_SECONDS, config.timeout_seconds),
             connect_timeout=min(_CONNECT_SECONDS, config.timeout_seconds),
-            retries={"total_max_attempts": _ATTEMPTS})
+            retries={"total_max_attempts": _ATTEMPTS},
+        )
         options = {"model_id": config.bedrock_model_id, "boto_client_config": client}
         if config.aws_profile is None:
             return options | {"region_name": config.aws_region}
         boto3 = import_module("boto3")  # comes with Strands
         # A model takes either a region or a session, which then has the region.
-        return options | {"boto_session": boto3.Session(profile_name=config.aws_profile,
-                                                        region_name=config.aws_region)}
+        return options | {
+            "boto_session": boto3.Session(
+                profile_name=config.aws_profile, region_name=config.aws_region
+            )
+        }
 
     def _deadline(self) -> Callable[..., None]:
         """A handler of the agent's events that ends the run when its time is up.
@@ -174,8 +198,15 @@ def _tools(toolset: AtlasToolset) -> list[Callable[..., str]]:
 
 # -- AgentCore -------------------------------------------------------------
 
-_PAYLOAD_KEYS = ("repo_path", "brief", "feedback", "session_state", "design", "aws_region",
-                 "bedrock_model_id")
+_PAYLOAD_KEYS = (
+    "repo_path",
+    "brief",
+    "feedback",
+    "session_state",
+    "design",
+    "aws_region",
+    "bedrock_model_id",
+)
 # Next to the fields of the session: the text of its last blueprint, which feedback improves.
 _STATE_BLUEPRINT = "blueprint"
 
@@ -194,14 +225,20 @@ def agentcore_handler(payload: dict, *, backend: AgentBackend | None = None) -> 
 
     Raises ``ValueError`` for an invalid payload, and otherwise like ``run_atlas_agent``.
     """
-    given = {key: value for key, value in _object(payload, "payload", _PAYLOAD_KEYS).items()
-             if value is not None}
+    given = {
+        key: value
+        for key, value in _object(payload, "payload", _PAYLOAD_KEYS).items()
+        if value is not None
+    }
     repo = Path(_text(given.get("repo_path"), "repo_path"))
     feedback = given.get("feedback")
     if feedback is not None and not isinstance(feedback, str):
         raise ValueError("feedback must be a string")
-    config = replace(load_agent_config(), backend=_PROVIDER, **{
-        key: given[key] for key in ("aws_region", "bedrock_model_id") if key in given})
+    config = replace(
+        load_agent_config(),
+        backend=_PROVIDER,
+        **{key: given[key] for key in ("aws_region", "bedrock_model_id") if key in given},
+    )
     toolset = AtlasToolset(repo)  # refuses what is no directory
 
     with tempfile.TemporaryDirectory(prefix="repo-atlas-") as folder:
@@ -216,10 +253,16 @@ def agentcore_handler(payload: dict, *, backend: AgentBackend | None = None) -> 
         if "design" in given:
             brief = replace(brief, design=given["design"])
         result = run_atlas_agent(
-            repo, brief=brief, config=config, backend=backend, publisher=InMemoryPublisher(),
-            session_path=session_path, feedback=feedback,
+            repo,
+            brief=brief,
+            config=config,
+            backend=backend,
+            publisher=InMemoryPublisher(),
+            session_path=session_path,
+            feedback=feedback,
             # By the toolset, as a caller from outside must not name files out of the repository.
-            profile=toolset._profile(brief.design))
+            profile=toolset._profile(brief.design),
+        )
         state = load_session(session_path).to_dict()
     artifacts = result.publish_result["artifacts"]
     return {

@@ -9,6 +9,7 @@ removed again.
 Texts in a panel come from the analyzed repository. They are already escaped there, and the
 browser gets them on a page that may neither run scripts nor load anything.
 """
+
 from __future__ import annotations
 
 import html
@@ -24,7 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.brief import AtlasBrief
+from repo_atlas.brief import AtlasBrief, _check_positive
 from repo_atlas.design import DesignProfile, _colors, _length
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.map_view import docstring_hints
@@ -72,8 +73,7 @@ def _tokens(profile: DesignProfile, theme: str) -> dict[str, str]:
         "--font-mono": fonts.mono,
         "--radius": _length(layout.radius),
         "--stroke-width": _length(layout.stroke_width),
-        **{f"--line-{index}": _length(width)
-           for index, width in enumerate(layout.line_widths, 1)},
+        **{f"--line-{index}": _length(width) for index, width in enumerate(layout.line_widths, 1)},
     }
 
 
@@ -89,6 +89,8 @@ def _resolve(text: str, tokens: dict[str, str]) -> str:
 
 def _view_box(attributes: str) -> tuple[float, float, float, float]:
     match = _VIEW_BOX.search(attributes)
+    if match is None:
+        raise ExportError("the <svg> of the panel has no valid viewBox")
     try:
         left, top, width, height = map(float, match[1].replace(",", " ").split())
     except (TypeError, ValueError):
@@ -98,8 +100,14 @@ def _view_box(attributes: str) -> tuple[float, float, float, float]:
     return left, top, width, height
 
 
-def resolve_svg_standalone(panel_html: str, profile: DesignProfile, *, theme: str = "light",
-                           width: int | None = None, height: int | None = None) -> str:
+def resolve_svg_standalone(
+    panel_html: str,
+    profile: DesignProfile,
+    *,
+    theme: str = "light",
+    width: int | None = None,
+    height: int | None = None,
+) -> str:
     """The drawing of a rendered architecture or flowchart panel as an SVG file.
 
     It has the values of ``profile`` in ``theme`` instead of CSS variables, and a background.
@@ -120,6 +128,7 @@ def resolve_svg_standalone(panel_html: str, profile: DesignProfile, *, theme: st
     if width is None and height is None:
         width, height = _DEFAULT_SIZE
     if width is None:
+        assert height is not None
         width = max(1, round(height * view_width / view_height))
     if height is None:
         height = max(1, round(width * view_height / view_width))
@@ -127,25 +136,30 @@ def resolve_svg_standalone(panel_html: str, profile: DesignProfile, *, theme: st
     scale = min(width / view_width, height / view_height)
     left -= (width / scale - view_width) / 2
     top -= (height / scale - view_height) / 2
-    x, y, across, down = (f"{value:.3f}".rstrip("0").rstrip(".")
-                          for value in (left, top, width / scale, height / scale))
+    x, y, across, down = (
+        f"{value:.3f}".rstrip("0").rstrip(".")
+        for value in (left, top, width / scale, height / scale)
+    )
 
     tokens = _tokens(profile, theme)
     css = "\n".join(
         f"{' '.join(selector.split())} {{ {' '.join(_resolve(body, tokens).split())} }}"
-        for style in _STYLE.findall(panel_html) for selector, body in _RULE.findall(style)
-        if not _PAGE_RULE.search(selector.strip()))
+        for style in _STYLE.findall(panel_html)
+        for selector, body in _RULE.findall(style)
+        if not _PAGE_RULE.search(selector.strip())
+    )
     # Only in tags: a text that mentions a variable is not a reference to it.
     quoted = {name: html.escape(value) for name, value in tokens.items()}
     content = _TAG.sub(lambda tag: _resolve(tag[0], quoted), _BUTTON.sub("", content))
-    name = _NAME.search(attributes)
-    label = f' aria-label="{name[1]}"' if name else ""
+    name_match = _NAME.search(attributes)
+    label = f' aria-label="{name_match[1]}"' if name_match else ""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="{width}" '
         f'height="{height}" viewBox="{x} {y} {across} {down}" role="img"{label}>\n'
         f"<style>\n{html.escape(css, quote=False)}\n</style>\n"
         f'<rect x="{x}" y="{y}" width="{across}" height="{down}" fill="{tokens["--paper"]}"/>\n'
-        f"{content.strip()}\n</svg>\n")
+        f"{content.strip()}\n</svg>\n"
+    )
 
 
 def _check_theme(theme: str) -> None:
@@ -153,21 +167,26 @@ def _check_theme(theme: str) -> None:
         raise ValueError(f"unknown theme {theme!r}; valid: {', '.join(THEMES)}")
 
 
-def _check_positive(name: str, value: object) -> None:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"{name} must be a positive integer: {value!r}")
-
-
 # -- Browser ---------------------------------------------------------------
 
-_WINDOWS_BROWSERS = ("Microsoft/Edge/Application/msedge.exe",
-                     "Google/Chrome/Application/chrome.exe",
-                     "Chromium/Application/chrome.exe")
-_MAC_BROWSERS = ("Google Chrome.app/Contents/MacOS/Google Chrome",
-                 "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                 "Chromium.app/Contents/MacOS/Chromium")
-_LINUX_BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-                   "microsoft-edge", "microsoft-edge-stable")
+_WINDOWS_BROWSERS = (
+    "Microsoft/Edge/Application/msedge.exe",
+    "Google/Chrome/Application/chrome.exe",
+    "Chromium/Application/chrome.exe",
+)
+_MAC_BROWSERS = (
+    "Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "Chromium.app/Contents/MacOS/Chromium",
+)
+_LINUX_BROWSERS = (
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "microsoft-edge-stable",
+)
 
 
 def _browser_places() -> Iterator[Path]:
@@ -201,8 +220,11 @@ def find_headless_browser() -> Path | None:
 
 
 # File extension and first bytes of each format.
-_IMAGES = {"png": ("png", b"\x89PNG\r\n\x1a\n"), "jpeg": ("jpg", b"\xff\xd8\xff"),
-           "jpg": ("jpg", b"\xff\xd8\xff")}
+_IMAGES = {
+    "png": ("png", b"\x89PNG\r\n\x1a\n"),
+    "jpeg": ("jpg", b"\xff\xd8\xff"),
+    "jpg": ("jpg", b"\xff\xd8\xff"),
+}
 _PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -231,13 +253,21 @@ def _temporary_directory() -> Iterator[Path]:
             except OSError as error:
                 if time.monotonic() > deadline:
                     raise ExportError(
-                        f"cannot remove temporary files in {path}: {error}") from error
+                        f"cannot remove temporary files in {path}: {error}"
+                    ) from error
             time.sleep(0.1)
 
 
-def rasterize_svg_bytes(svg_text: str, *, fmt: str = "png", width: int = 1200,
-                        height: int = 750, scale: int = 2, browser: Path | None = None,
-                        timeout_seconds: float = 30.0) -> bytes:
+def rasterize_svg_bytes(
+    svg_text: str,
+    *,
+    fmt: str = "png",
+    width: int = 1200,
+    height: int = 750,
+    scale: int = 2,
+    browser: Path | None = None,
+    timeout_seconds: float = 30.0,
+) -> bytes:
     """``svg_text`` as a PNG or JPEG of ``width`` and ``height`` times ``scale`` pixels.
 
     ``browser`` is the one to use instead of that of ``find_headless_browser``. Raises
@@ -249,8 +279,10 @@ def rasterize_svg_bytes(svg_text: str, *, fmt: str = "png", width: int = 1200,
         _check_positive(name, value)
     browser = browser or find_headless_browser()
     if browser is None:
-        raise ExportError(f"a {fmt.upper()} image needs Edge or Chrome, and none was found; "
-                          f"install one or set {BROWSER_VARIABLE} to the path of its program")
+        raise ExportError(
+            f"a {fmt.upper()} image needs Edge or Chrome, and none was found; "
+            f"install one or set {BROWSER_VARIABLE} to the path of its program"
+        )
 
     extension, signature = _IMAGES[fmt]
     svg = re.sub(r"\A\s*<\?xml.*?\?>\s*", "", svg_text, flags=re.DOTALL)
@@ -258,18 +290,31 @@ def rasterize_svg_bytes(svg_text: str, *, fmt: str = "png", width: int = 1200,
         page, image = directory / "figure.html", directory / f"figure.{extension}"
         page.write_text(_PAGE.format(width=width, height=height, svg=svg), encoding="utf-8")
         command = [
-            str(browser), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-            "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+            str(browser),
+            "--headless=new",
+            "--disable-gpu",
+            "--hide-scrollbars",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
             "--disable-background-networking",
             # Without its own profile, it would hand over to a browser that is already open.
             f"--user-data-dir={directory / 'profile'}",
-            f"--force-device-scale-factor={scale}", f"--window-size={width},{height}",
-            f"--screenshot={image}", page.as_uri()]
+            f"--force-device-scale-factor={scale}",
+            f"--window-size={width},{height}",
+            f"--screenshot={image}",
+            page.as_uri(),
+        ]
         try:
             # No pipes: child processes could keep them open after a timeout.
             status = subprocess.run(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=timeout_seconds, check=False).returncode
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout_seconds,
+                check=False,
+            ).returncode
         except subprocess.TimeoutExpired as error:
             raise ExportError(f"{browser} took longer than {timeout_seconds:g} seconds") from error
         except OSError as error:
@@ -285,11 +330,19 @@ def rasterize_svg_bytes(svg_text: str, *, fmt: str = "png", width: int = 1200,
 
 # -- Figures ---------------------------------------------------------------
 
-def export_static_artifacts(graph: RepoGraph, system_map: SystemMap, *, profile: DesignProfile,
-                            brief: AtlasBrief, arch_spec: dict | None = None,
-                            views: AtlasViews | None = None, theme: str = "light",
-                            formats: Sequence[str] = ("svg",),
-                            browser: Path | None = None) -> dict[str, bytes]:
+
+def export_static_artifacts(
+    graph: RepoGraph,
+    system_map: SystemMap,
+    *,
+    profile: DesignProfile,
+    brief: AtlasBrief,
+    arch_spec: dict | None = None,
+    views: AtlasViews | None = None,
+    theme: str = "light",
+    formats: Sequence[str] = ("svg",),
+    browser: Path | None = None,
+) -> dict[str, bytes]:
     """``architecture.svg`` and ``flowchart.svg``, and an image of each per other format.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
@@ -306,19 +359,25 @@ def export_static_artifacts(graph: RepoGraph, system_map: SystemMap, *, profile:
     hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
     panels = {
         "architecture": render_architecture_panel(
-            build_architecture_diagram(graph, system_map, arch_spec=arch_spec)),
+            build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
+        ),
         "flowchart": render_flowchart_panel(
-            build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec)),
+            build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec)
+        ),
     }
     width, height = TARGET_SIZES.get(brief.target, _DEFAULT_SIZE)
-    figures = {name: resolve_svg_standalone(panel, profile, theme=theme, width=width,
-                                            height=height)
-               for name, panel in panels.items()}
+    figures = {
+        name: resolve_svg_standalone(panel, profile, theme=theme, width=width, height=height)
+        for name, panel in panels.items()
+    }
     files = {f"{name}.svg": svg.encode("utf-8") for name, svg in figures.items()}
     images = {_IMAGES[fmt][0]: fmt for fmt in formats if fmt != "svg"}
     for extension, fmt in images.items():
         for name, svg in figures.items():
-            across, down = map(int, _SIZE.match(svg).groups())
+            size_match = _SIZE.match(svg)
+            assert size_match is not None
+            across, down = map(int, size_match.groups())
             files[f"{name}.{extension}"] = rasterize_svg_bytes(
-                svg, fmt=fmt, width=across, height=down, browser=browser)
+                svg, fmt=fmt, width=across, height=down, browser=browser
+            )
     return files

@@ -86,6 +86,7 @@ Structured following [The Good Docs Project](https://www.thegooddocsproject.dev/
 - **[Hosting on AWS Bedrock & AgentCore](docs/HOSTING-AGENTCORE.md):** Deploy Hesperia with AWS Strands, IAM permissions, and `agentcore_handler`.
 - **[Troubleshooting](docs/troubleshooting.md):** Solutions for common validation, browser export, authentication, and path errors.
 - **[Roadmap](docs/ROADMAP-AND-ARCHITECTURE.md):** Delivered milestones and planned future extensions (multi-language analyzers, S3/PR publishers).
+- **[Contributing & Coding Style](CONTRIBUTING.md):** Python style standards (Google, Stanford, PEP 484, PEP 257) and local `ruff`, `black`, and `mypy` checks.
 
 ## Running tests
 

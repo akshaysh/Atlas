@@ -1,17 +1,38 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "atlas"
 version = "0.1.0"
 description = "Atlas: deterministic Python repository architecture, request flow, and module dependency visualizer."
+readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
+keywords = ["architecture", "ast", "diagrams", "documentation", "mermaid", "python", "static-analysis", "svg"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Documentation",
+    "Topic :: Software Development :: Documentation",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = []
 
 [project.optional-dependencies]
 strands = ["strands-agents>=0.1"]
+dev = ["ruff>=0.8", "black>=24.10", "mypy>=1.13"]
+
+[project.urls]
+Homepage = "https://github.com/akshaysh/Atlas"
+Repository = "https://github.com/akshaysh/Atlas"
+Issues = "https://github.com/akshaysh/Atlas/issues"
 
 [project.scripts]
 atlas = "repo_atlas.cli:main"
@@ -22,3 +43,44 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 repo_atlas = ["assets/*.json"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort (Google-style import sorting)
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade (PEP 484 / Python 3.12+ idioms)
+    "D",   # pydocstyle (PEP 257 docstrings)
+]
+ignore = [
+    "D100", "D101", "D102", "D103", "D104", "D105", "D107",  # allow concise internal helpers
+    "D203", "D213",  # mutually exclusive with Google convention (D211/D212)
+    "D205",          # allow multi-line summary when needed
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["repo_atlas"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+ignore_missing_imports = true

@@ -3,6 +3,7 @@
 The repository is untrusted, and so is what the model answers. The command line can only
 read, does not load settings from the repository, and never gets a key that is billed by use.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -12,6 +13,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol
@@ -26,10 +28,16 @@ from repo_atlas.hesperia.tools import _SENSITIVE_NAMES, AtlasToolset, redact_sec
 class AgentBackend(Protocol):
     """What writes the blueprint."""
 
-    def generate_blueprint(self, context: dict, *, toolset: AtlasToolset, brief: AtlasBrief,
-                           previous_spec: dict | None = None,
-                           validation_feedback: dict | None = None,
-                           user_feedback: str | None = None) -> dict:
+    def generate_blueprint(
+        self,
+        context: dict,
+        *,
+        toolset: AtlasToolset,
+        brief: AtlasBrief,
+        previous_spec: dict | None = None,
+        validation_feedback: dict | None = None,
+        user_feedback: str | None = None,
+    ) -> dict:
         """A blueprint in the format of ``.atlas-arch.json``.
 
         ``previous_spec`` is the one to improve on. With ``validation_feedback``, the result
@@ -43,25 +51,51 @@ class AgentBackend(Protocol):
 # -- environment and command -----------------------------------------------
 
 # Each of these makes a command line bill by use, or could, instead of using the subscription.
-_METERED = frozenset((
-    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY",
-    "OPENAI_API_KEY", "CODEX_API_KEY",
-    "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
-    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-))
+_METERED = frozenset(
+    (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_API_KEY",
+        "OPENAI_API_KEY",
+        "CODEX_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    )
+)
 _PROGRAMS = {"claude-cli": "claude", "codex-cli": "codex"}
 _PROFILE_VARIABLES = {"claude-cli": "CLAUDE_CONFIG_DIR", "codex-cli": "CODEX_HOME"}
 # The prompt goes to stdin: it can be longer than a command line may be on Windows.
 _ARGUMENTS = {
     "claude-cli": (
-        "-p", "--output-format", "text", "--tools", "Read,Glob,Grep",
+        "-p",
+        "--output-format",
+        "text",
+        "--tools",
+        "Read,Glob,Grep",
         # Settings and MCP servers of the repository could run commands.
-        "--setting-sources", "user", "--strict-mcp-config", "--no-session-persistence",
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
+        "--no-session-persistence",
         # A Read rule also holds for Grep and Glob, and for all that is in a folder of that
         # name. Claude Code accepts Grep(path) rules too, but does not apply them.
-        "--disallowedTools", ",".join(f"Read(**/{name})" for name in _SENSITIVE_NAMES)),
-    "codex-cli": ("exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
-                  "--color", "never", "-"),
+        "--disallowedTools",
+        ",".join(f"Read(**/{name})" for name in _SENSITIVE_NAMES),
+    ),
+    "codex-cli": (
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--color",
+        "never",
+        "-",
+    ),
 }
 _MAX_DETAIL = 500
 _END_SECONDS = 5
@@ -74,19 +108,27 @@ def _find_program(name: str) -> str | None:
     repository, before anywhere else.
     """
     folders = os.environ.get("PATH", "").split(os.pathsep)
-    return next((found for folder in folders if os.path.isabs(folder)
-                 and (found := shutil.which(os.path.join(folder, name)))), None)
+    return next(
+        (
+            found
+            for folder in folders
+            if os.path.isabs(folder) and (found := shutil.which(os.path.join(folder, name)))
+        ),
+        None,
+    )
 
 
-def _run_program(command: list[str], *, input: str, timeout: float,
-                 **options) -> subprocess.CompletedProcess:
+def _run_program(
+    command: list[str], *, input: str, timeout: float, **options
+) -> subprocess.CompletedProcess:
     """Like ``subprocess.run``, but a timeout also ends what the program has started.
 
     ``claude`` and ``codex`` can be scripts that start the real program. That would go on, and
     ``subprocess.run`` would wait for it, as it still has the pipes.
     """
-    process = subprocess.Popen(command, stdin=subprocess.PIPE,
-                               start_new_session=os.name != "nt", **options)
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, start_new_session=os.name != "nt", **options
+    )
     try:
         stdout, stderr = process.communicate(input, timeout=timeout)
     except BaseException:  # also if the user interrupts it
@@ -96,22 +138,33 @@ def _run_program(command: list[str], *, input: str, timeout: float,
         except (subprocess.TimeoutExpired, OSError, ValueError):
             # Something still has the pipes, which is no reason to wait. On Windows, threads
             # read them and close them at the end; to close them here would wait for that.
-            if os.name != "nt":
+            if sys.platform != "win32":
                 for pipe in (process.stdin, process.stdout, process.stderr):
-                    with contextlib.suppress(OSError, ValueError):
-                        pipe.close()
+                    if pipe is not None:
+                        with contextlib.suppress(OSError, ValueError):
+                            pipe.close()
         raise
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def _end_tree(process: subprocess.Popen) -> None:
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             system = os.environ.get("SystemRoot", r"C:\Windows")
-            subprocess.run([os.path.join(system, "System32", "taskkill.exe"), "/T", "/F",
-                            "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=_END_SECONDS, check=False)
+            subprocess.run(
+                [
+                    os.path.join(system, "System32", "taskkill.exe"),
+                    "/T",
+                    "/F",
+                    "/PID",
+                    str(process.pid),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=_END_SECONDS,
+                check=False,
+            )
         else:
             os.killpg(process.pid, signal.SIGKILL)  # it leads a group of its own
     except (OSError, subprocess.TimeoutExpired):
@@ -127,19 +180,36 @@ class LocalCLIBackend:
     ``runner`` is called like ``subprocess.run``.
     """
 
-    def __init__(self, provider: Literal["claude-cli", "codex-cli"], *, config: AgentConfig,
-                 runner=_run_program) -> None:
+    def __init__(
+        self,
+        provider: Literal["claude-cli", "codex-cli"],
+        *,
+        config: AgentConfig,
+        runner=_run_program,
+    ) -> None:
         _check_choice("provider", provider, tuple(_PROGRAMS))
         self.provider = provider
         self._config = config
         self._runner = runner
 
-    def generate_blueprint(self, context: dict, *, toolset: AtlasToolset, brief: AtlasBrief,
-                           previous_spec: dict | None = None,
-                           validation_feedback: dict | None = None,
-                           user_feedback: str | None = None) -> dict:
-        prompt = _prompt(context, brief, self._config.max_file_reads, previous_spec,
-                         validation_feedback, user_feedback)
+    def generate_blueprint(
+        self,
+        context: dict,
+        *,
+        toolset: AtlasToolset,
+        brief: AtlasBrief,
+        previous_spec: dict | None = None,
+        validation_feedback: dict | None = None,
+        user_feedback: str | None = None,
+    ) -> dict:
+        prompt = _prompt(
+            context,
+            brief,
+            self._config.max_file_reads,
+            previous_spec,
+            validation_feedback,
+            user_feedback,
+        )
         return _parse(_PROGRAMS[self.provider], self._run(prompt, toolset._root))
 
     def _run(self, prompt: str, root: Path) -> str:
@@ -150,10 +220,17 @@ class LocalCLIBackend:
             raise AgentRunError(f"{name} is not in PATH: install it and log in")
         seconds = self._config.timeout_seconds
         try:
-            done = self._runner([program, *_ARGUMENTS[self.provider]], input=prompt, cwd=root,
-                                env=environment, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                                timeout=seconds)
+            done = self._runner(
+                [program, *_ARGUMENTS[self.provider]],
+                input=prompt,
+                cwd=root,
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                timeout=seconds,
+            )
         except subprocess.TimeoutExpired:
             raise AgentRunError(f"{name} took longer than {seconds} seconds") from None
         except OSError as error:
@@ -161,8 +238,10 @@ class LocalCLIBackend:
         if done.returncode:
             # Claude reports some errors, such as a missing login, on stdout.
             detail = redact_secrets((done.stderr or "").strip() or (done.stdout or "").strip())
-            raise AgentRunError(f"{name} failed with exit status {done.returncode}: "
-                                f"{detail[-_MAX_DETAIL:] or 'no message'}")
+            raise AgentRunError(
+                f"{name} failed with exit status {done.returncode}: "
+                f"{detail[-_MAX_DETAIL:] or 'no message'}"
+            )
         return done.stdout or ""
 
     def _environment(self, base: Mapping[str, str], root: Path) -> dict[str, str]:
@@ -231,8 +310,14 @@ Do what "user_feedback" asks for, as far as the code backs it up.
 """
 
 
-def _prompt(context: dict, brief: AtlasBrief, max_file_reads: int, previous_spec: dict | None,
-            validation_feedback: dict | None, user_feedback: str | None) -> str:
+def _prompt(
+    context: dict,
+    brief: AtlasBrief,
+    max_file_reads: int,
+    previous_spec: dict | None,
+    validation_feedback: dict | None,
+    user_feedback: str | None,
+) -> str:
     task = ""
     if validation_feedback is not None:
         task += _REPAIR
@@ -240,15 +325,19 @@ def _prompt(context: dict, brief: AtlasBrief, max_file_reads: int, previous_spec
         task += _REVISE
     if user_feedback:
         task += _FEEDBACK
-    given = {"brief": brief.to_dict(), "user_feedback": user_feedback or None,
-             "validation_feedback": validation_feedback, "previous_spec": previous_spec,
-             "context": context}
-    return (_INSTRUCTIONS.format(max_file_reads=max_file_reads, task=task)
-            + json.dumps({key: value for key, value in given.items() if value is not None}))
+    given = {
+        "brief": brief.to_dict(),
+        "user_feedback": user_feedback or None,
+        "validation_feedback": validation_feedback,
+        "previous_spec": previous_spec,
+        "context": context,
+    }
+    return _INSTRUCTIONS.format(max_file_reads=max_file_reads, task=task) + json.dumps(
+        {key: value for key, value in given.items() if value is not None}
+    )
 
 
-_FENCED = re.compile(r"```(?:json)?[ \t]*\r?\n(.*)\n[ \t]*```",
-                     re.DOTALL | re.IGNORECASE)
+_FENCED = re.compile(r"```(?:json)?[ \t]*\r?\n(.*)\n[ \t]*```", re.DOTALL | re.IGNORECASE)
 
 
 def _parse(who: str, answer: str) -> dict:

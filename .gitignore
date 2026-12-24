@@ -1,7 +1,30 @@
+# Python
 __pycache__/
-*.pyc
-.venv/
-.runewright-v2/
-dist/
+*.py[cod]
+*$py.class
 *.egg-info/
+build/
+dist/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tool caches & coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Local scratch & workflow artifacts
+.runewright-v2/
 demo-*/

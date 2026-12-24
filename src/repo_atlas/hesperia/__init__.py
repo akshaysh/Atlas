@@ -6,6 +6,7 @@ the agent can do: read-only, deterministic tools whose results have no secrets i
 and hands the artifacts to a publisher. Only ``LocalCLIBackend`` calls a model, through the
 command line of Claude or Codex. Nothing here prints, asks or exits.
 """
+
 from __future__ import annotations
 
 from repo_atlas.hesperia.config import (

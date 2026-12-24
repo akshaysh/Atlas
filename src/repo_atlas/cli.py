@@ -8,6 +8,7 @@ the author of a blueprint has to know, and ``validate-arch`` checks the blueprin
 ``export-images`` writes the diagrams as figures for a document or for slides.
 ``agent`` has Claude or Codex write the blueprint, and makes the reports of it.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,6 +16,7 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -82,162 +84,236 @@ def _depth(value: str) -> int:
 
 
 def _add_design(parser: argparse.ArgumentParser, default: str) -> None:
-    parser.add_argument("--design", metavar="PRESET|PATH",
-                        help=f"design profile: {', '.join(BUILTIN_PRESETS)} or a JSON file "
-                             f"(default: {default})")
+    parser.add_argument(
+        "--design",
+        metavar="PRESET|PATH",
+        help=f"design profile: {', '.join(BUILTIN_PRESETS)} or a JSON file "
+        f"(default: {default})",
+    )
 
 
 def _add_brief(parser: argparse.ArgumentParser, default: str) -> None:
     # AtlasBrief checks the values, as it does for those that come from a file.
-    parser.add_argument("--audience", metavar="AUDIENCE",
-                        help=f"who the report is for: {', '.join(AUDIENCES)} "
-                             f"(default: {default})")
-    parser.add_argument("--target", metavar="TARGET",
-                        help=f"where the atlas is shown: {', '.join(TARGETS)} "
-                             f"(default: {default})")
-    parser.add_argument("--scope", metavar="SCOPE",
-                        help=f"what it is about: {', '.join(SCOPES)} or {_AREA_SCOPE}<name> "
-                             f"(default: {default})")
+    parser.add_argument(
+        "--audience",
+        metavar="AUDIENCE",
+        help=f"who the report is for: {', '.join(AUDIENCES)} " f"(default: {default})",
+    )
+    parser.add_argument(
+        "--target",
+        metavar="TARGET",
+        help=f"where the atlas is shown: {', '.join(TARGETS)} " f"(default: {default})",
+    )
+    parser.add_argument(
+        "--scope",
+        metavar="SCOPE",
+        help=f"what it is about: {', '.join(SCOPES)} or {_AREA_SCOPE}<name> "
+        f"(default: {default})",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas",
+        prog="atlas",
         description="Visualize a Python repository's architecture, flows and dependencies.",
-        epilog="Other commands: 'repo-atlas init-profile' writes a starter design profile, "
-               "'repo-atlas export-style' writes a profile's CSS and style guide, "
-               "'repo-atlas check-style' checks a file against a profile, "
-               "'repo-atlas export-images' writes the diagrams as SVG or PNG figures, "
-               "'repo-atlas session' refines the reports step by step, "
-               "'repo-atlas agent' has Claude or Codex write the blueprint, "
-               "'repo-atlas context' prints the facts for a blueprint, "
-               "'repo-atlas import-mermaid' makes one of a Mermaid flowchart and "
-               "'repo-atlas validate-arch' checks one. "
-               "Use a path such as ./init-profile to analyze a directory of that name.")
-    parser.add_argument("target_repo",
-                        help="directory of the repository to analyze; its files "
-                             f"{AREAS_FILENAME} and {STORY_FILENAME}, if any, set the areas "
-                             "and the words of the system map, and "
-                             f"{ARCH_FILENAME} the architecture and flow diagrams")
-    parser.add_argument("--out", required=True, metavar="DIR",
-                        help="directory for graph.json, report.md and report.html; for the "
-                             f"targets {' and '.join(TARGET_SIZES)} also architecture.svg "
-                             "and flowchart.svg, and a PNG of each if Edge or Chrome is "
-                             "installed")
-    parser.add_argument("--max-depth", type=_depth, default=4, metavar="N",
-                        help="how many calls deep to trace each flow (default: %(default)s)")
+        epilog="Other commands: 'atlas init-profile' writes a starter design profile, "
+        "'atlas export-style' writes a profile's CSS and style guide, "
+        "'atlas check-style' checks a file against a profile, "
+        "'atlas export-images' writes the diagrams as SVG, PNG or JPEG figures, "
+        "'atlas session' refines the reports step by step, "
+        "'atlas agent' has Claude, Codex or Bedrock write the blueprint, "
+        "'atlas context' prints the facts for a blueprint, "
+        "'atlas import-mermaid' makes one of a Mermaid flowchart and "
+        "'atlas validate-arch' checks one. "
+        "Use a path such as ./init-profile to analyze a directory of that name.",
+    )
+    parser.add_argument(
+        "target_repo",
+        help="directory of the repository to analyze; its files "
+        f"{AREAS_FILENAME} and {STORY_FILENAME}, if any, set the areas "
+        "and the words of the system map, and "
+        f"{ARCH_FILENAME} the architecture and flow diagrams",
+    )
+    parser.add_argument(
+        "--out",
+        required=True,
+        metavar="DIR",
+        help="directory for graph.json, report.md and report.html; for the "
+        f"targets {' and '.join(TARGET_SIZES)} also architecture.svg "
+        "and flowchart.svg, and a PNG of each if Edge or Chrome is "
+        "installed",
+    )
+    parser.add_argument(
+        "--max-depth",
+        type=_depth,
+        default=4,
+        metavar="N",
+        help="how many calls deep to trace each flow (default: %(default)s)",
+    )
     # build_map checks both names: a wrong one is an error in the content, not in the usage.
-    parser.add_argument("--detail", default=DETAIL_LEVELS[0], metavar="LEVEL",
-                        help="how much the system map lists in each area: "
-                             f"{', '.join(DETAIL_LEVELS)} (default: %(default)s)")
-    parser.add_argument("--expand", action="append", default=[], metavar="AREA",
-                        help="list all files of this area on the system map; "
-                             "may be repeated")
-    parser.add_argument("--brief", metavar="PATH",
-                        help="JSON file with the audience, target, scope and design; a path "
-                             "of a design in it is relative to the repository "
-                             f"(default: the repository's {BRIEF_FILENAME}, if any)")
+    parser.add_argument(
+        "--detail",
+        default=DETAIL_LEVELS[0],
+        metavar="LEVEL",
+        help="how much the system map lists in each area: "
+        f"{', '.join(DETAIL_LEVELS)} (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--expand",
+        action="append",
+        default=[],
+        metavar="AREA",
+        help="list all files of this area on the system map; " "may be repeated",
+    )
+    parser.add_argument(
+        "--brief",
+        metavar="PATH",
+        help="JSON file with the audience, target, scope and design; a path "
+        "of a design in it is relative to the repository "
+        f"(default: the repository's {BRIEF_FILENAME}, if any)",
+    )
     _add_brief(parser, "that of the brief")
-    _add_design(parser, "that of the brief, else the repository's "
-                        f"{PROFILE_FILENAME}, else {DEFAULT_PRESET}")
+    _add_design(
+        parser,
+        "that of the brief, else the repository's " f"{PROFILE_FILENAME}, else {DEFAULT_PRESET}",
+    )
     return parser
 
 
 def _init_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas init-profile", description="Write a starter design profile.")
-    parser.add_argument("path", help=f"JSON file to create, or a directory to create "
-                                     f"{PROFILE_FILENAME} in")
-    parser.add_argument("--name", default="custom",
-                        help="name of the profile (default: %(default)s)")
-    parser.add_argument("--extends", default=DEFAULT_PRESET, metavar="PRESET|PATH",
-                        help="profile to inherit from; a path is relative to the new file "
-                             "(default: %(default)s)")
+        prog="atlas init-profile", description="Write a starter design profile."
+    )
+    parser.add_argument(
+        "path", help=f"JSON file to create, or a directory to create " f"{PROFILE_FILENAME} in"
+    )
+    parser.add_argument(
+        "--name", default="custom", help="name of the profile (default: %(default)s)"
+    )
+    parser.add_argument(
+        "--extends",
+        default=DEFAULT_PRESET,
+        metavar="PRESET|PATH",
+        help="profile to inherit from; a path is relative to the new file "
+        "(default: %(default)s)",
+    )
     return parser
 
 
 def _export_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas export-style",
-        description="Write a design profile as CSS tokens, a style guide and JSON.")
-    parser.add_argument("--out", required=True, metavar="DIR",
-                        help="directory for tokens.css, STYLE-GUIDE.md and profile.json")
+        prog="atlas export-style",
+        description="Write a design profile as CSS tokens, a style guide and JSON.",
+    )
+    parser.add_argument(
+        "--out",
+        required=True,
+        metavar="DIR",
+        help="directory for tokens.css, STYLE-GUIDE.md and profile.json",
+    )
     _add_design(parser, DEFAULT_PRESET)
     return parser
 
 
 def _check_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas check-style",
+        prog="atlas check-style",
         description="Check an HTML, SVG or CSS file against a design profile. "
-                    "The exit status is 1 if there are violations.")
+        "The exit status is 1 if there are violations.",
+    )
     parser.add_argument("file", help="file to check")
     _add_design(parser, DEFAULT_PRESET)
-    parser.add_argument("--json", action="store_true",
-                        help="print the violations as a JSON list")
+    parser.add_argument("--json", action="store_true", help="print the violations as a JSON list")
     return parser
 
 
 def _images_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas export-images",
+        prog="atlas export-images",
         description="Write the architecture and the flow of a repository as standalone "
-                    "figures: architecture.svg and flowchart.svg, and a PNG of each.")
+        "figures: architecture.svg and flowchart.svg, and a PNG of each.",
+    )
     parser.add_argument("target_repo", help="directory of the repository to analyze")
     parser.add_argument("--out", required=True, metavar="DIR", help="directory for the figures")
-    parser.add_argument("--format", choices=("svg", "png"),
-                        help="svg for the SVG files only, png for a PNG of each as well, which "
-                             "needs Edge or Chrome (default: png if --target or the brief names "
-                             "a target for figures and a browser is installed, else svg)")
-    parser.add_argument("--target", choices=tuple(TARGET_SIZES),
-                        help="what the figures are sized for (default: that of the "
-                             f"repository's {BRIEF_FILENAME}, else design-doc)")
-    parser.add_argument("--theme", choices=THEMES, default=THEMES[0],
-                        help="colors of the figures (default: %(default)s)")
-    _add_design(parser, f"that of the brief, else the repository's {PROFILE_FILENAME}, "
-                        f"else {DEFAULT_PRESET}")
+    parser.add_argument(
+        "--format",
+        choices=("svg", "png", "jpeg"),
+        help="svg for the SVG files only, png or jpeg for raster images as well, "
+        "which needs Edge or Chrome (default: png if --target or the brief "
+        "names a target for figures and a browser is installed, else svg)",
+    )
+    parser.add_argument(
+        "--target",
+        choices=tuple(TARGET_SIZES),
+        help="what the figures are sized for (default: that of the "
+        f"repository's {BRIEF_FILENAME}, else design-doc)",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=THEMES,
+        default=THEMES[0],
+        help="colors of the figures (default: %(default)s)",
+    )
+    _add_design(
+        parser,
+        f"that of the brief, else the repository's {PROFILE_FILENAME}, " f"else {DEFAULT_PRESET}",
+    )
     return parser
 
 
 def _context_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas context",
+        prog="atlas context",
         description=f"Print what the author of {ARCH_FILENAME} has to know: the project, its "
-                    "areas and their connections, entrypoints and external signals.")
+        "areas and their connections, entrypoints and external signals.",
+    )
     parser.add_argument("target_repo", help="directory of the repository to analyze")
-    parser.add_argument("--json", action="store_true",
-                        help="print everything as a JSON object, with the schema of "
-                             f"{ARCH_FILENAME}")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print everything as a JSON object, with the schema of " f"{ARCH_FILENAME}",
+    )
     return parser
 
 
 def _validate_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas validate-arch",
+        prog="atlas validate-arch",
         description="Check the blueprint of a repository's architecture and flow. "
-                    "The exit status is 1 if it is not valid.")
+        "The exit status is 1 if it is not valid.",
+    )
     parser.add_argument("target_repo", help="directory of the repository to analyze")
-    parser.add_argument("--arch", metavar="FILE",
-                        help=f"blueprint to check (default: the repository's {ARCH_FILENAME})")
-    parser.add_argument("--strict", action="store_true",
-                        help="a blueprint with warnings is not valid either")
-    parser.add_argument("--json", action="store_true",
-                        help="print the result as a JSON object")
+    parser.add_argument(
+        "--arch",
+        metavar="FILE",
+        help=f"blueprint to check (default: the repository's {ARCH_FILENAME})",
+    )
+    parser.add_argument(
+        "--strict", action="store_true", help="a blueprint with warnings is not valid either"
+    )
+    parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
     return parser
 
 
 def _import_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas import-mermaid",
-        description=f"Convert a Mermaid flowchart into a blueprint, see {ARCH_FILENAME}.")
+        prog="atlas import-mermaid",
+        description=f"Convert a Mermaid flowchart into a blueprint, see {ARCH_FILENAME}.",
+    )
     parser.add_argument("file", help="Mermaid file (.mmd) with a flowchart or graph")
-    parser.add_argument("--out", metavar="PATH",
-                        help="JSON file to write, which replaces an existing one "
-                             "(default: print the JSON)")
-    parser.add_argument("--mode", choices=MODES, default=MODES[0],
-                        help="arch for an architecture, flow for a flow, auto for a flow if the "
-                             "chart has a decision, or runs from top to bottom and has an oval, "
-                             "else an architecture (default: %(default)s)")
+    parser.add_argument(
+        "--out",
+        metavar="PATH",
+        help="JSON file to write, which replaces an existing one " "(default: print the JSON)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default=MODES[0],
+        help="arch for an architecture, flow for a flow, auto for a flow if the "
+        "chart has a decision, or runs from top to bottom and has an oval, "
+        "else an architecture (default: %(default)s)",
+    )
     return parser
 
 
@@ -250,80 +326,123 @@ def _rename(value: str) -> tuple[str, str]:
 
 def _session_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas session",
+        prog="atlas session",
         description="Refine the reports of a repository step by step. A session file keeps "
-                    "the choices and the feedback, and never the reports themselves.")
+        "the choices and the feedback, and never the reports themselves.",
+    )
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     start = commands.add_parser("start", help="write the reports and a new session file")
     start.add_argument("target_repo", help="directory of the repository to analyze")
-    start.add_argument("--session-file", metavar="PATH",
-                       help="session file to create "
-                            f"(default: {SESSION_FILENAME} in the --out directory)")
+    start.add_argument(
+        "--session-file",
+        metavar="PATH",
+        help="session file to create " f"(default: {SESSION_FILENAME} in the --out directory)",
+    )
     start.set_defaults(run=_start_session)
 
     refine = commands.add_parser(
-        "refine", help="change the choices of a session and write the reports again")
+        "refine", help="change the choices of a session and write the reports again"
+    )
     refine.add_argument("session_file", help="session file to update")
-    refine.add_argument("--feedback", required=True, metavar="TEXT",
-                        help="why the reports change; kept in the session")
-    refine.add_argument("--exclude", action="append", default=[], metavar="PATH",
-                        help="leave out this file or folder of the repository; "
-                             "may be repeated")
-    refine.add_argument("--rename", action="append", default=[], type=_rename,
-                        metavar="OLD=NEW", help="rename an area; may be repeated")
+    refine.add_argument(
+        "--feedback",
+        required=True,
+        metavar="TEXT",
+        help="why the reports change; kept in the session",
+    )
+    refine.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="leave out this file or folder of the repository; " "may be repeated",
+    )
+    refine.add_argument(
+        "--rename",
+        action="append",
+        default=[],
+        type=_rename,
+        metavar="OLD=NEW",
+        help="rename an area; may be repeated",
+    )
     refine.add_argument("--focus", metavar="AREA", help="mark this area as where to start")
     refine.set_defaults(run=_refine_session)
 
-    for command, default in ((start, f"that of the repository's {BRIEF_FILENAME}, if any"),
-                             (refine, "that of the session")):
-        command.add_argument("--out", required=True, metavar="DIR",
-                             help="directory for graph.json, report.md and report.html, and for "
-                                  f"the targets {' and '.join(TARGET_SIZES)} the figures")
+    for command, default in (
+        (start, f"that of the repository's {BRIEF_FILENAME}, if any"),
+        (refine, "that of the session"),
+    ):
+        command.add_argument(
+            "--out",
+            required=True,
+            metavar="DIR",
+            help="directory for graph.json, report.md and report.html, and for "
+            f"the targets {' and '.join(TARGET_SIZES)} the figures",
+        )
         _add_brief(command, default)
         _add_design(command, default)
 
-    export = commands.add_parser(
-        "export", help="write the choices of a session into a repository")
+    export = commands.add_parser("export", help="write the choices of a session into a repository")
     export.add_argument("session_file", help="session file to read")
-    export.add_argument("--repo", required=True, metavar="DIR",
-                        help=f"directory for {BRIEF_FILENAME} and {STORY_FILENAME}")
+    export.add_argument(
+        "--repo",
+        required=True,
+        metavar="DIR",
+        help=f"directory for {BRIEF_FILENAME} and {STORY_FILENAME}",
+    )
     export.set_defaults(run=_export_session)
     return parser
 
 
 def _agent_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="repo-atlas agent",
+        prog="atlas agent",
         description="Have an agent write the blueprint of a repository, check it, and write "
-                    "the reports. The local backends use the subscription that their command "
-                    "line is logged in to, and never an API key.")
+        "the reports. The local backends use the subscription that their command "
+        "line is logged in to, and never an API key.",
+    )
     parser.add_argument("target_repo", help="directory of the repository to analyze")
-    parser.add_argument("--out", required=True, metavar="DIR",
-                        help="directory for the reports, the blueprint and, for the targets "
-                             f"{' and '.join(TARGET_SIZES)}, the figures")
-    parser.add_argument("--backend", choices=BACKENDS,
-                        help="what runs the agent (default: that of the agent config, else "
-                             f"{BACKENDS[0]})")
-    parser.add_argument("--profile", metavar="DIR",
-                        help="configuration directory of the command line of the backend, for "
-                             "another login (default: that of the agent config, if any)")
+    parser.add_argument(
+        "--out",
+        required=True,
+        metavar="DIR",
+        help="directory for the reports, the blueprint and, for the targets "
+        f"{' and '.join(TARGET_SIZES)}, the figures",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        help="what runs the agent (default: that of the agent config, else " f"{BACKENDS[0]})",
+    )
+    parser.add_argument(
+        "--profile",
+        metavar="DIR",
+        help="configuration directory of the command line of the backend, for "
+        "another login (default: that of the agent config, if any)",
+    )
     default = f"that of the session, else of the repository's {BRIEF_FILENAME}, if any"
     _add_brief(parser, default)
     _add_design(parser, default)
-    parser.add_argument("--session-file", metavar="PATH",
-                        help="session file to continue, or to create if there is none; in the "
-                             "--out directory, the agent improves its last blueprint")
+    parser.add_argument(
+        "--session-file",
+        metavar="PATH",
+        help="session file to continue, or to create if there is none; in the "
+        "--out directory, the agent improves its last blueprint",
+    )
     parser.add_argument("--feedback", metavar="TEXT", help="what the agent should change")
-    parser.add_argument("--write-blueprint", action="store_true",
-                        help=f"also save the blueprint as the repository's {ARCH_FILENAME}, "
-                             "which replaces an existing one")
+    parser.add_argument(
+        "--write-blueprint",
+        action="store_true",
+        help=f"also save the blueprint as the repository's {ARCH_FILENAME}, "
+        "which replaces an existing one",
+    )
     parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
     return parser
 
 
 def _fail(message: object) -> int:
-    print(f"repo-atlas: error: {message}", file=sys.stderr)
+    print(f"atlas: error: {message}", file=sys.stderr)
     return 1
 
 
@@ -332,7 +451,7 @@ def _warn_contrast(profile: DesignProfile) -> None:
     if any(profile is preset for preset in BUILTIN_PRESETS.values()):
         return
     for message in weak_contrast(profile):
-        print(f"repo-atlas: warning: {message}", file=sys.stderr)
+        print(f"atlas: warning: {message}", file=sys.stderr)
 
 
 def _printable(text: object) -> str:
@@ -349,7 +468,7 @@ def _json(data: dict | list) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
-def _write(out: Path, files: dict[str, str | bytes]) -> int:
+def _write(out: Path, files: Mapping[str, str | bytes]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
         if isinstance(content, bytes):
@@ -361,8 +480,11 @@ def _write(out: Path, files: dict[str, str | bytes]) -> int:
 
 def _brief_options(args: argparse.Namespace) -> dict[str, str]:
     """The fields of the brief that were given as options, except for the design."""
-    return {key: getattr(args, key) for key in ("audience", "target", "scope")
-            if getattr(args, key) is not None}
+    return {
+        key: getattr(args, key)
+        for key in ("audience", "target", "scope")
+        if getattr(args, key) is not None
+    }
 
 
 def _analyze(args: argparse.Namespace) -> int:
@@ -376,8 +498,9 @@ def _analyze(args: argparse.Namespace) -> int:
     try:
         brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
         profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
-        content = load_content(repo, brief=brief, max_depth=args.max_depth,
-                               detail=args.detail, expand=args.expand)
+        content = load_content(
+            repo, brief=brief, max_depth=args.max_depth, detail=args.detail, expand=args.expand
+        )
         files: dict[str, str | bytes] = {**render_reports(content, profile)}
         if brief.target in TARGET_SIZES:
             files |= _figures(content, profile)
@@ -387,13 +510,25 @@ def _analyze(args: argparse.Namespace) -> int:
     return _write(Path(args.out), files)
 
 
-def _figures(content: AtlasContent, profile: DesignProfile, *, theme: str = THEMES[0],
-             png: bool = True) -> dict[str, bytes]:
-    """The figures of ``content``; only the SVG files, with a notice, if no PNG can be made."""
-    files, notice = export_figures(content, profile, theme=theme, png=png,
-                                   find_browser=find_headless_browser)
+def _figures(
+    content: AtlasContent,
+    profile: DesignProfile,
+    *,
+    theme: str = THEMES[0],
+    png: bool = True,
+    image_format: str = "png",
+) -> dict[str, bytes]:
+    """The figures of ``content``; only the SVG files, with a notice, if no image can be made."""
+    files, notice = export_figures(
+        content,
+        profile,
+        theme=theme,
+        png=png,
+        image_format=image_format,
+        find_browser=find_headless_browser,
+    )
     if notice:
-        print(f"repo-atlas: notice: {_printable(notice)}", file=sys.stderr)
+        print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
     return files
 
 
@@ -408,8 +543,15 @@ def _export_images(args: argparse.Namespace) -> int:
         if args.target is not None:
             brief = replace(brief, target=args.target)
         profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
-        png = brief.target in TARGET_SIZES if args.format is None else args.format == "png"
-        files = _figures(load_content(repo, brief=brief), profile, theme=args.theme, png=png)
+        raster = brief.target in TARGET_SIZES if args.format is None else args.format != "svg"
+        image_format = "png" if args.format in (None, "svg") else args.format
+        files = _figures(
+            load_content(repo, brief=brief),
+            profile,
+            theme=args.theme,
+            png=raster,
+            image_format=image_format,
+        )
     except (ValueError, ExportError) as error:
         return _fail(_printable(error))
     _warn_contrast(profile)
@@ -449,11 +591,14 @@ def _export_style(args: argparse.Namespace) -> int:
     if profile.extends not in BUILTIN_PRESETS:
         # The export is complete, and a relative parent path would not resolve there.
         exported = replace(exported, extends=None)
-    return _write(Path(args.out), {
-        "tokens.css": render_tokens_css(profile),
-        "STYLE-GUIDE.md": render_style_guide_md(profile),
-        "profile.json": _json(exported.to_dict()),
-    })
+    return _write(
+        Path(args.out),
+        {
+            "tokens.css": render_tokens_css(profile),
+            "STYLE-GUIDE.md": render_style_guide_md(profile),
+            "profile.json": _json(exported.to_dict()),
+        },
+    )
 
 
 def _check_style(args: argparse.Namespace) -> int:
@@ -471,10 +616,17 @@ def _check_style(args: argparse.Namespace) -> int:
         print(_json([violation.to_dict() for violation in violations]), end="")
     else:
         for found in violations:
-            print(_printable(f"{path}:{found.line}: [{found.rule}] {found.message}: "
-                             f"{found.snippet}"))
-        print(_printable(f"{len(violations) or 'No'} style violation(s) in {path} "
-                         f"(profile: {profile.name})"))
+            print(
+                _printable(
+                    f"{path}:{found.line}: [{found.rule}] {found.message}: " f"{found.snippet}"
+                )
+            )
+        print(
+            _printable(
+                f"{len(violations) or 'No'} style violation(s) in {path} "
+                f"(profile: {profile.name})"
+            )
+        )
     return 1 if violations else 0
 
 
@@ -502,15 +654,20 @@ def _context_lines(context: dict) -> list[str]:
         "Areas": [
             f"{area['name']}: {area['files']} file(s), {area['lines']} line(s)"
             + (", foundation" if area["is_foundation"] else "")
-            + (f" - {area['doc']}" if area["doc"] else "") for area in context["areas"]],
-        "Top connections": [f"{c['source']} -> {c['target']}: {c['imports']} import(s)"
-                            for c in context["top_connections"]],
-        "Entrypoints": [f"{entry['label']} in {entry['path']}"
-                        for entry in context["entrypoints"]],
+            + (f" - {area['doc']}" if area["doc"] else "")
+            for area in context["areas"]
+        ],
+        "Top connections": [
+            f"{c['source']} -> {c['target']}: {c['imports']} import(s)"
+            for c in context["top_connections"]
+        ],
+        "Entrypoints": [f"{entry['label']} in {entry['path']}" for entry in context["entrypoints"]],
         "External signals": [
-            f"{category}: " + ", ".join(
-                f"{signal['name']} ({signal['file_count']} file(s))" for signal in signals)
-            for category, signals in context["external_signals"].items() if signals],
+            f"{category}: "
+            + ", ".join(f"{signal['name']} ({signal['file_count']} file(s))" for signal in signals)
+            for category, signals in context["external_signals"].items()
+            if signals
+        ],
     }
     for title, items in sections.items():
         lines += ["", f"{title}:", *(f"  {item}" for item in items or ["none"])]
@@ -524,8 +681,10 @@ def _validate_arch(args: argparse.Namespace) -> int:
         return _fail("--arch must not be empty")
     try:
         result = validate_arch_spec(
-            Path(args.target_repo), arch_path=None if args.arch is None else Path(args.arch),
-            strict=args.strict)
+            Path(args.target_repo),
+            arch_path=None if args.arch is None else Path(args.arch),
+            strict=args.strict,
+        )
     except ValueError as error:
         return _fail(_printable(error))
     if args.json:
@@ -533,8 +692,10 @@ def _validate_arch(args: argparse.Namespace) -> int:
     else:
         for issue in (*result.errors, *result.warnings):
             print(_printable(f"{issue.level}: [{issue.rule}] {issue.message}"))
-        print(f"The blueprint is {'valid' if result.valid else 'not valid'}: "
-              f"{len(result.errors)} error(s), {len(result.warnings)} warning(s)")
+        print(
+            f"The blueprint is {'valid' if result.valid else 'not valid'}: "
+            f"{len(result.errors)} error(s), {len(result.warnings)} warning(s)"
+        )
     return 0 if result.valid else 1
 
 
@@ -544,8 +705,7 @@ def _import_mermaid(args: argparse.Namespace) -> int:
     if args.out == "":
         return _fail("--out must not be empty")
     try:
-        content = _json(import_mermaid(Path(args.file).read_text(encoding="utf-8"),
-                                       mode=args.mode))
+        content = _json(import_mermaid(Path(args.file).read_text(encoding="utf-8"), mode=args.mode))
     except UnicodeDecodeError as error:
         return _fail(f"{args.file!r} is not UTF-8 text: {error}")
     except ValueError as error:
@@ -588,8 +748,10 @@ def _start_session(args: argparse.Namespace) -> int:
     repo, out = Path(args.target_repo), Path(args.out)
     path = out / SESSION_FILENAME if args.session_file is None else Path(args.session_file)
     if os.path.lexists(path):  # it may hold the history of another session
-        return _fail(f"session file already exists: {_printable(path)}; use "
-                     "'repo-atlas session refine' or another --session-file")
+        return _fail(
+            f"session file already exists: {_printable(path)}; use "
+            "'atlas session refine' or another --session-file"
+        )
     try:
         changes = _brief_options(args)
         if args.design is not None:
@@ -617,21 +779,29 @@ def _refine_session(args: argparse.Namespace) -> int:
         # A patch replaces a whole value, so these start from what the session has.
         overrides: dict[str, object] = {}
         if args.exclude:
-            overrides["exclude_paths"] = list(dict.fromkeys(
-                (*session.overrides.exclude_paths, *args.exclude)))
+            overrides["exclude_paths"] = list(
+                dict.fromkeys((*session.overrides.exclude_paths, *args.exclude))
+            )
         if args.rename:
             overrides["rename_areas"] = _merged_renames(
-                dict(session.overrides.rename_areas), args.rename)
+                dict(session.overrides.rename_areas), args.rename
+            )
         if args.focus is not None:
             overrides["focus_area"] = args.focus
 
         def refined(hashes: dict[str, str]) -> AtlasSession:
-            return refine_session(session, feedback=args.feedback, brief_patch=brief,
-                                  overrides_patch=overrides, artifact_hashes=hashes)
+            return refine_session(
+                session,
+                feedback=args.feedback,
+                brief_patch=brief,
+                overrides_patch=overrides,
+                artifact_hashes=hashes,
+            )
 
         files = _render_session(refined({}))
-        result = refined({name: hashlib.sha256(content).hexdigest()
-                          for name, content in files.items()})
+        result = refined(
+            {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+        )
         _write(Path(args.out), files)
         save_session(result, path)
     except (ValueError, ExportError) as error:
@@ -655,17 +825,24 @@ def _export_session(args: argparse.Namespace) -> int:
         session = load_session(args.session_file)
         overrides = session.overrides
         # Renames are not exported, so an area has its own name again.
-        originals = {new: old for old, new in overrides.rename_areas}
+        originals = {new: old for old, new in dict(overrides.rename_areas).items()}
         area = session.brief.scope.removeprefix(_AREA_SCOPE)
         if session.brief.scope.startswith(_AREA_SCOPE) and area in originals:
-            session = replace(session, brief=replace(
-                session.brief, scope=_AREA_SCOPE + originals[area]))
+            session = replace(
+                session, brief=replace(session.brief, scope=_AREA_SCOPE + originals[area])
+            )
         written = export_repo_config(session, Path(args.repo))
     except ValueError as error:
         return _fail(_printable(error))
-    kept = [name for name, value in (("excluded paths", overrides.exclude_paths),
-                                     ("renamed areas", overrides.rename_areas),
-                                     ("focus", overrides.focus_area)) if value]
+    kept = [
+        name
+        for name, value in (
+            ("excluded paths", overrides.exclude_paths),
+            ("renamed areas", overrides.rename_areas),
+            ("focus", overrides.focus_area),
+        )
+        if value
+    ]
     if kept:
         print(f"Only in the session, as the exported files cannot hold them: {', '.join(kept)}")
     return _report(", ".join(path.name for path in written), Path(args.repo))
@@ -680,9 +857,14 @@ def _agent(args: argparse.Namespace) -> int:
     repo = Path(args.target_repo)
     session_path = None if args.session_file is None else Path(args.session_file)
     try:
-        config = replace(load_agent_config(), **{
-            key: getattr(args, key) for key in ("backend", "profile")
-            if getattr(args, key) is not None})
+        config = replace(
+            load_agent_config(),
+            **{
+                key: getattr(args, key)
+                for key in ("backend", "profile")
+                if getattr(args, key) is not None
+            },
+        )
         if session_path is not None and os.path.lexists(session_path):
             brief = load_session(session_path).brief
         else:
@@ -694,9 +876,15 @@ def _agent(args: argparse.Namespace) -> int:
         profile = atlas_profile(repo, brief)
         _warn_contrast(profile)
         result = run_atlas_agent(
-            repo, brief=brief, config=config, publisher=LocalDirPublisher(Path(args.out)),
-            session_path=session_path, feedback=args.feedback, profile=profile,
-            write_blueprint=args.write_blueprint)
+            repo,
+            brief=brief,
+            config=config,
+            publisher=LocalDirPublisher(Path(args.out)),
+            session_path=session_path,
+            feedback=args.feedback,
+            profile=profile,
+            write_blueprint=args.write_blueprint,
+        )
     except (ValueError, AgentRunError) as error:
         return _fail(_printable(error))
     if args.json:
@@ -707,10 +895,9 @@ def _agent(args: argparse.Namespace) -> int:
 
 def _report_agent(result: AgentRunResult, out: Path, session_path: Path | None) -> int:
     for issue in result.summary["warnings"]:
-        print(_printable(f"repo-atlas: warning: [{issue['rule']}] {issue['message']}"),
-              file=sys.stderr)
+        print(_printable(f"atlas: warning: [{issue['rule']}] {issue['message']}"), file=sys.stderr)
     for notice in result.summary["notices"]:
-        print(f"repo-atlas: notice: {_printable(notice)}", file=sys.stderr)
+        print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
     print(f"{result.backend} wrote a valid blueprint in {result.validation_rounds} round(s)")
     _report(", ".join(result.artifacts), out)
     if session_path is not None:
@@ -745,7 +932,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = parser().parse_args(argv)
     except SystemExit as error:  # usage errors and --help
-        return error.code
+        return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
     try:
         return run(args)
     except OSError as error:

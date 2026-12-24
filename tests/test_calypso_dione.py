@@ -24,15 +24,21 @@ FILES = {
     "pyproject.toml": '[project]\nname = "shop"\ndescription = "Sells things."\n',
     "README.md": "# Shop\n\n[![build](x.svg)](x)\n\nA small shop.\nIt sells.\n\nMore text.\n",
     "src/shop/__init__.py": "",
-    "src/shop/cli.py": ("import argparse\nfrom shop.core import run\n\n\ndef main():\n"
-                        "    run.go()\n\n\nif __name__ == '__main__':\n    main()\n"),
+    "src/shop/cli.py": (
+        "import argparse\nfrom shop.core import run\n\n\ndef main():\n"
+        "    run.go()\n\n\nif __name__ == '__main__':\n    main()\n"
+    ),
     "src/shop/core/__init__.py": '"""Runs the orders."""\n',
-    "src/shop/core/run.py": ("import subprocess\nimport requests\nfrom shop.db import disk\n\n\n"
-                             "def go():\n    subprocess.run(['git', 'status'])\n"
-                             "    disk.save()\n" + "# more\n" * 20),
+    "src/shop/core/run.py": (
+        "import subprocess\nimport requests\nfrom shop.db import disk\n\n\n"
+        "def go():\n    subprocess.run(['git', 'status'])\n"
+        "    disk.save()\n" + "# more\n" * 20
+    ),
     "src/shop/db/__init__.py": "",
-    "src/shop/db/disk.py": ("import json\nimport sqlite3\nimport numpy\n\n\ndef save():\n"
-                            "    pass\n" + "# more\n" * 20),
+    "src/shop/db/disk.py": (
+        "import json\nimport sqlite3\nimport numpy\n\n\ndef save():\n"
+        "    pass\n" + "# more\n" * 20
+    ),
     "tests/test_shop.py": "import httpx\n\nif __name__ == '__main__':\n    pass\n",
     "docs/conf.py": "import redis\n\n\ndef main():\n    pass\n",
 }
@@ -95,21 +101,23 @@ class RepoCase(unittest.TestCase):
 class TestFacades(unittest.TestCase):
     def test_scripts(self):
         project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-        self.assertEqual(project["scripts"], {
-            "atlas": "repo_atlas.cli:main", "repo-atlas": "repo_atlas.cli:main"})
+        self.assertEqual(
+            project["scripts"],
+            {"atlas": "repo_atlas.cli:main", "repo-atlas": "repo_atlas.cli:main"},
+        )
         self.assertIn("Atlas", project["description"])
         self.assertEqual(project["dependencies"], [])
 
     def test_exports(self):
         expected = {
             calypso: "analyze_repo RepoGraph build_map SystemMap build_atlas_views "
-                     "build_llm_context",
+            "build_llm_context",
             dione: "AtlasBrief load_brief AtlasSession create_session refine_session "
-                   "save_session load_session export_repo_config lint_artifact lint_file "
-                   "StyleViolation ArchValidationIssue ArchValidationResult validate_arch_spec",
+            "save_session load_session export_repo_config lint_artifact lint_file "
+            "StyleViolation ArchValidationIssue ArchValidationResult validate_arch_spec",
             maia: "DesignProfile load_profile BUILTIN_PRESETS DEFAULT_PRESET render_tokens_css "
-                  "render_style_guide_md build_architecture_diagram render_architecture_panel "
-                  "build_flowchart render_flowchart_panel render_html render_markdown build_atlas",
+            "render_style_guide_md build_architecture_diagram render_architecture_panel "
+            "build_flowchart render_flowchart_panel render_html render_markdown build_atlas",
         }
         for module, names in expected.items():
             self.assertEqual(set(module.__all__), set(names.split()))
@@ -126,10 +134,10 @@ class TestSchema(unittest.TestCase):
         def kinds(items):
             return items["items"]["properties"]["kind"]["enum"]
 
-        self.assertEqual(kinds(parts["nodes"]),
-                         ["focal", "service", "entry", "store", "external"])
-        self.assertEqual(kinds(parts["edges"]),
-                         ["primary", "secondary", "async", "change", "danger"])
+        self.assertEqual(kinds(parts["nodes"]), ["focal", "service", "entry", "store", "external"])
+        self.assertEqual(
+            kinds(parts["edges"]), ["primary", "secondary", "async", "change", "danger"]
+        )
         flow = parts["flow"]["properties"]
         self.assertEqual(kinds(flow["nodes"]), list(flow_view.NODE_KINDS))
         self.assertEqual(kinds(flow["edges"]), list(flow_view.EDGE_KINDS))
@@ -149,18 +157,41 @@ class TestContext(RepoCase):
         context = calypso.build_llm_context(self.repo)
         self.assertEqual(json.loads(json.dumps(context)), context)
         self.assertEqual(context, calypso.build_llm_context(self.repo))
-        self.assertEqual(list(context), ["project", "areas", "top_connections", "entrypoints",
-                                         "external_signals", "arch_schema"])
-        self.assertEqual(context["project"], {
-            "name": "shop", "description": "Sells things.", "readme": "A small shop. It sells."})
+        self.assertEqual(
+            list(context),
+            [
+                "project",
+                "areas",
+                "top_connections",
+                "entrypoints",
+                "external_signals",
+                "arch_schema",
+            ],
+        )
+        self.assertEqual(
+            context["project"],
+            {"name": "shop", "description": "Sells things.", "readme": "A small shop. It sells."},
+        )
         areas = {area["name"]: area for area in context["areas"]}
         self.assertEqual(list(areas), ["Entry points", "core", "db"])
-        self.assertEqual(areas["core"], {
-            "name": "core", "files": 2, "lines": 29, "doc": "Runs the orders.",
-            "paths": ["core/"], "is_foundation": False})
-        self.assertEqual(context["top_connections"], [
-            {"source": "Entry points", "target": "core", "imports": 1},
-            {"source": "core", "target": "db", "imports": 1}])
+        self.assertEqual(
+            areas["core"],
+            {
+                "name": "core",
+                "files": 2,
+                "lines": 29,
+                "doc": "Runs the orders.",
+                "paths": ["core/"],
+                "is_foundation": False,
+            },
+        )
+        self.assertEqual(
+            context["top_connections"],
+            [
+                {"source": "Entry points", "target": "core", "imports": 1},
+                {"source": "core", "target": "db", "imports": 1},
+            ],
+        )
         self.assertEqual(context["arch_schema"], arch_schema())
 
     def test_only_production_code(self):
@@ -168,13 +199,24 @@ class TestContext(RepoCase):
         (entry,) = context["entrypoints"]
         self.assertEqual(entry["path"], "src/shop/cli.py")
         self.assertEqual(entry["areas"], ["Entry points", "core", "db"])
-        self.assertEqual({category: [signal["name"] for signal in signals]
-                          for category, signals in context["external_signals"].items()},
-                         {"cli": ["argparse"], "db": ["sqlite3"], "git": ["git"],
-                          "http": ["requests"], "subprocess": ["subprocess"],
-                          "other": ["numpy"]})
-        self.assertEqual(context["external_signals"]["git"], [
-            {"name": "git", "file_count": 1, "files": ["src/shop/core/run.py"]}])
+        self.assertEqual(
+            {
+                category: [signal["name"] for signal in signals]
+                for category, signals in context["external_signals"].items()
+            },
+            {
+                "cli": ["argparse"],
+                "db": ["sqlite3"],
+                "git": ["git"],
+                "http": ["requests"],
+                "subprocess": ["subprocess"],
+                "other": ["numpy"],
+            },
+        )
+        self.assertEqual(
+            context["external_signals"]["git"],
+            [{"name": "git", "file_count": 1, "files": ["src/shop/core/run.py"]}],
+        )
 
     def test_max_depth(self):
         (entry,) = calypso.build_llm_context(self.repo, max_depth=0)["entrypoints"]
@@ -184,8 +226,10 @@ class TestContext(RepoCase):
         (self.repo / "README.md").unlink()
         for content in ("[project", "project = 1", "[project]\nname = 1"):
             self.write("pyproject.toml", content)
-            self.assertEqual(calypso.build_llm_context(self.repo)["project"],
-                             {"name": "work", "description": "", "readme": ""})
+            self.assertEqual(
+                calypso.build_llm_context(self.repo)["project"],
+                {"name": "work", "description": "", "readme": ""},
+            )
 
     def test_repository_without_code(self):
         empty = self.repo / "empty"
@@ -206,16 +250,28 @@ class TestContext(RepoCase):
         self.assertEqual(len(calypso._first_paragraph("word " * 500)), 500)
 
     def test_areas_and_story_files(self):
-        self.write(".atlas-areas.json", {"scope": "shop", "areas": [
-            {"name": "All", "paths": ["cli.py", "core/"]},
-            {"name": "Data", "paths": ["db/"], "foundation": True}]})
-        self.write(".atlas-story.json", {
-            "bands": [{"id": "b", "name": "Band"}],
-            "areas": [{"name": "All", "role": "Everything", "band": "b"}],
-            "main_route": [{"label": "Go"}]})
+        self.write(
+            ".atlas-areas.json",
+            {
+                "scope": "shop",
+                "areas": [
+                    {"name": "All", "paths": ["cli.py", "core/"]},
+                    {"name": "Data", "paths": ["db/"], "foundation": True},
+                ],
+            },
+        )
+        self.write(
+            ".atlas-story.json",
+            {
+                "bands": [{"id": "b", "name": "Band"}],
+                "areas": [{"name": "All", "role": "Everything", "band": "b"}],
+                "main_route": [{"label": "Go"}],
+            },
+        )
         areas = calypso.build_llm_context(self.repo)["areas"]
-        self.assertEqual([(a["name"], a["is_foundation"]) for a in areas],
-                         [("All", False), ("Data", True)])
+        self.assertEqual(
+            [(a["name"], a["is_foundation"]) for a in areas], [("All", False), ("Data", True)]
+        )
         self.assertEqual(areas[0]["doc"], "Everything")
 
 
@@ -225,8 +281,9 @@ class TestValidation(RepoCase):
         spec = self.spec if spec is None else spec
         result = dione.validate_arch_spec(self.repo, spec)
         strict = dione.validate_arch_spec(self.repo, spec, strict=True)
-        self.assertEqual([issue.rule for issue in (*result.errors, *result.warnings)],
-                         list(expected), result)
+        self.assertEqual(
+            [issue.rule for issue in (*result.errors, *result.warnings)], list(expected), result
+        )
         self.assertEqual(result.valid, not result.errors)
         self.assertEqual(strict.valid, not expected)
         self.assertEqual((strict.errors, strict.warnings), (result.errors, result.warnings))
@@ -246,8 +303,9 @@ class TestValidation(RepoCase):
         issue = dione.ArchValidationIssue("error", "rule", "text")
         self.assertEqual(issue.to_dict(), {"level": "error", "rule": "rule", "message": "text"})
         result = dione.ArchValidationResult(False, (issue,), ())
-        self.assertEqual(result.to_dict(),
-                         {"valid": False, "errors": [issue.to_dict()], "warnings": []})
+        self.assertEqual(
+            result.to_dict(), {"valid": False, "errors": [issue.to_dict()], "warnings": []}
+        )
         with self.assertRaises(FrozenInstanceError):
             issue.level = "warning"
         with self.assertRaises(FrozenInstanceError):
@@ -296,12 +354,15 @@ class TestValidation(RepoCase):
         self.spec["flow"]["nodes"] += [{"id": "p", "label": "P"}, {"id": "q", "label": "Q"}]
         self.spec["flow"]["edges"].append({"source": "p", "target": "q"})
         result = self.check("orphan-node", "orphan-node", "orphan-node")
-        for name, issue in zip(("alone", "p", "q"), result.errors):
+        for name, issue in zip(("alone", "p", "q"), result.errors, strict=False):
             self.assertIn(repr(name), issue.message)
 
     def test_single_node_is_no_orphan(self):
-        self.check("unmapped-area", "unmapped-area",
-                   spec={"nodes": [{"id": "a", "title": "A", "area": "core"}]})
+        self.check(
+            "unmapped-area",
+            "unmapped-area",
+            spec={"nodes": [{"id": "a", "title": "A", "area": "core"}]},
+        )
 
     def test_focal(self):
         self.node("db")["kind"] = "focal"
@@ -315,8 +376,10 @@ class TestValidation(RepoCase):
     def test_decisions(self):
         del self.spec["flow"]["edges"][1]["label"]
         self.check("unlabeled-decision")
-        self.spec["flow"]["edges"][1:] = [{"source": "x", "target": "d"},
-                                          {"source": "s", "target": "e"}]
+        self.spec["flow"]["edges"][1:] = [
+            {"source": "x", "target": "d"},
+            {"source": "s", "target": "e"},
+        ]
         self.check("incomplete-decision")
 
     def test_return_path(self):
@@ -345,9 +408,12 @@ class TestValidation(RepoCase):
 
     def test_gate_branch(self):
         self.spec["flow"] = {
-            "nodes": [{"id": "s", "label": "S", "kind": "start"},
-                      {"id": "e", "label": "E", "kind": "end"}],
-            "edges": [{"source": "s", "target": "e"}]}
+            "nodes": [
+                {"id": "s", "label": "S", "kind": "start"},
+                {"id": "e", "label": "E", "kind": "end"},
+            ],
+            "edges": [{"source": "s", "target": "e"}],
+        }
         self.check("gate-without-branch")
         del self.spec["flow"]
         self.check("gate-without-branch")
@@ -357,9 +423,17 @@ class TestValidation(RepoCase):
     def test_major_areas(self):
         self.node("db")["area"] = ""
         self.check("unmapped-area")
-        self.write(".atlas-areas.json", {"scope": "shop", "areas": [
-            {"name": "Entry points", "paths": ["cli.py"]}, {"name": "core", "paths": ["core/"]},
-            {"name": "db", "paths": ["db/"], "foundation": True}]})
+        self.write(
+            ".atlas-areas.json",
+            {
+                "scope": "shop",
+                "areas": [
+                    {"name": "Entry points", "paths": ["cli.py"]},
+                    {"name": "core", "paths": ["core/"]},
+                    {"name": "db", "paths": ["db/"], "foundation": True},
+                ],
+            },
+        )
         self.check()
         self.write("src/shop/core/run.py", "# line\n" * 1000)
         self.node("cli")["area"] = ""  # no longer a major one
@@ -379,17 +453,22 @@ class TestValidation(RepoCase):
     def test_every_limit_is_checked(self):
         nodes, zones = self.spec["nodes"], self.spec["zones"]
         for item, field, limit in (
-                (nodes[2], "title", 20), (nodes[2], "subtitle", 28), (nodes[2], "badge", 12),
-                (nodes[2], "step", 6), (zones[0], "label", 22),
-                (self.spec["flow"]["nodes"][0], "label", 28)):
+            (nodes[2], "title", 20),
+            (nodes[2], "subtitle", 28),
+            (nodes[2], "badge", 12),
+            (nodes[2], "step", 6),
+            (zones[0], "label", 22),
+            (self.spec["flow"]["nodes"][0], "label", 28),
+        ):
             with self.subTest(field, limit=limit):
                 before = item.get(field, "")
                 item[field] = "x" * limit
                 self.check()
                 item[field] += "x"
                 result = self.check("long-label")
-                self.assertIn(f"{limit + 1} characters, more than {limit}",
-                              result.warnings[0].message)
+                self.assertIn(
+                    f"{limit + 1} characters, more than {limit}", result.warnings[0].message
+                )
                 item[field] = before
 
     def test_edges_need_an_import(self):
@@ -416,41 +495,53 @@ class TestValidation(RepoCase):
 
     def test_session(self):
         def changed(**overrides):
-            return refine_session(create_session(self.repo), feedback="",
-                                  overrides_patch=overrides)
+            return refine_session(create_session(self.repo), feedback="", overrides_patch=overrides)
 
         session = changed(rename_areas={"core": "Engine"})
         for name in ("core", "Engine"):
             self.node("core")["area"] = self.node("gate")["area"] = name
-            self.assertTrue(dione.validate_arch_spec(
-                self.repo, self.spec, strict=True, session=session).valid)
+            self.assertTrue(
+                dione.validate_arch_spec(self.repo, self.spec, strict=True, session=session).valid
+            )
         # Names that change places: only the edge from the entry to "core" has an import.
         session = changed(rename_areas={"core": "db", "db": "core"})
         for own, options in (("core", {}), ("db", {"session_names": True})):
-            spec = {"nodes": [{"id": "cli", "title": "CLI", "area": "Entry points"},
-                              {"id": "x", "title": "X", "area": own}],
-                    "edges": [{"source": "cli", "target": "x"}]}
+            spec = {
+                "nodes": [
+                    {"id": "cli", "title": "CLI", "area": "Entry points"},
+                    {"id": "x", "title": "X", "area": own},
+                ],
+                "edges": [{"source": "cli", "target": "x"}],
+            }
             other = {"core": "db", "db": "core"}[own]
             for area, backed in ((own, True), (other, False)):
                 spec["nodes"][1]["area"] = area
                 # Shown, so that no chain of imports leads through it.
                 hidden = {"id": "y", "title": "Y", "area": other if backed else own}
                 result = dione.validate_arch_spec(
-                    self.repo, {**spec, "nodes": [*spec["nodes"], hidden]}, session=session,
-                    **options)
+                    self.repo,
+                    {**spec, "nodes": [*spec["nodes"], hidden]},
+                    session=session,
+                    **options,
+                )
                 self.assertEqual("unbacked-edge" not in [w.rule for w in result.warnings], backed)
         self.node("core")["area"] = self.node("gate")["area"] = "core"
         session = changed(exclude_paths=["src/shop/db"])
         [issue] = dione.validate_arch_spec(self.repo, self.spec, session=session).errors
         self.assertEqual(issue.rule, "unknown-area")
         self.assertNotIn("db", issue.message.partition("valid:")[2])
-        self.assertEqual([area["name"] for area in calypso.build_llm_context(
-            self.repo, session=session)["areas"]], ["Entry points", "core"])
+        self.assertEqual(
+            [
+                area["name"]
+                for area in calypso.build_llm_context(self.repo, session=session)["areas"]
+            ],
+            ["Entry points", "core"],
+        )
 
     def test_flow_only(self):
         # The areas of a flow do not count: no node of the architecture refers to any.
         result = self.check(*["unmapped-area"] * 3, spec={"flow": self.spec["flow"]})
-        for name, issue in zip(("Entry points", "core", "db"), result.warnings):
+        for name, issue in zip(("Entry points", "core", "db"), result.warnings, strict=False):
             self.assertIn(repr(name), issue.message)
         # An architecture that cannot be read is an error, and says nothing about areas.
         self.check("schema", spec={"nodes": [], "flow": self.spec["flow"]})
@@ -466,8 +557,13 @@ class TestCommands(RepoCase):
         out, _ = self.run_main("context", self.repo, "--json")
         self.assertEqual(json.loads(out), calypso.build_llm_context(self.repo))
         out, _ = self.run_main("context", self.repo)
-        for text in ("Project: shop", "core: 2 file(s)", "core -> db", "src/shop/cli.py",
-                     "http: requests"):
+        for text in (
+            "Project: shop",
+            "core: 2 file(s)",
+            "core -> db",
+            "src/shop/cli.py",
+            "http: requests",
+        ):
             self.assertIn(text, out)
 
     def test_validate(self):
@@ -481,10 +577,12 @@ class TestCommands(RepoCase):
         draft = self.write("draft.json", self.spec)
         out, _ = self.run_main("validate-arch", self.repo, "--arch", draft)
         self.assertIn("warning: [long-label]", out)
-        out, _ = self.run_main("validate-arch", self.repo, "--arch", draft, "--strict", "--json",
-                               status=1)
-        self.assertEqual(json.loads(out), dione.validate_arch_spec(
-            self.repo, self.spec, strict=True).to_dict())
+        out, _ = self.run_main(
+            "validate-arch", self.repo, "--arch", draft, "--strict", "--json", status=1
+        )
+        self.assertEqual(
+            json.loads(out), dione.validate_arch_spec(self.repo, self.spec, strict=True).to_dict()
+        )
 
     def test_validate_flow_only(self):
         self.write(ARCH_FILENAME, {"flow": self.spec["flow"]})
@@ -508,8 +606,11 @@ class TestCommands(RepoCase):
 
     def test_facades_do_not_print(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
-                mock.patch("builtins.input", side_effect=AssertionError):
+        with (
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(out),
+            mock.patch("builtins.input", side_effect=AssertionError),
+        ):
             calypso.build_llm_context(self.repo)
             dione.validate_arch_spec(self.repo, {"nodes": 1})
         self.assertEqual(out.getvalue(), "")
@@ -520,8 +621,14 @@ class TestCommands(RepoCase):
             {"id": f"n{i}", "title": f"Svc {i}", "kind": "service", "area": "core", "column": 1}
             for i in range(1, 13)
         ]
-        edges = [{"source": "n0", "target": f"n{i}", "label": "CALL", "kind": "primary"} for i in range(1, 13)]
-        edges += [{"source": f"n{i}", "target": f"n{i + 1}", "label": "NEXT", "kind": "secondary"} for i in range(1, 8)]
+        edges = [
+            {"source": "n0", "target": f"n{i}", "label": "CALL", "kind": "primary"}
+            for i in range(1, 13)
+        ]
+        edges += [
+            {"source": f"n{i}", "target": f"n{i + 1}", "label": "NEXT", "kind": "secondary"}
+            for i in range(1, 8)
+        ]
         result = dione.validate_arch_spec(self.repo, {"nodes": nodes, "edges": edges}, strict=True)
         rules = {w.rule for w in result.warnings}
         self.assertIn("too-many-nodes", rules)
@@ -531,9 +638,16 @@ class TestCommands(RepoCase):
 
     def test_skill(self):
         skill = (_ROOT / ".agents/skills/atlas/SKILL.md").read_text(encoding="utf-8")
-        for text in ("atlas context", "atlas validate-arch", "--strict",
-                     "Architecture Completeness Checklist", "Actors + return paths",
-                     "Control flow", "Artifact/isolation handoffs", "Feedback loops"):
+        for text in (
+            "atlas context",
+            "atlas validate-arch",
+            "--strict",
+            "Architecture Completeness Checklist",
+            "Actors + return paths",
+            "Control flow",
+            "Artifact/isolation handoffs",
+            "Feedback loops",
+        ):
             self.assertIn(text, skill)
 
 

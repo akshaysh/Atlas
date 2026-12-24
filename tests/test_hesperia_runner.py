@@ -43,8 +43,10 @@ from repo_atlas.style_lint import StyleViolation  # noqa: E402
 FILES = {
     "pyproject.toml": '[project]\nname = "shop"\n',
     "shop/__init__.py": "",
-    "shop/cli.py": ("from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
-                    "if __name__ == '__main__':\n    main()\n"),
+    "shop/cli.py": (
+        "from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
+        "if __name__ == '__main__':\n    main()\n"
+    ),
     "shop/core/__init__.py": "",
     "shop/core/run.py": "from shop.db import disk\n\n\ndef go():\n    disk.save()\n",
     "shop/db/__init__.py": "",
@@ -56,11 +58,17 @@ SPEC = {
         {"id": "core", "title": "Order desk", "kind": "focal", "area": "core"},
         {"id": "db", "title": "Disk", "kind": "store", "area": "db"},
     ],
-    "edges": [{"source": "cli", "target": "core", "label": "RUN"},
-              {"source": "core", "target": "db", "label": "SAVE"}],
-    "flow": {"nodes": [{"id": "s", "label": "Order", "kind": "start"},
-                       {"id": "e", "label": "Saved", "kind": "end"}],
-             "edges": [{"source": "s", "target": "e", "kind": "happy"}]},
+    "edges": [
+        {"source": "cli", "target": "core", "label": "RUN"},
+        {"source": "core", "target": "db", "label": "SAVE"},
+    ],
+    "flow": {
+        "nodes": [
+            {"id": "s", "label": "Order", "kind": "start"},
+            {"id": "e", "label": "Saved", "kind": "end"},
+        ],
+        "edges": [{"source": "s", "target": "e", "kind": "happy"}],
+    },
 }
 BROKEN = copy.deepcopy(SPEC)
 BROKEN["nodes"][1]["area"] = "nowhere"
@@ -109,6 +117,7 @@ def link_folder(path, target):
         if os.name != "nt":
             raise
         import _winapi
+
         _winapi.CreateJunction(str(target), str(path))
 
 
@@ -122,38 +131,51 @@ class RepoCase(unittest.TestCase):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        for patch in (mock.patch("repo_atlas.maia.find_headless_browser", return_value=None),
-                      # No setting of whoever runs the tests, and no program of theirs.
-                      mock.patch("repo_atlas.hesperia.config.os.environ", {}),
-                      mock.patch("repo_atlas.hesperia.local_cli._find_program",
-                                 side_effect=lambda name: f"/bin/{name}")):
+        for patch in (
+            mock.patch("repo_atlas.maia.find_headless_browser", return_value=None),
+            # No setting of whoever runs the tests, and no program of theirs.
+            mock.patch("repo_atlas.hesperia.config.os.environ", {}),
+            mock.patch(
+                "repo_atlas.hesperia.local_cli._find_program",
+                side_effect=lambda name: f"/bin/{name}",
+            ),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
 
     def files(self):
-        return {path.relative_to(self.repo).as_posix() for path in self.repo.rglob("*")
-                if path.is_file()}
+        return {
+            path.relative_to(self.repo).as_posix()
+            for path in self.repo.rglob("*")
+            if path.is_file()
+        }
 
 
 class LocalBackendTests(RepoCase):
     def generate(self, run, provider="claude-cli", *, env=None, **options):
-        config = AgentConfig(provider, **{
-            key: options.pop(key) for key in ("profile", "timeout_seconds") if key in options})
+        config = AgentConfig(
+            provider,
+            **{key: options.pop(key) for key in ("profile", "timeout_seconds") if key in options},
+        )
         backend = LocalCLIBackend(provider, config=config, runner=run)
         with mock.patch("repo_atlas.hesperia.local_cli.os.environ", env or {}):
-            return backend.generate_blueprint({"areas": []}, toolset=AtlasToolset(self.repo),
-                                              brief=AtlasBrief(), **options)
+            return backend.generate_blueprint(
+                {"areas": []}, toolset=AtlasToolset(self.repo), brief=AtlasBrief(), **options
+            )
 
     def test_commands(self):
         for provider, expected in (
-                ("claude-cli", ["/bin/claude", "-p", "--output-format", "text", "--tools",
-                                "Read,Glob,Grep"]),
-                ("codex-cli", ["/bin/codex", "exec", "--sandbox", "read-only"])):
+            (
+                "claude-cli",
+                ["/bin/claude", "-p", "--output-format", "text", "--tools", "Read,Glob,Grep"],
+            ),
+            ("codex-cli", ["/bin/codex", "exec", "--sandbox", "read-only"]),
+        ):
             with self.subTest(provider):
                 run = FakeRun(json.dumps(SPEC))
                 self.assertEqual(self.generate(run, provider, timeout_seconds=7), SPEC)
                 [(command, options)] = run.calls
-                self.assertEqual(command[:len(expected)], expected)
+                self.assertEqual(command[: len(expected)], expected)
                 self.assertEqual(options["timeout"], 7)
                 self.assertEqual(options["cwd"], self.repo)
                 self.assertNotIn("shell", options)
@@ -173,9 +195,17 @@ class LocalBackendTests(RepoCase):
         self.assertEqual([rule for rule in denied if not rule.startswith("Read(")], [])
 
     def test_strips_metered_keys(self):
-        metered = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_API_KEY",
-                   "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "CODEX_API_KEY",
-                   "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "openai_api_key")
+        metered = (
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "CLAUDE_API_KEY",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "CODEX_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "openai_api_key",
+        )
         env = dict.fromkeys(metered, "x") | {"PATH": "p", "HOME": "h"}
         for provider in ("claude-cli", "codex-cli"):
             with self.subTest(provider):
@@ -186,8 +216,10 @@ class LocalBackendTests(RepoCase):
 
     def test_profile(self):
         folder = str(self.base / "login")
-        for provider, variable in (("claude-cli", "CLAUDE_CONFIG_DIR"),
-                                   ("codex-cli", "CODEX_HOME")):
+        for provider, variable in (
+            ("claude-cli", "CLAUDE_CONFIG_DIR"),
+            ("codex-cli", "CODEX_HOME"),
+        ):
             with self.subTest(provider):
                 run = FakeRun("{}")
                 self.generate(run, provider, profile=folder, env={variable: "other"})
@@ -205,16 +237,26 @@ class LocalBackendTests(RepoCase):
 
     def test_prompt(self):
         run = FakeRun("{}")
-        self.generate(run, previous_spec=SPEC, validation_feedback={"errors": ["bad area"]},
-                      user_feedback="show the – loop")
+        self.generate(
+            run,
+            previous_spec=SPEC,
+            validation_feedback={"errors": ["bad area"]},
+            user_feedback="show the – loop",
+        )
         [(command, options)] = run.calls
         prompt = options["input"]
         self.assertFalse([part for part in command if "loop" in part])
-        data = json.loads(prompt[prompt.index("Input:\n") + len("Input:\n"):])
-        self.assertEqual(data, {
-            "brief": AtlasBrief().to_dict(), "user_feedback": "show the – loop",
-            "validation_feedback": {"errors": ["bad area"]}, "previous_spec": SPEC,
-            "context": {"areas": []}})
+        data = json.loads(prompt[prompt.index("Input:\n") + len("Input:\n") :])
+        self.assertEqual(
+            data,
+            {
+                "brief": AtlasBrief().to_dict(),
+                "user_feedback": "show the – loop",
+                "validation_feedback": {"errors": ["bad area"]},
+                "previous_spec": SPEC,
+                "context": {"areas": []},
+            },
+        )
         self.assertIn("was refused", prompt)
         self.assertIn("at most 12 files", prompt)
         self.generate(run)
@@ -222,35 +264,64 @@ class LocalBackendTests(RepoCase):
 
     def test_parses_the_answer(self):
         text = json.dumps(SPEC, indent=2)
-        for answer in (text, f"\n{text}\n", json.dumps(SPEC), f"```json\n{text}\n```\n",
-                       f"```\n{text}\n```", f"```JSON\n{text}\n```"):
+        for answer in (
+            text,
+            f"\n{text}\n",
+            json.dumps(SPEC),
+            f"```json\n{text}\n```\n",
+            f"```\n{text}\n```",
+            f"```JSON\n{text}\n```",
+        ):
             with self.subTest(answer[:12]):
                 self.assertEqual(self.generate(FakeRun(answer)), SPEC)
         one = json.dumps(SPEC)
-        for answer in ("", "no", "[]", "null", "{", text[:-30], "[" * 100_000,
-                       '{"a":' * 100_000, f"[{one}]", f"[{one}", f"[{one},", f"{one}]",
-                       f"{one}, {one}]", f"{one},", f"{one}\n{one}", f"```json\n[{one}]\n```",
-                       f"```json\n[{one},\n```", f"Here it is:\n[{one}, {one[:-9]}",
-                       f'"nodes": [{one}]', f"```\n{text}\n```\n```\n{text}\n```",
-                       f"```\n{text}\n```\nDone.",
-                       f"Here it is:\n\n{text}", f"{text}\n\nTell me what to change.",
-                       '{"nodes": NaN}'):
-            with self.subTest(answer[:12] + answer[-12:]), \
-                    self.assertRaisesRegex(AgentAnswerError, "valid JSON"):
+        for answer in (
+            "",
+            "no",
+            "[]",
+            "null",
+            "{",
+            text[:-30],
+            "[" * 100_000,
+            '{"a":' * 100_000,
+            f"[{one}]",
+            f"[{one}",
+            f"[{one},",
+            f"{one}]",
+            f"{one}, {one}]",
+            f"{one},",
+            f"{one}\n{one}",
+            f"```json\n[{one}]\n```",
+            f"```json\n[{one},\n```",
+            f"Here it is:\n[{one}, {one[:-9]}",
+            f'"nodes": [{one}]',
+            f"```\n{text}\n```\n```\n{text}\n```",
+            f"```\n{text}\n```\nDone.",
+            f"Here it is:\n\n{text}",
+            f"{text}\n\nTell me what to change.",
+            '{"nodes": NaN}',
+        ):
+            with (
+                self.subTest(answer[:12] + answer[-12:]),
+                self.assertRaisesRegex(AgentAnswerError, "valid JSON"),
+            ):
                 self.generate(FakeRun(answer))
 
     def test_failures(self):
         for run, message in (
-                (FakeRun("{}", stderr=f"quota {SECRET}", status=3), "status 3: quota \\[REDACTED"),
-                (FakeRun("Not logged in", status=1), "Not logged in"),
-                (FakeRun(status=1), "no message"),
-                (FakeRun(error=subprocess.TimeoutExpired("claude", 300)), "300 seconds"),
-                (FakeRun(error=FileNotFoundError("gone")), "cannot run claude")):
+            (FakeRun("{}", stderr=f"quota {SECRET}", status=3), "status 3: quota \\[REDACTED"),
+            (FakeRun("Not logged in", status=1), "Not logged in"),
+            (FakeRun(status=1), "no message"),
+            (FakeRun(error=subprocess.TimeoutExpired("claude", 300)), "300 seconds"),
+            (FakeRun(error=FileNotFoundError("gone")), "cannot run claude"),
+        ):
             with self.subTest(message), self.assertRaisesRegex(AgentRunError, message) as caught:
                 self.generate(run)
             self.assertNotIn(SECRET, str(caught.exception))
-        with (mock.patch("repo_atlas.hesperia.local_cli._find_program", return_value=None),
-              self.assertRaisesRegex(AgentRunError, "not in PATH")):
+        with (
+            mock.patch("repo_atlas.hesperia.local_cli._find_program", return_value=None),
+            self.assertRaisesRegex(AgentRunError, "not in PATH"),
+        ):
             self.generate(FakeRun("{}"))
 
 
@@ -258,18 +329,28 @@ class RunProgramTests(unittest.TestCase):
     def run_program(self, code, *args, timeout=30):
         from repo_atlas.hesperia.local_cli import _run_program
 
-        return _run_program([sys.executable, "-c", code, *args], input="ä", timeout=timeout,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+        return _run_program(
+            [sys.executable, "-c", code, *args],
+            input="ä",
+            timeout=timeout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
 
     def test_result(self):
-        done = self.run_program("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read());"
-                                "sys.stderr.write('e'); sys.exit(3)")
+        done = self.run_program(
+            "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read());"
+            "sys.stderr.write('e'); sys.exit(3)"
+        )
         self.assertEqual((done.stdout, done.stderr, done.returncode), ("ä", "e", 3))
 
     def test_a_timeout_ends_what_the_program_started(self):
         child = "import sys, time; time.sleep(4); open(sys.argv[1], 'w').close()"
-        parent = ("import subprocess, sys;"
-                  "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])")
+        parent = (
+            "import subprocess, sys;"
+            "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])"
+        )
         with tempfile.TemporaryDirectory() as folder:
             made, start = Path(folder, "made"), time.monotonic()
             with self.assertRaises(subprocess.TimeoutExpired):
@@ -278,13 +359,14 @@ class RunProgramTests(unittest.TestCase):
             time.sleep(4.5)
             self.assertFalse(made.exists())
 
-
     def test_a_timeout_does_not_wait_for_who_keeps_the_pipes(self):
         child = "import time; time.sleep(8)"
         parent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]])"
         start = time.monotonic()
-        with (mock.patch("repo_atlas.hesperia.local_cli._END_SECONDS", 1),
-              self.assertRaises(subprocess.TimeoutExpired)):
+        with (
+            mock.patch("repo_atlas.hesperia.local_cli._END_SECONDS", 1),
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
             self.run_program(parent, child, timeout=1.5)
         self.assertLess(time.monotonic() - start, 6)
 
@@ -301,12 +383,16 @@ class FindProgramTests(unittest.TestCase):
                 (base / place / name).write_bytes(b"")
                 (base / place / name).chmod(0o755)
             with contextlib.chdir(base / "cwd"):
-                for path, found in ((os.pathsep.join((".", "", str(base / "bin"))), True),
-                                    (".", False), ("", False)):
+                for path, found in (
+                    (os.pathsep.join((".", "", str(base / "bin"))), True),
+                    (".", False),
+                    ("", False),
+                ):
                     with self.subTest(path), mock.patch.dict(os.environ, {"PATH": path}):
                         program = _find_program("claude")
-                        self.assertEqual(program and Path(program).parent,
-                                         base / "bin" if found else None)
+                        self.assertEqual(
+                            program and Path(program).parent, base / "bin" if found else None
+                        )
 
 
 class PublisherTests(unittest.TestCase):
@@ -318,23 +404,44 @@ class PublisherTests(unittest.TestCase):
         self.base = Path(folder.name).resolve()
 
     def test_memory(self):
-        self.assertEqual(InMemoryPublisher().publish(self.ARTIFACTS), {
-            "kind": "memory", "files": ["figures/a.svg", "report.html"],
-            "artifacts": self.ARTIFACTS})
+        self.assertEqual(
+            InMemoryPublisher().publish(self.ARTIFACTS),
+            {
+                "kind": "memory",
+                "files": ["figures/a.svg", "report.html"],
+                "artifacts": self.ARTIFACTS,
+            },
+        )
 
     def test_local_dir(self):
         out = self.base / "deep" / "out"
         for _ in range(2):  # existing files are replaced
-            self.assertEqual(LocalDirPublisher(out).publish(self.ARTIFACTS), {
-                "kind": "local_dir", "out_dir": str(out),
-                "files": ["figures/a.svg", "report.html"]})
+            self.assertEqual(
+                LocalDirPublisher(out).publish(self.ARTIFACTS),
+                {
+                    "kind": "local_dir",
+                    "out_dir": str(out),
+                    "files": ["figures/a.svg", "report.html"],
+                },
+            )
         self.assertEqual((out / "report.html").read_bytes(), "<p>ä\\ud800</p>\n".encode())
         self.assertEqual((out / "figures/a.svg").read_bytes(), b"\x89\r\n\x00")
 
     def test_refuses_to_write_outside(self):
         out = self.base / "out"
-        for name in ("../x", "a/../../x", "..\\x", "/x", "\\x", "C:/x", "C:x", "//host/share/x",
-                     "a.txt:stream", "", "."):
+        for name in (
+            "../x",
+            "a/../../x",
+            "..\\x",
+            "/x",
+            "\\x",
+            "C:/x",
+            "C:x",
+            "//host/share/x",
+            "a.txt:stream",
+            "",
+            ".",
+        ):
             with self.subTest(name), self.assertRaisesRegex(ValueError, "unsafe"):
                 LocalDirPublisher(out).publish({"good": "", name: ""})
         self.assertEqual(list(self.base.iterdir()), [])
@@ -356,8 +463,10 @@ class PublisherTests(unittest.TestCase):
         link_folder(self.base / "out", other)
         with self.assertRaisesRegex(ValueError, "output directory.*is a link"):
             LocalDirPublisher(self.base / "out").publish({"good": ""})
-        with (contextlib.chdir(self.base),
-              self.assertRaisesRegex(ValueError, "output directory.*is a link")):
+        with (
+            contextlib.chdir(self.base),
+            self.assertRaisesRegex(ValueError, "output directory.*is a link"),
+        ):
             LocalDirPublisher(Path("out")).publish({"good": ""})
         self.assertEqual(list(other.iterdir()), [])
         # A folder above it may be a link, as the temporary folder of some systems is.
@@ -399,37 +508,55 @@ class PublisherTests(unittest.TestCase):
     def test_a_failure_keeps_the_old_files(self):
         publisher = LocalDirPublisher(self.base)
         publisher.publish({"a": "old", "b": "old"})
-        with (mock.patch("repo_atlas.hesperia.publish.encode_artifact",
-                         side_effect=[b"new", OSError("disk full")]),
-              self.assertRaisesRegex(OSError, "disk full")):
+        with (
+            mock.patch(
+                "repo_atlas.hesperia.publish.encode_artifact",
+                side_effect=[b"new", OSError("disk full")],
+            ),
+            self.assertRaisesRegex(OSError, "disk full"),
+        ):
             publisher.publish({"a": "new", "b": "new"})
-        self.assertEqual({path.name: path.read_bytes() for path in self.base.iterdir()},
-                         {"a": b"old", "b": b"old"})
+        self.assertEqual(
+            {path.name: path.read_bytes() for path in self.base.iterdir()},
+            {"a": b"old", "b": b"old"},
+        )
 
 
 class RunnerTests(RepoCase):
     def run_agent(self, *answers, **options):
         self.backend = ScriptedBackend(*answers)
-        return run_atlas_agent(self.repo, backend=self.backend,
-                               **{"config": AgentConfig(), **options})
+        return run_atlas_agent(
+            self.repo, backend=self.backend, **{"config": AgentConfig(), **options}
+        )
 
     def test_run(self):
         before = self.files()
         result = self.run_agent(SPEC)
-        self.assertEqual((result.rev_id, result.backend, result.valid, result.validation_rounds,
-                          result.style_violations),
-                         ("rev-1", "ScriptedBackend", True, 1, 0))
+        self.assertEqual(
+            (
+                result.rev_id,
+                result.backend,
+                result.valid,
+                result.validation_rounds,
+                result.style_violations,
+            ),
+            ("rev-1", "ScriptedBackend", True, 1, 0),
+        )
         self.assertEqual(set(result.artifacts), REPORTS)
         self.assertIn("Order desk", result.artifacts["report.html"])
         self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
         self.assertEqual(result.publish_result["artifacts"], result.artifacts)
-        self.assertEqual(result.summary, {"project": "shop", "brief": AtlasBrief().to_dict(),
-                                          "warnings": [], "notices": []})
+        self.assertEqual(
+            result.summary,
+            {"project": "shop", "brief": AtlasBrief().to_dict(), "warnings": [], "notices": []},
+        )
         [call] = self.backend.calls
         self.assertIn("core", [area["name"] for area in call["context"]["areas"]])
         self.assertIsInstance(call["toolset"], AtlasToolset)
-        self.assertEqual([call[key] for key in ("previous_spec", "validation_feedback",
-                                                "user_feedback")], [None] * 3)
+        self.assertEqual(
+            [call[key] for key in ("previous_spec", "validation_feedback", "user_feedback")],
+            [None] * 3,
+        )
         self.assertEqual(self.files(), before)
         with self.assertRaises(FrozenInstanceError):
             result.valid = False
@@ -446,25 +573,34 @@ class RunnerTests(RepoCase):
         self.assertEqual(result.validation_rounds, 2)
         repair = self.backend.calls[1]
         self.assertEqual(repair["previous_spec"], BROKEN)
-        self.assertEqual([issue["rule"] for issue in repair["validation_feedback"]["errors"]],
-                         ["unknown-area"])
+        self.assertEqual(
+            [issue["rule"] for issue in repair["validation_feedback"]["errors"]], ["unknown-area"]
+        )
         self.assertEqual([call["user_feedback"] for call in self.backend.calls], ["simpler"] * 2)
 
     def test_fails_closed(self):
         publisher, session = mock.Mock(), self.base / "session.json"
         before = self.files()
-        options = {"publisher": publisher, "session_path": session, "write_blueprint": True,
-                   "config": AgentConfig(max_repair_rounds=2)}
+        options = {
+            "publisher": publisher,
+            "session_path": session,
+            "write_blueprint": True,
+            "config": AgentConfig(max_repair_rounds=2),
+        }
         with self.assertRaisesRegex(AgentRunError, "after 3 rounds.*unknown-area.*nowhere"):
             self.run_agent(BROKEN, BROKEN, BROKEN, SPEC, **options)
         self.assertEqual(len(self.backend.calls), 3)
         for answer in (None, [], "x", {"nodes": {1, 2}}, {"nodes": float("nan")}):
-            with (self.subTest(answer),
-                  self.assertRaisesRegex(AgentRunError, "after 3 rounds.*not return a blueprint")):
+            with (
+                self.subTest(answer),
+                self.assertRaisesRegex(AgentRunError, "after 3 rounds.*not return a blueprint"),
+            ):
                 self.run_agent(answer, answer, answer, **options)
         violation = StyleViolation("palette-compliance", "wrong color")
-        with (mock.patch("repo_atlas.dione.lint_artifact", return_value=[violation]),
-              self.assertRaisesRegex(AgentRunError, "report.html.*wrong color")):
+        with (
+            mock.patch("repo_atlas.dione.lint_artifact", return_value=[violation]),
+            self.assertRaisesRegex(AgentRunError, "report.html.*wrong color"),
+        ):
             self.run_agent(SPEC, **options)
         publisher.publish.assert_not_called()
         self.assertFalse(session.exists())
@@ -479,9 +615,13 @@ class RunnerTests(RepoCase):
     def test_keeps_a_usable_blueprint(self):
         worse = copy.deepcopy(WARNED)
         worse["edges"][1]["label"] = "ANOTHER LABEL THAT IS TOO LONG"
-        for later, notices in (([BROKEN, BROKEN], 1), ([AgentRunError("took too long")], 1),
-                               ([AgentAnswerError("no JSON")] * 2, 1),
-                               ([[], {"nodes": float("nan")}], 1), ([worse, worse], 0)):
+        for later, notices in (
+            ([BROKEN, BROKEN], 1),
+            ([AgentRunError("took too long")], 1),
+            ([AgentAnswerError("no JSON")] * 2, 1),
+            ([[], {"nodes": float("nan")}], 1),
+            ([worse, worse], 0),
+        ):
             with self.subTest(later):
                 result = self.run_agent(WARNED, *later, config=AgentConfig(max_repair_rounds=2))
                 self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), WARNED)
@@ -499,12 +639,15 @@ class RunnerTests(RepoCase):
         [issue] = self.backend.calls[1]["validation_feedback"]["errors"]
         self.assertEqual((issue["rule"], issue["message"]), ("invalid-answer", "no JSON"))
         with self.assertRaisesRegex(AgentRunError, "after 2 rounds: no JSON"):
-            self.run_agent(*[AgentAnswerError("no JSON")] * 2,
-                           config=AgentConfig(max_repair_rounds=1))
+            self.run_agent(
+                *[AgentAnswerError("no JSON")] * 2, config=AgentConfig(max_repair_rounds=1)
+            )
 
     def test_invalid_settings_do_not_reach_the_backend(self):
-        for options in ({"brief": AtlasBrief(scope="area:nope")},
-                        {"brief": AtlasBrief(design="nope.json")}):
+        for options in (
+            {"brief": AtlasBrief(scope="area:nope")},
+            {"brief": AtlasBrief(design="nope.json")},
+        ):
             with self.subTest(options), self.assertRaises(ValueError):
                 self.run_agent(SPEC, **options)
             self.assertEqual(self.backend.calls, [])
@@ -513,8 +656,9 @@ class RunnerTests(RepoCase):
         for target, width in (("design-doc", "1200"), ("slides", "1600")):
             with self.subTest(target):
                 out = self.base / target
-                result = self.run_agent(SPEC, brief=AtlasBrief(target=target),
-                                        publisher=LocalDirPublisher(out))
+                result = self.run_agent(
+                    SPEC, brief=AtlasBrief(target=target), publisher=LocalDirPublisher(out)
+                )
                 self.assertEqual({path.name for path in out.iterdir()}, REPORTS | SVG_NAMES)
                 for name in SVG_NAMES:
                     root = ElementTree.fromstring((out / name).read_bytes())
@@ -523,8 +667,10 @@ class RunnerTests(RepoCase):
                 self.assertIn("no PNG", result.summary["notices"][0])
 
     def test_png_figures(self):
-        with (mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("browser")),
-              mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png") as draw):
+        with (
+            mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("browser")),
+            mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png") as draw,
+        ):
             result = self.run_agent(SPEC, brief=AtlasBrief(target="slides"))
             self.assertEqual(result.artifacts["architecture.png"], b"png")
             self.assertEqual(result.summary["notices"], [])
@@ -544,8 +690,10 @@ class RunnerTests(RepoCase):
         session = load_session(path)
         self.assertEqual(session.brief, brief)
         revision = session.revisions[1]
-        self.assertEqual((revision.feedback, revision.patch["brief"]),
-                         ("for the board", {"audience": "executive"}))
+        self.assertEqual(
+            (revision.feedback, revision.patch["brief"]),
+            ("for the board", {"audience": "executive"}),
+        )
         self.assertEqual(set(revision.artifact_hashes), REPORTS)
         # The brief of the session is the default, and only its own blueprint is trusted.
         (self.out / "atlas-arch.json").write_text("{}", encoding="utf-8")
@@ -555,14 +703,18 @@ class RunnerTests(RepoCase):
     def test_session_at_the_place_of_another_file(self):
         design_doc = AtlasBrief(target="design-doc")
         for path, options in (
-                (self.out / "report.html", {}), (self.out / "REPORT.html", {}),
-                (self.out / "x" / ".." / "atlas-arch.json", {}), (self.out, {}),
-                (self.out / "graph.json" / "session.json", {}),
-                (self.out / "architecture.svg", {"brief": design_doc}),
-                (self.repo / ARCH_FILENAME, {"write_blueprint": True})):
+            (self.out / "report.html", {}),
+            (self.out / "REPORT.html", {}),
+            (self.out / "x" / ".." / "atlas-arch.json", {}),
+            (self.out, {}),
+            (self.out / "graph.json" / "session.json", {}),
+            (self.out / "architecture.svg", {"brief": design_doc}),
+            (self.repo / ARCH_FILENAME, {"write_blueprint": True}),
+        ):
             with self.subTest(path), self.assertRaisesRegex(ValueError, "collides"):
-                self.run_agent(SPEC, session_path=path, publisher=LocalDirPublisher(self.out),
-                               **options)
+                self.run_agent(
+                    SPEC, session_path=path, publisher=LocalDirPublisher(self.out), **options
+                )
             self.assertEqual(self.backend.calls, [])
             self.assertFalse(self.out.exists() or (self.repo / ARCH_FILENAME).exists())
 
@@ -587,8 +739,13 @@ class RunnerTests(RepoCase):
                 return super().generate_blueprint(context, **options)
 
         with self.assertRaisesRegex(ValueError, "link"):
-            run_atlas_agent(self.repo, backend=Linking(SPEC), config=AgentConfig(),
-                            session_path=session, publisher=LocalDirPublisher(self.out))
+            run_atlas_agent(
+                self.repo,
+                backend=Linking(SPEC),
+                config=AgentConfig(),
+                session_path=session,
+                publisher=LocalDirPublisher(self.out),
+            )
         self.assertEqual(other.read_text(encoding="utf-8"), "keep")
         self.assertFalse(session.exists())
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
@@ -596,21 +753,24 @@ class RunnerTests(RepoCase):
     def test_renders_with_maia(self):
         from repo_atlas.render import render_reports
 
-        with mock.patch("repo_atlas.hesperia.runner.render_reports",
-                        wraps=render_reports) as render:
+        with mock.patch(
+            "repo_atlas.hesperia.runner.render_reports", wraps=render_reports
+        ) as render:
             result = self.run_agent(SPEC)
         self.assertEqual(render.call_args.args[0].arch_spec, SPEC)
         self.assertNotIn("Order desk", build_atlas(self.repo)["report.html"])
         # The given blueprint wins, and that of the repository is not even read.
         (self.repo / ARCH_FILENAME).write_text("broken", encoding="utf-8")
-        self.assertEqual(build_atlas(self.repo, arch_spec=SPEC)["report.html"],
-                         result.artifacts["report.html"])
+        self.assertEqual(
+            build_atlas(self.repo, arch_spec=SPEC)["report.html"], result.artifacts["report.html"]
+        )
         with self.assertRaisesRegex(ValueError, "blueprint must be a JSON object"):
             build_atlas(self.repo, arch_spec=[])
 
     def test_secrets_of_the_repository_are_redacted(self):
         (self.repo / "shop/core/run.py").write_text(
-            f'"""Runs with {SECRET}."""\n' + FILES["shop/core/run.py"], encoding="utf-8")
+            f'"""Runs with {SECRET}."""\n' + FILES["shop/core/run.py"], encoding="utf-8"
+        )
         result = self.run_agent(SPEC, brief=AtlasBrief(target="design-doc"))
         for name, content in result.artifacts.items():
             with self.subTest(name):
@@ -618,8 +778,14 @@ class RunnerTests(RepoCase):
 
     def test_session_overrides(self):
         path = self.base / "session.json"
-        save_session(refine_session(create_session(self.repo), feedback="", overrides_patch={
-            "rename_areas": {"core": "Order engine"}}), path)
+        save_session(
+            refine_session(
+                create_session(self.repo),
+                feedback="",
+                overrides_patch={"rename_areas": {"core": "Order engine"}},
+            ),
+            path,
+        )
         result = self.run_agent(SPEC, session_path=path)
         self.assertEqual(result.rev_id, "rev-2")
         self.assertIn('data-area="Order engine"', result.artifacts["report.html"])
@@ -627,8 +793,9 @@ class RunnerTests(RepoCase):
 
     def refined(self, **overrides):
         path = self.base / "session.json"
-        save_session(refine_session(create_session(self.repo), feedback="",
-                                    overrides_patch=overrides), path)
+        save_session(
+            refine_session(create_session(self.repo), feedback="", overrides_patch=overrides), path
+        )
         return path
 
     def test_backend_uses_the_names_of_the_session(self):
@@ -636,11 +803,14 @@ class RunnerTests(RepoCase):
         spec = copy.deepcopy(SPEC)
         spec["nodes"][1]["area"] = "Order engine"
         (self.repo / ARCH_FILENAME).write_text(json.dumps(SPEC), encoding="utf-8")
-        result = self.run_agent(spec, session_path=self.refined(rename_areas=names),
-                                write_blueprint=True)
+        result = self.run_agent(
+            spec, session_path=self.refined(rename_areas=names), write_blueprint=True
+        )
         [call] = self.backend.calls
-        self.assertEqual({area["name"] for area in call["context"]["areas"]},
-                         {"Entry points", "Order engine", "db"})
+        self.assertEqual(
+            {area["name"] for area in call["context"]["areas"]},
+            {"Entry points", "Order engine", "db"},
+        )
         self.assertEqual(call["previous_spec"], spec)
         self.assertEqual((result.validation_rounds, result.summary["warnings"]), (1, []))
         self.assertIn('data-area="Order engine"', result.artifacts["report.html"])
@@ -661,8 +831,9 @@ class RunnerTests(RepoCase):
         result = self.run_agent(SPEC, spec, session_path=path)
         first, second = self.backend.calls
         self.assertNotIn("db", [area["name"] for area in first["context"]["areas"]])
-        self.assertEqual([issue["rule"] for issue in second["validation_feedback"]["errors"]],
-                         ["unknown-area"])
+        self.assertEqual(
+            [issue["rule"] for issue in second["validation_feedback"]["errors"]], ["unknown-area"]
+        )
         self.assertNotIn("shop/db", result.artifacts["graph.json"])
 
     def test_a_failed_publication_is_not_recorded(self):
@@ -684,10 +855,12 @@ class RunnerTests(RepoCase):
             calls += 1
             return real(*args, **kwargs)
 
-        with (mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
-              mock.patch("repo_atlas.render.analyze_repo", side_effect=counted),
-              mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
-              mock.patch("repo_atlas.dione.analyze_repo", side_effect=counted)):
+        with (
+            mock.patch("repo_atlas.hesperia.tools.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.render.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.calypso.analyze_repo", side_effect=counted),
+            mock.patch("repo_atlas.dione.analyze_repo", side_effect=counted),
+        ):
             result = self.run_agent(SPEC)
         self.assertTrue(result.valid)
         self.assertEqual(calls, 1)
@@ -712,8 +885,12 @@ class RunnerTests(RepoCase):
     def test_secrets_are_redacted(self):
         spec = copy.deepcopy(SPEC)
         spec["nodes"][1]["subtitle"] = SECRET
-        result = self.run_agent(spec, brief=AtlasBrief(target="design-doc"), feedback=SECRET,
-                                session_path=self.base / "session.json")
+        result = self.run_agent(
+            spec,
+            brief=AtlasBrief(target="design-doc"),
+            feedback=SECRET,
+            session_path=self.base / "session.json",
+        )
         self.assertEqual(self.backend.calls[0]["user_feedback"], "[REDACTED]")
         self.assertNotIn(SECRET, (self.base / "session.json").read_text(encoding="utf-8"))
         for name, content in result.artifacts.items():
@@ -746,8 +923,11 @@ class CommandTests(RepoCase):
     def agent(self, *options, answers=(SPEC,), status=0):
         self.backend.answers = list(answers)
         out, err = io.StringIO(), io.StringIO()
-        with (contextlib.chdir(self.base), contextlib.redirect_stdout(out),
-              contextlib.redirect_stderr(err)):
+        with (
+            contextlib.chdir(self.base),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
             argv = ["agent", self.repo, "--out", self.out, *options]
             self.assertEqual(main([str(arg) for arg in argv]), status, err.getvalue())
         return out.getvalue(), err.getvalue()
@@ -762,41 +942,64 @@ class CommandTests(RepoCase):
     def test_options(self):
         session = self.out / "session.json"
         out, err = self.agent(
-            "--backend", "codex-cli", "--profile", "login", "--audience", "maintainer",
-            "--target", "design-doc", "--scope", "full-repo", "--design", "parchment",
-            "--session-file", session, "--feedback", "more detail", "--write-blueprint", "--json")
+            "--backend",
+            "codex-cli",
+            "--profile",
+            "login",
+            "--audience",
+            "maintainer",
+            "--target",
+            "design-doc",
+            "--scope",
+            "full-repo",
+            "--design",
+            "parchment",
+            "--session-file",
+            session,
+            "--feedback",
+            "more detail",
+            "--write-blueprint",
+            "--json",
+        )
         data = json.loads(out)
-        self.assertEqual((data["backend"], data["rev_id"], data["valid"]),
-                         ("codex-cli", "rev-1", True))
+        self.assertEqual(
+            (data["backend"], data["rev_id"], data["valid"]), ("codex-cli", "rev-1", True)
+        )
         self.assertEqual(data["publish_result"]["files"], sorted(REPORTS | SVG_NAMES))
         self.assertEqual(err, "")
         self.assertEqual(self.configs, [AgentConfig("codex-cli", profile="login")])
         self.assertEqual(self.backend.calls[0]["user_feedback"], "more detail")
-        self.assertEqual(load_session(session).brief,
-                         AtlasBrief("maintainer", "design-doc", "full-repo", "parchment"))
+        self.assertEqual(
+            load_session(session).brief,
+            AtlasBrief("maintainer", "design-doc", "full-repo", "parchment"),
+        )
         self.assertTrue((self.repo / ARCH_FILENAME).is_file())
         # The next run keeps the choices of the session that it does not change.
         out, err = self.agent("--session-file", session, "--audience", "executive")
         self.assertIn("session rev-2", out)
         self.assertIn("notice: only SVG figures", err)
-        self.assertEqual(load_session(session).brief,
-                         AtlasBrief("executive", "design-doc", "full-repo", "parchment"))
+        self.assertEqual(
+            load_session(session).brief,
+            AtlasBrief("executive", "design-doc", "full-repo", "parchment"),
+        )
 
     def test_config_file(self):
         (self.base / ".atlas-agent.json").write_text(
-            '{"backend": "codex-cli", "max_repair_rounds": 1}', encoding="utf-8")
+            '{"backend": "codex-cli", "max_repair_rounds": 1}', encoding="utf-8"
+        )
         _, err = self.agent(answers=(WARNED, WARNED))
         self.assertIn("warning: [long-label]", err)
         self.assertEqual(self.configs[0], AgentConfig("codex-cli", max_repair_rounds=1))
 
     def test_errors(self):
         for options, status, message in (
-                (["--backend", "openai"], 2, "invalid choice"),
-                (["--backend", "bedrock-strands"], 1, "does not run locally"),
-                (["--audience", "x"], 1, "unknown audience"),
-                (["--design", "x"], 1, "x"),
-                (["--session-file", ""], 1, "must not be empty"),
-                (["--profile", SECRET], 1, "secret")):
+            (["--backend", "openai"], 2, "invalid choice"),
+            (["--backend", "bedrock-strands"], 1, "does not run locally"),
+            (["--audience", "x"], 1, "unknown audience"),
+            (["--design", "x"], 1, "x"),
+            (["--session-file", ""], 1, "must not be empty"),
+            (["--profile", SECRET], 1, "secret"),
+        ):
             with self.subTest(options):
                 out, err = self.agent(*options, status=status)
                 self.assertIn(message, err)

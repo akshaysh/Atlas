@@ -4,6 +4,7 @@ One place to import from for the design profiles, the diagrams, the finished rep
 and the static figures.
 Nothing is implemented here, and nothing here prints, asks or exits.
 """
+
 from __future__ import annotations
 
 from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
@@ -15,6 +16,7 @@ from repo_atlas.design import (
     render_style_guide_md,
     render_tokens_css,
 )
+
 # The names of the export are not in ``__all__``, whose list of names is fixed.
 from repo_atlas.export import ExportError as ExportError
 from repo_atlas.export import export_static_artifacts as export_static_artifacts

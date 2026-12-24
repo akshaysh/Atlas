@@ -1,4 +1,5 @@
 """Data model for the static repository graph."""
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -55,8 +56,7 @@ class RepoGraph:
         return {
             "repo_root": PurePosixPath(self.repo_root).name or ".",
             "modules": [
-                {**asdict(m), "external_imports": list(m.external_imports)}
-                for m in self.modules
+                {**asdict(m), "external_imports": list(m.external_imports)} for m in self.modules
             ],
             "dependencies": [asdict(d) for d in self.dependencies],
             "cycles": [list(c) for c in self.cycles],

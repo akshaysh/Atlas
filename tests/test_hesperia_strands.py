@@ -81,8 +81,13 @@ class FakeStrands:
         strands.Agent, strands.tool, strands.models = Agent, tool, models
         models.BedrockModel = BedrockModel
         boto3.Session = session
-        self.modules = {"strands": strands, "strands.models": models, "boto3": boto3,
-                        "botocore": types.ModuleType("botocore"), "botocore.config": config}
+        self.modules = {
+            "strands": strands,
+            "strands.models": models,
+            "boto3": boto3,
+            "botocore": types.ModuleType("botocore"),
+            "botocore.config": config,
+        }
 
 
 class StrandsCase(RepoCase):
@@ -106,31 +111,39 @@ class StrandsCase(RepoCase):
 
     def generate(self, config=None, **options):
         return StrandsBedrockBackend(config or AgentConfig("bedrock-strands")).generate_blueprint(
-            {"areas": []}, toolset=AtlasToolset(self.repo, max_file_reads=1),
-            brief=AtlasBrief(), **options)
+            {"areas": []},
+            toolset=AtlasToolset(self.repo, max_file_reads=1),
+            brief=AtlasBrief(),
+            **options,
+        )
 
 
 class PackagingTests(unittest.TestCase):
     def test_strands_is_optional(self):
         project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         self.assertEqual(project["dependencies"], [])
-        self.assertEqual(project["optional-dependencies"], {"strands": ["strands-agents>=0.1"]})
+        self.assertEqual(project["optional-dependencies"]["strands"], ["strands-agents>=0.1"])
 
     def test_import_does_not_load_strands(self):
-        code = ("import sys; sys.path.insert(0, sys.argv[1]); "
-                "sys.modules['strands'] = sys.modules['boto3'] = None; "
-                "import repo_atlas, repo_atlas.hesperia.strands_backend")
-        done = subprocess.run([sys.executable, "-B", "-c", code, _SRC],
-                              capture_output=True, text=True, check=False)
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "sys.modules['strands'] = sys.modules['boto3'] = None; "
+            "import repo_atlas, repo_atlas.hesperia.strands_backend"
+        )
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", code, _SRC], capture_output=True, text=True, check=False
+        )
         self.assertEqual((done.returncode, done.stderr), (0, ""))
 
 
 class BackendTests(StrandsCase):
     def test_missing_strands(self):
         self.uninstall()
-        for run in (self.generate,
-                    lambda: run_atlas_agent(self.repo, config=AgentConfig("bedrock-strands")),
-                    lambda: agentcore_handler({"repo_path": str(self.repo)})):
+        for run in (
+            self.generate,
+            lambda: run_atlas_agent(self.repo, config=AgentConfig("bedrock-strands")),
+            lambda: agentcore_handler({"repo_path": str(self.repo)}),
+        ):
             with self.assertRaises(AgentRunError) as caught:
                 run()
             self.assertIn("pip install '.[strands]'", str(caught.exception))
@@ -140,24 +153,37 @@ class BackendTests(StrandsCase):
         self.generate(AgentConfig("bedrock-strands", bedrock_model_id="m", aws_region="r"))
         self.generate(AgentConfig("bedrock-strands", bedrock_model_id="m"))
         self.assertEqual(fake.profiles, [])
-        self.generate(AgentConfig("bedrock-strands", bedrock_model_id="m", aws_region="r",
-                                  aws_profile="p"))
+        self.generate(
+            AgentConfig("bedrock-strands", bedrock_model_id="m", aws_region="r", aws_profile="p")
+        )
         clients = [options.pop("boto_client_config") for options in fake.models]
-        self.assertEqual(fake.models, [{"model_id": "m", "region_name": "r"},
-                                       {"model_id": "m", "region_name": None},
-                                       {"model_id": "m", "boto_session": "session"}])
+        self.assertEqual(
+            fake.models,
+            [
+                {"model_id": "m", "region_name": "r"},
+                {"model_id": "m", "region_name": None},
+                {"model_id": "m", "boto_session": "session"},
+            ],
+        )
         self.assertEqual(fake.profiles, [{"profile_name": "p", "region_name": "r"}])
-        self.assertEqual(clients, [{"read_timeout": 120, "connect_timeout": 10,
-                                    "retries": {"total_max_attempts": 2}}] * 3)
+        self.assertEqual(
+            clients,
+            [{"read_timeout": 120, "connect_timeout": 10, "retries": {"total_max_attempts": 2}}]
+            * 3,
+        )
         self.generate(AgentConfig("bedrock-strands", timeout_seconds=7))
         client = fake.models[-1]["boto_client_config"]
         self.assertEqual((client["read_timeout"], client["connect_timeout"]), (7, 7))
 
     def test_refuses_a_bedrock_key(self):
         fake = self.install("{}")
-        with (mock.patch("repo_atlas.hesperia.strands_backend.os.environ",
-                         {"AWS_BEARER_TOKEN_BEDROCK": "hidden-value"}),
-              self.assertRaisesRegex(AgentRunError, "AWS_BEARER_TOKEN_BEDROCK") as caught):
+        with (
+            mock.patch(
+                "repo_atlas.hesperia.strands_backend.os.environ",
+                {"AWS_BEARER_TOKEN_BEDROCK": "hidden-value"},
+            ),
+            self.assertRaisesRegex(AgentRunError, "AWS_BEARER_TOKEN_BEDROCK") as caught,
+        ):
             self.generate()
         self.assertNotIn("hidden-value", str(caught.exception))
         self.assertEqual(fake.agents, [])
@@ -174,8 +200,10 @@ class BackendTests(StrandsCase):
         self.assertEqual(json.loads(tools["get_context"]()), toolset.get_context())
         with self.assertRaisesRegex(ValueError, "must not contain"):
             tools["read_repo_file"]("../x")
-        self.assertEqual(json.loads(tools["read_repo_file"]("shop/db/disk.py")),
-                         toolset.read_repo_file("shop/db/disk.py"))
+        self.assertEqual(
+            json.loads(tools["read_repo_file"]("shop/db/disk.py")),
+            toolset.read_repo_file("shop/db/disk.py"),
+        )
         with self.assertRaisesRegex(ValueError, "used up"):
             tools["read_repo_file"]("shop/db/disk.py")
         self.assertTrue(json.loads(tools["validate_arch"](SPEC))["valid"])
@@ -185,7 +213,7 @@ class BackendTests(StrandsCase):
         fake = self.install("{}")
         self.generate(previous_spec=SPEC, user_feedback="show the loop")
         prompt = fake.agents[0].prompt
-        given = json.loads(prompt[prompt.index("Input:\n") + len("Input:\n"):])
+        given = json.loads(prompt[prompt.index("Input:\n") + len("Input:\n") :])
         self.assertEqual(given["user_feedback"], "show the loop")
         self.assertEqual(given["previous_spec"], SPEC)
 
@@ -195,9 +223,18 @@ class BackendTests(StrandsCase):
             with self.subTest(answer[:9]):
                 self.install(answer)
                 self.assertEqual(self.generate(), SPEC)
-        for answer in ("", "no", "[]", text[:-9], f"Here it is:\n{text}", f"{text}\n{text}",
-                       f"```json\n[{text}]\n```", f"```\n{text}\n```\n```\n{text}\n```",
-                       '{"nodes": NaN}', "[" * 100_000):
+        for answer in (
+            "",
+            "no",
+            "[]",
+            text[:-9],
+            f"Here it is:\n{text}",
+            f"{text}\n{text}",
+            f"```json\n[{text}]\n```",
+            f"```\n{text}\n```\n```\n{text}\n```",
+            '{"nodes": NaN}',
+            "[" * 100_000,
+        ):
             with self.subTest(answer[:12]):
                 self.install(answer)
                 with self.assertRaisesRegex(AgentRunError, "valid JSON"):
@@ -214,9 +251,10 @@ class BackendTests(StrandsCase):
 
     def test_timeout(self):
         self.install("{}")
-        with (mock.patch("repo_atlas.hesperia.strands_backend.time.monotonic",
-                         side_effect=[0, 8]),
-              self.assertRaisesRegex(AgentRunError, "longer than 7 seconds")):
+        with (
+            mock.patch("repo_atlas.hesperia.strands_backend.time.monotonic", side_effect=[0, 8]),
+            self.assertRaisesRegex(AgentRunError, "longer than 7 seconds"),
+        ):
             self.generate(AgentConfig("bedrock-strands", timeout_seconds=7))
 
     def test_timeout_without_events(self):
@@ -239,15 +277,15 @@ class BackendTests(StrandsCase):
 class HandlerTests(StrandsCase):
     def handle(self, *answers, **payload):
         self.backend = ScriptedBackend(*answers)
-        result = agentcore_handler({"repo_path": str(self.repo), **payload},
-                                   backend=self.backend)
+        result = agentcore_handler({"repo_path": str(self.repo), **payload}, backend=self.backend)
         return json.loads(json.dumps(result))  # as it is sent
 
     def test_run(self):
         before = self.files()
         result = self.handle(SPEC)
-        self.assertEqual(set(result), {"session_id", "rev_id", "valid", "session_state",
-                                       "summary", "artifacts"})
+        self.assertEqual(
+            set(result), {"session_id", "rev_id", "valid", "session_state", "summary", "artifacts"}
+        )
         self.assertEqual((result["rev_id"], result["valid"]), ("rev-1", True))
         self.assertEqual(result["session_state"]["session_id"], result["session_id"])
         self.assertEqual(result["summary"]["project"], "shop")
@@ -258,11 +296,11 @@ class HandlerTests(StrandsCase):
 
     def test_runs_on_bedrock(self):
         fake = self.install(json.dumps(SPEC))
-        result = agentcore_handler({"repo_path": str(self.repo), "aws_region": "r",
-                                    "bedrock_model_id": "m", "brief": None})
+        result = agentcore_handler(
+            {"repo_path": str(self.repo), "aws_region": "r", "bedrock_model_id": "m", "brief": None}
+        )
         self.assertTrue(result["valid"])
-        self.assertLessEqual({"model_id": "m", "region_name": "r"}.items(),
-                             fake.models[0].items())
+        self.assertLessEqual({"model_id": "m", "region_name": "r"}.items(), fake.models[0].items())
 
     def test_continues_a_session(self):
         changed = copy.deepcopy(SPEC)
@@ -276,8 +314,9 @@ class HandlerTests(StrandsCase):
         self.assertEqual((second["session_id"], second["rev_id"]), (first["session_id"], "rev-2"))
         # A session without its blueprint, such as one of the command line, is fine too.
         del second["session_state"]["blueprint"]
-        self.assertEqual(self.handle(SPEC, session_state=second["session_state"])["rev_id"],
-                         "rev-3")
+        self.assertEqual(
+            self.handle(SPEC, session_state=second["session_state"])["rev_id"], "rev-3"
+        )
         self.assertIsNone(self.backend.calls[0]["previous_spec"])
 
     def test_figures(self):
@@ -285,10 +324,13 @@ class HandlerTests(StrandsCase):
 
         def export(*args, formats, **options):
             return {"architecture.svg": b"<svg/>", "flowchart.svg": b"<svg/>"} | (
-                {"architecture.png": png} if "png" in formats else {})
+                {"architecture.png": png} if "png" in formats else {}
+            )
 
-        with (mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("edge")),
-              mock.patch("repo_atlas.maia.export_static_artifacts", side_effect=export)):
+        with (
+            mock.patch("repo_atlas.maia.find_headless_browser", return_value=Path("edge")),
+            mock.patch("repo_atlas.maia.export_static_artifacts", side_effect=export),
+        ):
             artifacts = self.handle(SPEC, brief={"target": "slides"})["artifacts"]
         for name in SVG_NAMES:
             self.assertEqual(artifacts[name], {"encoding": "utf-8", "content": "<svg/>"})
@@ -302,21 +344,29 @@ class HandlerTests(StrandsCase):
         self.assertEqual(result["summary"]["brief"]["audience"], "maintainer")
         outside = self.base / "outside.json"
         outside.write_text('{"name": "outside"}', encoding="utf-8")
-        for payload in ({"design": "../outside.json"}, {"design": str(outside)},
-                        {"brief": {"design": str(outside)}}):
+        for payload in (
+            {"design": "../outside.json"},
+            {"design": str(outside)},
+            {"brief": {"design": str(outside)}},
+        ):
             with self.subTest(payload), self.assertRaisesRegex(ValueError, "refused"):
                 self.handle(SPEC, **payload)
             self.assertEqual(self.backend.calls, [])
 
     def test_invalid_payloads(self):
         for payload, message in (
-                ({"repo_path": None}, "repo_path"), ({"repo_path": 1}, "repo_path"),
-                ({"repo_path": str(self.base / "none")}, "not a directory"),
-                ({"api_key": "x"}, "unknown keys"), ({"feedback": 1}, "feedback"),
-                ({"brief": "x"}, "brief"), ({"design": 1}, "design"),
-                ({"aws_region": 1}, "aws_region"), ({"session_state": []}, "session_state"),
-                ({"session_state": {}}, "invalid session_state"),
-                ({"session_state": {"blueprint": {}}}, "must be a string")):
+            ({"repo_path": None}, "repo_path"),
+            ({"repo_path": 1}, "repo_path"),
+            ({"repo_path": str(self.base / "none")}, "not a directory"),
+            ({"api_key": "x"}, "unknown keys"),
+            ({"feedback": 1}, "feedback"),
+            ({"brief": "x"}, "brief"),
+            ({"design": 1}, "design"),
+            ({"aws_region": 1}, "aws_region"),
+            ({"session_state": []}, "session_state"),
+            ({"session_state": {}}, "invalid session_state"),
+            ({"session_state": {"blueprint": {}}}, "must be a string"),
+        ):
             with self.subTest(payload), self.assertRaisesRegex(ValueError, message):
                 self.handle(SPEC, **payload)
             self.assertEqual(self.backend.calls, [])

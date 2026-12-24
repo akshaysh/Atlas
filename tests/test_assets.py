@@ -46,7 +46,8 @@ class TestIcons(unittest.TestCase):
     def test_packaged_assets_load_as_valid_json(self):
         for name in ("icons.json", "yggdrasil.json"):
             data = json.loads(
-                files("repo_atlas").joinpath("assets", name).read_text(encoding="utf-8"))
+                files("repo_atlas").joinpath("assets", name).read_text(encoding="utf-8")
+            )
             self.assertIsInstance(data, dict)
             self.assertTrue(data)
 
@@ -76,8 +77,10 @@ class TestFormat2(unittest.TestCase):
 
     def test_parchment_tokens_render_all_theme_blocks(self):
         profile = load_profile("parchment")
-        blocks = [dict(_VARIABLE.findall(part))
-                  for part in render_tokens_css(profile).split(" color-scheme: ")[1:]]
+        blocks = [
+            dict(_VARIABLE.findall(part))
+            for part in render_tokens_css(profile).split(" color-scheme: ")[1:]
+        ]
         self.assertEqual(len(blocks), 4)
         for block in blocks:
             self.assertIn("--paper", block)

@@ -12,6 +12,7 @@ Lines need no search for a way around the cards. The map only draws connections 
 the next row and between neighbours, so every line fits into the gap between two rows,
 the channel, or into the gap between two cards.
 """
+
 from __future__ import annotations
 
 import html
@@ -59,6 +60,7 @@ _HINT_CHARS = 72  # about two lines of a card
 
 # -- Text ------------------------------------------------------------------
 
+
 def _clean(text: str) -> str:
     """Collapse ``text`` to one line of printable characters."""
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())
@@ -93,8 +95,7 @@ def _text_width(text: str, size: float) -> float:
 
 def _mono_width(text: str) -> float:
     """The width of ``text`` in the 12px mono font."""
-    return 12 * _MONO_EM * sum(
-        2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+    return 12 * _MONO_EM * sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 def _line_count(text: str, width: float, size: float) -> int:
@@ -158,13 +159,13 @@ def _most(high: int, fits: Callable[[int], bool]) -> int:
 
 def _without_words(words: list[str], keep: int, start: float) -> str:
     before = math.ceil(keep * start)
-    first, last = " ".join(words[:before]), " ".join(words[len(words) - (keep - before):])
+    first, last = " ".join(words[:before]), " ".join(words[len(words) - (keep - before) :])
     return f"{first} {_ELLIPSIS} {last}" if last else first.rstrip(" ,;:.") + _ELLIPSIS
 
 
 def _without_middle(text: str, keep: int, start: float) -> str:
     before = int(keep * start)
-    return text[:before] + _ELLIPSIS + text[len(text) - (keep - before):]
+    return text[:before] + _ELLIPSIS + text[len(text) - (keep - before) :]
 
 
 def _shorten_path(path: str, width: float) -> str:
@@ -182,6 +183,7 @@ def _join(names: Iterable[str]) -> str:
 
 
 # -- Layout ----------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class MapCard:
@@ -201,6 +203,7 @@ class MapCard:
 @dataclass(frozen=True)
 class MapLine:
     """One arrow. It may stand for several connections that are joined at a frame."""
+
     sources: tuple[str, ...]
     targets: tuple[str, ...]
     imports: int
@@ -210,8 +213,10 @@ class MapLine:
 
     @property
     def name(self) -> str:
-        return (f"From {_join(self.sources)} to {_join(self.targets)}, "
-                f"{_number(self.imports, 'import')}")
+        return (
+            f"From {_join(self.sources)} to {_join(self.targets)}, "
+            f"{_number(self.imports, 'import')}"
+        )
 
 
 @dataclass(frozen=True)
@@ -249,17 +254,32 @@ class MapLayout:
         return {
             "width": self.width,
             "height": self.height,
-            "cards": [{"area": card.area, "x": card.x, "y": card.y,
-                       "width": card.width, "height": card.height} for card in self.cards],
-            "lines": [{"sources": list(line.sources), "targets": list(line.targets),
-                       "imports": line.imports, "points": [list(p) for p in line.points]}
-                      for line in self.lines],
+            "cards": [
+                {
+                    "area": card.area,
+                    "x": card.x,
+                    "y": card.y,
+                    "width": card.width,
+                    "height": card.height,
+                }
+                for card in self.cards
+            ],
+            "lines": [
+                {
+                    "sources": list(line.sources),
+                    "targets": list(line.targets),
+                    "imports": line.imports,
+                    "points": [list(p) for p in line.points],
+                }
+                for line in self.lines
+            ],
         }
 
 
 @dataclass
 class _Node:
     """What a line can start or end at: a card, or the frame around a tangle."""
+
     names: tuple[str, ...]
     x: int
     width: int
@@ -278,6 +298,7 @@ class _Node:
 @dataclass
 class _Link:
     """The connections from one node to another in the next row, as one line."""
+
     source: _Node
     target: _Node
     connections: list[Connection]
@@ -332,11 +353,18 @@ def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
             contents = []
             for name in row:
                 framed = any(name in node.names and len(node.names) > 1 for node in nodes)
-                contents.append(_card_content(
-                    areas[name], system_map, width, foundation,
-                    tangled=name in tangle_of and not framed, hint=hints.get(name, "")))
+                contents.append(
+                    _card_content(
+                        areas[name],
+                        system_map,
+                        width,
+                        foundation,
+                        tangled=name in tangle_of and not framed,
+                        hint=hints.get(name, ""),
+                    )
+                )
             height = max(_MIN_CARD_HEIGHT, *(needed for _, needed in contents))
-            for name, (content, _) in zip(row, contents):
+            for name, (content, _) in zip(row, contents, strict=False):
                 kind = " focus" if name == system_map.focus else ""
                 if foundation:
                     kind += " foundation wide" if width == _FOUNDATION_WIDTH else " foundation"
@@ -346,28 +374,48 @@ def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
                 if len(node.names) > 1:
                     node.top -= _FRAME_TOP
                     node.bottom += _FRAME_BOTTOM
-                    frames.append(MapFrame(node.x, node.top, node.width,
-                                           node.bottom - node.top))
+                    frames.append(MapFrame(node.x, node.top, node.width, node.bottom - node.top))
 
             lines += [_down_line(link, channel, lanes, tangle_of) for link in links]
-            lines += _side_lines(row, nodes, cards[-len(row):], connections, tangle_of)
+            lines += _side_lines(row, nodes, cards[-len(row) :], connections, tangle_of)
             band_y = band_y or top
             bottom = max(node.bottom for node in nodes)
             above = nodes
         # A long note may need more room than the cards beside it.
-        bottom = max(bottom, band_y + 20 * sum(
-            _line_count(_clean(text), _BAND_WIDTH, 14) for text in (band.name, band.note) if text))
+        bottom = max(
+            bottom,
+            band_y
+            + 20
+            * sum(
+                _line_count(_clean(text), _BAND_WIDTH, 14)
+                for text in (band.name, band.note)
+                if text
+            ),
+        )
         bands.append(MapBand(band.name, band.note, band_y, rule_y, foundation))
 
     footer_y = bottom + (40 if bands else 72)  # an empty map has a line of text instead
-    footer = sum(20 * _line_count(_clean(f"{heading} {text}"), _TEXT_WIDTH, 13)
-                 for heading, text in _footer(system_map, hints))
-    return MapLayout(_WIDTH, _up(footer_y + footer + 48), tuple(cards), tuple(lines),
-                     tuple(bands), tuple(frames), title, title_lines, sentence_y, footer_y)
+    footer = sum(
+        20 * _line_count(_clean(f"{heading} {text}"), _TEXT_WIDTH, 13)
+        for heading, text in _footer(system_map, hints)
+    )
+    return MapLayout(
+        _WIDTH,
+        _up(footer_y + footer + 48),
+        tuple(cards),
+        tuple(lines),
+        tuple(bands),
+        tuple(frames),
+        title,
+        title_lines,
+        sentence_y,
+        footer_y,
+    )
 
 
 def _place_header(system_map: SystemMap) -> tuple[str, int, int, int]:
     """The title that fits, its number of lines, the y of the sentence and the end."""
+
     # Display fonts are wider than body fonts.
     def count(text: str) -> int:
         return _line_count(text, _TEXT_WIDTH, 40 * 1.3)
@@ -386,14 +434,22 @@ def _all_bands(system_map: SystemMap) -> list[Band]:
     loose = [name for name in system_map.foundations if name not in placed]
     bands = list(system_map.bands)
     if loose:
-        bands.append(Band("Foundations", "", tuple(
-            tuple(loose[start:start + _CARDS_PER_ROW])
-            for start in range(0, len(loose), _CARDS_PER_ROW))))
+        bands.append(
+            Band(
+                "Foundations",
+                "",
+                tuple(
+                    tuple(loose[start : start + _CARDS_PER_ROW])
+                    for start in range(0, len(loose), _CARDS_PER_ROW)
+                ),
+            )
+        )
     return bands
 
 
-def _place_row(row: tuple[str, ...], tangles: tuple[tuple[str, ...], ...],
-               foundation: bool) -> tuple[list[_Node], dict[str, int], int]:
+def _place_row(
+    row: tuple[str, ...], tangles: tuple[tuple[str, ...], ...], foundation: bool
+) -> tuple[list[_Node], dict[str, int], int]:
     """The nodes of a row, the x of each card, and the width of all of them."""
     groups: list[tuple[str, ...]] = []
     for name in row:
@@ -421,13 +477,14 @@ def _place_row(row: tuple[str, ...], tangles: tuple[tuple[str, ...], ...],
 
 # -- Lines -----------------------------------------------------------------
 
-def _links(above: list[_Node], nodes: list[_Node],
-           connections: list[Connection]) -> list[_Link]:
+
+def _links(above: list[_Node], nodes: list[_Node], connections: list[Connection]) -> list[_Link]:
     links = []
     for source in above:
         for target in nodes:
-            joined = [c for c in connections
-                      if c.source in source.names and c.target in target.names]
+            joined = [
+                c for c in connections if c.source in source.names and c.target in target.names
+            ]
             if joined:
                 links.append(_Link(source, target, joined))
     return links
@@ -455,20 +512,28 @@ def _route(links: list[_Link]) -> int:
 
     order: list[_Link] = []  # from the highest lane to the lowest
     for link in bent:
-        costs = [sum(_crossings(other, link) for other in order[:position])
-                 + sum(_crossings(link, other) for other in order[position:])
-                 for position in range(len(order) + 1)]
+        costs = [
+            sum(_crossings(other, link) for other in order[:position])
+            + sum(_crossings(link, other) for other in order[position:])
+            for position in range(len(order) + 1)
+        ]
         order.insert(costs.index(min(costs)), link)
     for index, link in enumerate(order):
-        link.lane = 1 + max((other.lane for other in order[:index]
-                             if link.low - _LANE < other.high
-                             and other.low - _LANE < link.high), default=0)
+        link.lane = 1 + max(
+            (
+                other.lane
+                for other in order[:index]
+                if link.low - _LANE < other.high and other.low - _LANE < link.high
+            ),
+            default=0,
+        )
     return max((link.lane for link in order), default=0)
 
 
 def _set_ends(target: _Node, incoming: list[_Link]) -> None:
     """Spread the ends of ``incoming`` over ``target``, straight below their sources
-    where that is possible."""
+    where that is possible.
+    """
     first, last = target.x + _PORT_MARGIN, target.right - _PORT_MARGIN
     position = first
     incoming.sort(key=lambda link: link.source.center)
@@ -488,8 +553,9 @@ def _set_ends(target: _Node, incoming: list[_Link]) -> None:
 def _choose_start(link: _Link, links: list[_Link], bent: list[_Link], used: set[int]) -> int:
     """A free x at the bottom of the source, in the order of the ends of its lines."""
     source = link.source
-    siblings = sorted((other for other in links if other.source is source),
-                      key=lambda other: other.end)
+    siblings = sorted(
+        (other for other in links if other.source is source), key=lambda other: other.end
+    )
     ideal = source.x + source.width * (siblings.index(link) + 1) // (len(siblings) + 1)
     placed = [other for other in siblings if other not in bent or other.start]
 
@@ -498,9 +564,11 @@ def _choose_start(link: _Link, links: list[_Link], bent: list[_Link], used: set[
         return wrong_side, abs(x - ideal), x
 
     for gap in _START_GAPS:
-        free = [x for x in range(source.x + _PORT_MARGIN,
-                                 source.right - _PORT_MARGIN + 1, _GRID)
-                if all(abs(x - other) >= gap for other in used)]
+        free = [
+            x
+            for x in range(source.x + _PORT_MARGIN, source.right - _PORT_MARGIN + 1, _GRID)
+            if all(abs(x - other) >= gap for other in used)
+        ]
         if free:
             break
     return min(free, key=cost)
@@ -508,44 +576,55 @@ def _choose_start(link: _Link, links: list[_Link], bent: list[_Link], used: set[
 
 def _crossings(upper: _Link, lower: _Link) -> int:
     """How often two bent lines cross if ``upper`` has the higher lane."""
-    return ((upper.low < lower.start < upper.high) + (lower.low < upper.end < lower.high))
+    return (upper.low < lower.start < upper.high) + (lower.low < upper.end < lower.high)
 
 
-def _line(connections: list[Connection], points: list[tuple[int, int]],
-          label: tuple[int, int], tangle_of: dict[str, tuple[str, ...]]) -> MapLine:
+def _line(
+    connections: list[Connection],
+    points: list[tuple[int, int]],
+    label: tuple[int, int],
+    tangle_of: dict[str, tuple[str, ...]],
+) -> MapLine:
     first = connections[0]
     return MapLine(
         tuple(dict.fromkeys(c.source for c in connections)),
         tuple(dict.fromkeys(c.target for c in connections)),
-        sum(c.imports for c in connections), tuple(points), label,
-        first.source in tangle_of and tangle_of[first.source] == tangle_of.get(first.target))
+        sum(c.imports for c in connections),
+        tuple(points),
+        label,
+        first.source in tangle_of and tangle_of[first.source] == tangle_of.get(first.target),
+    )
 
 
-def _down_line(link: _Link, channel: int, lanes: int,
-               tangle_of: dict[str, tuple[str, ...]]) -> MapLine:
+def _down_line(
+    link: _Link, channel: int, lanes: int, tangle_of: dict[str, tuple[str, ...]]
+) -> MapLine:
     points = [(link.start, link.source.bottom)]
     if link.start != link.end:
         y = channel + link.lane * _LANE
         points += [(link.start, y), (link.end, y)]
     points.append((link.end, link.target.top - 1))
     # Nothing but the ends of lines is below the lanes, so no line crosses a number.
-    return _line(link.connections, points, (link.end + 8, channel + lanes * _LANE + 16),
-                 tangle_of)
+    return _line(link.connections, points, (link.end + 8, channel + lanes * _LANE + 16), tangle_of)
 
 
-def _side_lines(row: tuple[str, ...], nodes: list[_Node], cards: list[MapCard],
-                connections: list[Connection],
-                tangle_of: dict[str, tuple[str, ...]]) -> list[MapLine]:
+def _side_lines(
+    row: tuple[str, ...],
+    nodes: list[_Node],
+    cards: list[MapCard],
+    connections: list[Connection],
+    tangle_of: dict[str, tuple[str, ...]],
+) -> list[MapLine]:
     """The lines between neighbours in a row."""
     node_of = {name: node for node in nodes for name in node.names}
     lines = []
-    for left, right in zip(cards, cards[1:]):
+    for left, right in zip(cards, cards[1:], strict=False):
         between = [c for c in connections if {c.source, c.target} == {left.area, right.area}]
         start, end = left.right, right.x
         if node_of[left.area] is not node_of[right.area]:
             start, end = node_of[left.area].right, node_of[right.area].x
         heights = (32, 72) if len(between) == 2 else (52,)
-        for connection, offset in zip(between, heights):
+        for connection, offset in zip(between, heights, strict=False):
             y = left.y + offset
             head, _ = _HEADS[_weight(connection.imports)]
             if connection.source == left.area:
@@ -563,13 +642,15 @@ def _weight(imports: int) -> int:
 
 # -- Cards -----------------------------------------------------------------
 
+
 def _titled(tag: str, kind: str, full: str, shown: str, before: str = "") -> str:
     """Text that may be shortened, here or by the style sheet, with all of it in a title."""
-    return (f'<{tag} class="{kind}" title="{_escape(full)}">{before}{html.escape(shown)}</{tag}>')
+    return f'<{tag} class="{kind}" title="{_escape(full)}">{before}{html.escape(shown)}</{tag}>'
 
 
-def _card_content(area: Area, system_map: SystemMap, width: int, foundation: bool,
-                  tangled: bool, hint: str = "") -> tuple[str, int]:
+def _card_content(
+    area: Area, system_map: SystemMap, width: int, foundation: bool, tangled: bool, hint: str = ""
+) -> tuple[str, int]:
     """The HTML inside a card, and the height that the card needs for it."""
     inner = width - 2 * _CARD_PADDING - 2 * _CARD_BORDER
     reach_beside = foundation and width == _FOUNDATION_WIDTH
@@ -599,14 +680,17 @@ def _card_content(area: Area, system_map: SystemMap, width: int, foundation: boo
 
     if foundation:
         others = len(system_map.areas) - 1
-        dots = (icon_html("reach-on") * area.used_by
-                + icon_html("reach-off") * (others - area.used_by))
+        dots = icon_html("reach-on") * area.used_by + icon_html("reach-off") * (
+            others - area.used_by
+        )
         beside = " beside" if reach_beside else ""
-        parts.append(f'<p class="reach{beside}"><span>{dots}</span> '
-                     f"<span>used by {area.used_by} of {others}</span></p>")
+        parts.append(
+            f'<p class="reach{beside}"><span>{dots}</span> '
+            f"<span>used by {area.used_by} of {others}</span></p>"
+        )
         if not reach_beside:
-            text = _text_width(f" used by {area.used_by} of {others}", 13)
-            height += 20 if 16 * others + text <= inner else 40
+            reach_width = _text_width(f" used by {area.used_by} of {others}", 13)
+            height += 20 if 16 * others + reach_width <= inner else 40
     if tangled:
         parts.append(f'<p class="tangle">{icon_html("tangle")}Tangled</p>')
         height += 20
@@ -615,8 +699,9 @@ def _card_content(area: Area, system_map: SystemMap, width: int, foundation: boo
         for file in area.files:
             count = f"{file.lines:,}"
             shown = _shorten_path(file.path, inner - _mono_width(count) - 12)
-            items.append(f'<li>{_titled("span", "path", file.path, shown)} '
-                         f"<span>{count}</span></li>")
+            items.append(
+                f'<li>{_titled("span", "path", file.path, shown)} ' f"<span>{count}</span></li>"
+            )
         if area.more:
             items.append(f"<li>+{area.more:,} more</li>")
         parts.append(f'<ul class="files">{"".join(items)}</ul>')
@@ -694,8 +779,9 @@ _CSS = """
 """
 
 
-def docstring_hints(system_map: SystemMap,
-                    files: Mapping[str, Iterable[Mapping]]) -> dict[str, str]:
+def docstring_hints(
+    system_map: SystemMap, files: Mapping[str, Iterable[Mapping]]
+) -> dict[str, str]:
     """A line for each area without a role, taken from the docstrings in its files.
 
     ``files`` has the files of each area by its name, as in ``AreaDetailView``: each
@@ -707,8 +793,11 @@ def docstring_hints(system_map: SystemMap,
         if area.role or not told:
             continue
         folder = area.paths[0] if len(area.paths) == 1 and area.paths[0].endswith("/") else None
-        package = [file["doc"] for file in told if folder
-                   and f"/{file['path']}".endswith(f"/{folder}__init__.py")]
+        package = [
+            file["doc"]
+            for file in told
+            if folder and f"/{file['path']}".endswith(f"/{folder}__init__.py")
+        ]
         if package or area.file_count == 1:
             hint = package[0] if package else told[0]["doc"]
         else:
@@ -727,8 +816,9 @@ def _cut(text: str) -> str:
     return text[:_HINT_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + _ELLIPSIS
 
 
-def render_map(system_map: SystemMap, hints: Mapping[str, str] | None = None, *,
-               compact: bool = False) -> str:
+def render_map(
+    system_map: SystemMap, hints: Mapping[str, str] | None = None, *, compact: bool = False
+) -> str:
     """``system_map`` as an HTML fragment with its own style sheet.
 
     It needs the CSS variables of a profile, see ``design.render_tokens_css``. ``hints``
@@ -756,37 +846,56 @@ def _full_map(system_map: SystemMap, hints: Mapping[str, str], layout: MapLayout
         f'title="{_escape(system_map.title)}">{html.escape(layout.title)}</h2>',
     ]
     if system_map.sentence:
-        parts.append(f'<p class="at sentence" style="top:{layout.sentence_y}px">'
-                     f"{_escape(system_map.sentence)}</p>")
+        parts.append(
+            f'<p class="at sentence" style="top:{layout.sentence_y}px">'
+            f"{_escape(system_map.sentence)}</p>"
+        )
     if not layout.cards:
-        parts.append(f'<p class="at sentence empty" style="top:{layout.footer_y - 48}px">'
-                     "No Python files to show.</p>")
-    parts += [f'<div class="at frame" style="{_box(frame)}">'
-              f'<p class="tangle">{icon_html("tangle")}Tangled</p></div>'
-              for frame in layout.frames]
-    parts.append(f'<svg class="at lines" width="{layout.width}" height="{layout.footer_y}" '
-                 f'viewBox="0 0 {layout.width} {layout.footer_y}">')
+        parts.append(
+            f'<p class="at sentence empty" style="top:{layout.footer_y - 48}px">'
+            "No Python files to show.</p>"
+        )
+    parts += [
+        f'<div class="at frame" style="{_box(frame)}">'
+        f'<p class="tangle">{icon_html("tangle")}Tangled</p></div>'
+        for frame in layout.frames
+    ]
+    parts.append(
+        f'<svg class="at lines" width="{layout.width}" height="{layout.footer_y}" '
+        f'viewBox="0 0 {layout.width} {layout.footer_y}">'
+    )
     parts += map(_line_svg, layout.lines)
     parts.append("</svg>")
 
     cards = {card.area: card for card in layout.cards}
-    for band, content in zip(layout.bands, _all_bands(system_map)):
+    for band, content in zip(layout.bands, _all_bands(system_map), strict=False):
         kind = " foundation" if band.foundation else ""
         note = f"<p>{_escape(band.note)}</p>" if band.note else ""
         parts.append(f'<div class="at rule{kind}" style="top:{band.rule_y}px"></div>')
-        parts.append(f'<div class="at band" style="top:{band.y}px">'
-                     f"<h3>{_escape(band.name)}</h3>{note}</div>")
-        parts += [f'<div class="at card{card.kind}" data-area="{html.escape(card.area)}" '
-                  f'tabindex="0" role="button" style="{_box(card)}">{card.content}</div>'
-                  for card in map(cards.__getitem__, content.areas)]
-    parts += [f'<p class="legend"><b>{heading}</b> {html.escape(text)}</p>'
-              for heading, text in _footer(system_map, hints)]
-    return "\n".join([
-        f"<style>{_CSS}</style>",
-        '<div class="system-map" role="region" aria-label="System map" tabindex="0">',
-        f'<div class="canvas" style="width:{layout.width}px;min-height:{layout.height}px;'
-        f'padding-top:{layout.footer_y}px">',
-        *parts, "</div>", "</div>"])
+        parts.append(
+            f'<div class="at band" style="top:{band.y}px">'
+            f"<h3>{_escape(band.name)}</h3>{note}</div>"
+        )
+        parts += [
+            f'<div class="at card{card.kind}" data-area="{html.escape(card.area)}" '
+            f'tabindex="0" role="button" style="{_box(card)}">{card.content}</div>'
+            for card in map(cards.__getitem__, content.areas)
+        ]
+    parts += [
+        f'<p class="legend"><b>{heading}</b> {html.escape(text)}</p>'
+        for heading, text in _footer(system_map, hints)
+    ]
+    return "\n".join(
+        [
+            f"<style>{_CSS}</style>",
+            '<div class="system-map" role="region" aria-label="System map" tabindex="0">',
+            f'<div class="canvas" style="width:{layout.width}px;min-height:{layout.height}px;'
+            f'padding-top:{layout.footer_y}px">',
+            *parts,
+            "</div>",
+            "</div>",
+        ]
+    )
 
 
 def _box(box: MapCard | MapFrame) -> str:
@@ -808,10 +917,12 @@ def _line_svg(line: MapLine) -> str:
     head = "L".join(f"{a} {b}" for a, b in ((x, y), *corners))
     anchor = "start" if x == before_x else "middle"
     kind = " tangled" if line.tangled else ""
-    return (f'<g class="line w{weight}{kind}" role="img" aria-label="{_escape(line.name)}">'
-            f'<path d="M{path}"/><path class="head" d="M{head}z"/>'
-            f'<text x="{line.label[0]}" y="{line.label[1]}" text-anchor="{anchor}">'
-            f"{line.imports}</text></g>")
+    return (
+        f'<g class="line w{weight}{kind}" role="img" aria-label="{_escape(line.name)}">'
+        f'<path d="M{path}"/><path class="head" d="M{head}z"/>'
+        f'<text x="{line.label[0]}" y="{line.label[1]}" text-anchor="{anchor}">'
+        f"{line.imports}</text></g>"
+    )
 
 
 def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, str]]:
@@ -820,30 +931,46 @@ def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, 
     listed = any(area.files or area.more for area in system_map.areas)
     # No color has a name here, as a profile may change it.
     marks = [
-        (any(c.drawn for c in connections),
-         "An arrow points at what an area depends on. The number beside it counts the "
-         "imports, and a thicker line means more of them."),
+        (
+            any(c.drawn for c in connections),
+            "An arrow points at what an area depends on. The number beside it counts the "
+            "imports, and a thicker line means more of them.",
+        ),
         (system_map.focus is not None, "The card with the flag is where to start."),
-        (any(not area.role and hints.get(area.name) for area in system_map.areas),
-         "An area that nobody has described shows the first line of a docstring in it."),
-        (bool(system_map.tangles),
-         "Tangled areas depend on each other, so a change to one can break the others. If "
-         "they stand side by side, a dashed frame holds them, and its arrows count for all "
-         "of them together."),
-        (bool(system_map.foundations),
-         "Filled dots count how many of the other areas use a foundation."),
-        (listed, "The number after a file is its lines of code. Files named __init__.py are "
-                 "counted, but never listed."),
-        (True, "Bands run from where the code is entered, at the top, to what the rest stands "
-               "on."),
+        (
+            any(not area.role and hints.get(area.name) for area in system_map.areas),
+            "An area that nobody has described shows the first line of a docstring in it.",
+        ),
+        (
+            bool(system_map.tangles),
+            "Tangled areas depend on each other, so a change to one can break the others. If "
+            "they stand side by side, a dashed frame holds them, and its arrows count for all "
+            "of them together.",
+        ),
+        (
+            bool(system_map.foundations),
+            "Filled dots count how many of the other areas use a foundation.",
+        ),
+        (
+            listed,
+            "The number after a file is its lines of code. Files named __init__.py are "
+            "counted, but never listed.",
+        ),
+        (
+            True,
+            "Bands run from where the code is entered, at the top, to what the rest stands " "on.",
+        ),
     ]
     into, named = _not_drawn(system_map)
     return [
         ("How to read it.", " ".join(text for shown, text in marks if shown)),
-        ("Left out.", f"Files outside the map: {system_map.left_out_files:,}. "
-                      f"Imports into foundations: {into:,}. "
-                      f"Connections that are not drawn, with their imports: "
-                      f"{_clean(', '.join(named)) or 'none'}."),
+        (
+            "Left out.",
+            f"Files outside the map: {system_map.left_out_files:,}. "
+            f"Imports into foundations: {into:,}. "
+            f"Connections that are not drawn, with their imports: "
+            f"{_clean(', '.join(named)) or 'none'}.",
+        ),
     ]
 
 
@@ -851,8 +978,11 @@ def _not_drawn(system_map: SystemMap) -> tuple[int, list[str]]:
     """The imports into foundations, and every other connection without a line."""
     connections = system_map.connections
     into = sum(c.imports for c in connections if c.target in system_map.foundations)
-    return into, [f"{c.source} to {c.target} ({c.imports})" for c in connections
-                  if not c.drawn and c.target not in system_map.foundations]
+    return into, [
+        f"{c.source} to {c.target} ({c.imports})"
+        for c in connections
+        if not c.drawn and c.target not in system_map.foundations
+    ]
 
 
 # -- Compact ---------------------------------------------------------------
@@ -890,39 +1020,56 @@ _COMPACT_CSS = """
 .map-frame .undrawn li { overflow-wrap: anywhere; }
 """ + "".join(
     f"@container (max-width: {_WIDTH * (step + 5) // 100 - 1}px) "
-    f"{{ .map-frame .canvas {{ zoom: {step / 100:g}; }} }}\n" for step in _ZOOM_STEPS)
+    f"{{ .map-frame .canvas {{ zoom: {step / 100:g}; }} }}\n"
+    for step in _ZOOM_STEPS
+)
 
 
 def _compact_map(full: str, system_map: SystemMap, layout: MapLayout) -> str:
     # Without its header, the map starts at the first band, and just after its rule.
     crop = (layout.bands[0].rule_y + 24 if layout.bands else layout.footer_y - 48) - _CROP_PADDING
-    return "\n".join([
-        '<div class="map-frame">',
-        f"<style>{_COMPACT_CSS}.map-frame .canvas {{ margin-top: -{crop}px; }}\n</style>",
-        full, *_swatches(system_map), *_undrawn(system_map), "</div>"])
+    return "\n".join(
+        [
+            '<div class="map-frame">',
+            f"<style>{_COMPACT_CSS}.map-frame .canvas {{ margin-top: -{crop}px; }}\n</style>",
+            full,
+            *_swatches(system_map),
+            *_undrawn(system_map),
+            "</div>",
+        ]
+    )
 
 
 def _swatches(system_map: SystemMap) -> list[str]:
     """One row that explains the marks that are on the map."""
+
     def key(content: str, text: str) -> str:
-        return (f'<span><svg width="28" height="14" aria-hidden="true">{content}</svg>'
-                f"{text}</span>")
+        return (
+            f'<span><svg width="28" height="14" aria-hidden="true">{content}</svg>' f"{text}</span>"
+        )
 
     def box(kind: str) -> str:
         return f'<rect class="key-{kind}" x="2" y="1" width="24" height="12" rx="2"/>'
 
     keys = []
     if any(c.drawn for c in system_map.connections):
-        keys += [key('<path class="key-line" d="M0 7L20 7"/>'
-                     '<path class="key-head" d="M28 7L20 3L20 11z"/>', "Depends on"),
-                 key('<path class="key-line thick" d="M0 7L28 7"/>', "More imports")]
+        keys += [
+            key(
+                '<path class="key-line" d="M0 7L20 7"/>'
+                '<path class="key-head" d="M28 7L20 3L20 11z"/>',
+                "Depends on",
+            ),
+            key('<path class="key-line thick" d="M0 7L28 7"/>', "More imports"),
+        ]
     if system_map.focus is not None:
         keys.append(key(box("focus"), "Start here"))
     if system_map.tangles:
         keys.append(key(box("tangle"), "Tangled"))
     if system_map.foundations:
-        keys += [key(box("foundation"), "Foundation"),
-                 f'<span>{icon_html("reach-on")}Used by an area</span>']
+        keys += [
+            key(box("foundation"), "Foundation"),
+            f'<span>{icon_html("reach-on")}Used by an area</span>',
+        ]
     return [f'<div class="map-legend"><b>Legend</b>{"".join(keys)}</div>'] if keys else []
 
 
@@ -937,5 +1084,8 @@ def _undrawn(system_map: SystemMap) -> list[str]:
     if not items:
         return []
     summary = f"Not drawn: {_number(len(named), 'connection')}" if named else "Not drawn"
-    return [f'<details class="undrawn"><summary>{summary}</summary>\n<ul>'
-            + "".join(f"<li>{item}</li>" for item in items) + "</ul></details>"]
+    return [
+        f'<details class="undrawn"><summary>{summary}</summary>\n<ul>'
+        + "".join(f"<li>{item}</li>" for item in items)
+        + "</ul></details>"
+    ]

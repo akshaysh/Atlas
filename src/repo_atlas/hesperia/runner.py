@@ -4,6 +4,7 @@ A model only writes the blueprint. Everything else is deterministic: the facts i
 from, the checks that its blueprint has to pass, and the rendering. Nothing is saved or
 published unless all checks pass.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -12,7 +13,7 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
 
 from repo_atlas import dione, maia
 from repo_atlas.arch_view import ARCH_FILENAME, load_arch_spec
@@ -86,18 +87,25 @@ class AgentRunResult:
             "validation_rounds": self.validation_rounds,
             "style_violations": self.style_violations,
             "artifacts": sorted(self.artifacts),
-            "publish_result": {key: value for key, value in self.publish_result.items()
-                               if key != "artifacts"},
+            "publish_result": {
+                key: value for key, value in self.publish_result.items() if key != "artifacts"
+            },
             "summary": _json_copy(self.summary, "summary"),
         }
 
 
-def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
-                    config: AgentConfig | None = None, backend: AgentBackend | None = None,
-                    publisher: ArtifactPublisher | None = None,
-                    session_path: Path | None = None, feedback: str | None = None,
-                    profile: DesignProfile | None = None,
-                    write_blueprint: bool = False) -> AgentRunResult:
+def run_atlas_agent(
+    repo_root: Path,
+    *,
+    brief: AtlasBrief | None = None,
+    config: AgentConfig | None = None,
+    backend: AgentBackend | None = None,
+    publisher: ArtifactPublisher | None = None,
+    session_path: Path | None = None,
+    feedback: str | None = None,
+    profile: DesignProfile | None = None,
+    write_blueprint: bool = False,
+) -> AgentRunResult:
     """Have ``backend`` write a blueprint, then check, render and publish the atlas.
 
     A refused blueprint goes back to the backend up to ``config.max_repair_rounds`` times.
@@ -133,27 +141,36 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     _check_destinations(repo, names, publisher, session_path, write_blueprint)
     # The backend knows the areas by the names of the session. A blueprint is saved with their
     # own ones, which stay valid without the session and after another renaming.
-    previous = _renamed_links(_previous_blueprint(repo, session, session_path),
-                              dict(session.overrides.rename_areas))
+    previous = _renamed_links(
+        _previous_blueprint(repo, session, session_path), dict(session.overrides.rename_areas)
+    )
 
     context = toolset.get_context()
-    spec, warnings, rounds, kept = _generate(backend, context, toolset, brief, previous,
-                                             feedback, config.max_repair_rounds)
-    spec = _renamed_links(spec, _original_names(session))
+    spec, warnings, rounds, kept = _generate(
+        backend, context, toolset, brief, previous, feedback, config.max_repair_rounds
+    )
+    spec = _renamed_links(spec, _original_names(session)) or spec
     artifacts, notices = _render(repo, brief, profile, session, spec, graph=graph)
     notices = kept + notices
     violations = _style_violations(artifacts, profile)
     if violations:
-        raise AgentRunError("the artifacts do not follow the design profile: " + "; ".join(
-            f"{found['artifact']}: [{found['rule']}] {found['message']}" for found in violations))
+        raise AgentRunError(
+            "the artifacts do not follow the design profile: "
+            + "; ".join(
+                f"{found['artifact']}: [{found['rule']}] {found['message']}" for found in violations
+            )
+        )
     artifacts[BLUEPRINT_ARTIFACT] = json.dumps(spec, indent=2) + "\n"
 
     chosen, current = brief.to_dict(), session.brief.to_dict()
     session = refine_session(
-        session, feedback=feedback,
+        session,
+        feedback=feedback,
         brief_patch={key: value for key, value in chosen.items() if value != current[key]},
-        artifact_hashes={name: _hash(encode_artifact(artifact))
-                         for name, artifact in artifacts.items()})
+        artifact_hashes={
+            name: _hash(encode_artifact(artifact)) for name, artifact in artifacts.items()
+        },
+    )
     # Again, as the files may have changed while the backend was at work.
     _check_destinations(repo, artifacts, publisher, session_path, write_blueprint)
     published = publisher.publish(artifacts)
@@ -171,8 +188,12 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
         style_violations=len(violations),
         artifacts=artifacts,
         publish_result=published,
-        summary={"project": context["project"]["name"], "brief": chosen,
-                 "warnings": warnings, "notices": notices},
+        summary={
+            "project": context["project"]["name"],
+            "brief": chosen,
+            "warnings": warnings,
+            "notices": notices,
+        },
     )
 
 
@@ -184,16 +205,22 @@ def _default_backend(config: AgentConfig) -> AgentBackend:
         return StrandsBedrockBackend(config)
     from repo_atlas.hesperia.local_cli import LocalCLIBackend
 
-    return LocalCLIBackend(config.backend, config=config)
+    return LocalCLIBackend(cast(Literal["claude-cli", "codex-cli"], config.backend), config=config)
 
 
-def _check_destinations(repo: Path, names: Iterable[str], publisher: ArtifactPublisher,
-                        session_path: Path | None, write_blueprint: bool) -> None:
+def _check_destinations(
+    repo: Path,
+    names: Iterable[str],
+    publisher: ArtifactPublisher,
+    session_path: Path | None,
+    write_blueprint: bool,
+) -> None:
     """Raise ``ValueError`` if files of the run would replace each other or may not be written."""
     others = {}
     if isinstance(publisher, LocalDirPublisher):
-        others = {f"the artifact {name}": path
-                  for name, path in publisher.destinations(names).items()}
+        others = {
+            f"the artifact {name}": path for name, path in publisher.destinations(names).items()
+        }
     if write_blueprint:
         others["the blueprint of the repository"] = _resolve_local(repo) / ARCH_FILENAME
     if session_path is None:
@@ -203,30 +230,38 @@ def _check_destinations(repo: Path, names: Iterable[str], publisher: ArtifactPub
         other = path_key(path.resolve())
         shared = min(len(session), len(other))
         if session[:shared] == other[:shared]:  # the same file, or one inside of the other
-            raise ValueError(f"the session file {session_path} collides with {what}; "
-                             "choose another path for the session")
+            raise ValueError(
+                f"the session file {session_path} collides with {what}; "
+                "choose another path for the session"
+            )
 
 
 # -- session ---------------------------------------------------------------
 
 
-def _open_session(repo: Path, brief: AtlasBrief | None,
-                  session_path: Path | None) -> AtlasSession:
+def _open_session(repo: Path, brief: AtlasBrief | None, session_path: Path | None) -> AtlasSession:
     if session_path is None or not os.path.lexists(session_path):
         return create_session(repo, brief=load_brief(repo_root=repo) if brief is None else brief)
     session = load_session(session_path)
     if _resolve_local(Path(session.repo_root)) != _resolve_local(repo):
-        raise ValueError(f"the session {session_path} is for another repository: "
-                         f"{session.repo_root}")
+        raise ValueError(
+            f"the session {session_path} is for another repository: " f"{session.repo_root}"
+        )
     return session
 
 
-def _previous_blueprint(repo: Path, session: AtlasSession,
-                        session_path: Path | None) -> dict | None:
+def _previous_blueprint(
+    repo: Path, session: AtlasSession, session_path: Path | None
+) -> dict | None:
     """The last blueprint of the session, else the repository's own, if there is one."""
-    expected = next((revision.artifact_hashes[BLUEPRINT_ARTIFACT]
-                     for revision in reversed(session.revisions)
-                     if BLUEPRINT_ARTIFACT in revision.artifact_hashes), None)
+    expected = next(
+        (
+            revision.artifact_hashes[BLUEPRINT_ARTIFACT]
+            for revision in reversed(session.revisions)
+            if BLUEPRINT_ARTIFACT in revision.artifact_hashes
+        ),
+        None,
+    )
     if expected is not None and session_path is not None:
         try:
             data = (Path(session_path).parent / BLUEPRINT_ARTIFACT).read_bytes()
@@ -244,27 +279,44 @@ def _hash(data: bytes) -> str:
 # -- blueprint -------------------------------------------------------------
 
 
-def _generate(backend: AgentBackend, context: dict, toolset: AtlasToolset, brief: AtlasBrief,
-              previous: dict | None, feedback: str,
-              max_repairs: int) -> tuple[dict, list[dict], int, list[str]]:
+def _generate(
+    backend: AgentBackend,
+    context: dict,
+    toolset: AtlasToolset,
+    brief: AtlasBrief,
+    previous: dict | None,
+    feedback: str,
+    max_repairs: int,
+) -> tuple[dict, list[dict], int, list[str]]:
     """A blueprint without errors, its warnings, the number of rounds, and notices."""
     best: tuple[dict, list[dict]] | None = None
     refusal: dict | None = None  # what the backend is told about its last answer
     problem = ""  # why the last round gave no blueprint without errors
-    for number in range(1, max_repairs + 2):
+    rounds = 0
+    for _ in range(max_repairs + 1):
+        rounds += 1
         try:
             answer = backend.generate_blueprint(
-                context, toolset=toolset, brief=brief, previous_spec=previous,
-                validation_feedback=refusal, user_feedback=feedback or None)
+                context,
+                toolset=toolset,
+                brief=brief,
+                previous_spec=previous,
+                validation_feedback=refusal,
+                user_feedback=feedback or None,
+            )
             try:
                 previous = _redacted(_json_copy(answer, "the blueprint"))
             except ValueError as error:
                 raise AgentAnswerError(
-                    f"the backend did not return a blueprint: {error}") from error
+                    f"the backend did not return a blueprint: {error}"
+                ) from error
         except AgentAnswerError as error:
             problem = str(error)
-            refusal = {"valid": False, "warnings": [], "errors": [
-                {"level": "error", "rule": "invalid-answer", "message": problem}]}
+            refusal = {
+                "valid": False,
+                "warnings": [],
+                "errors": [{"level": "error", "rule": "invalid-answer", "message": problem}],
+            }
             continue
         except AgentRunError as error:
             if best is None:
@@ -279,34 +331,48 @@ def _generate(backend: AgentBackend, context: dict, toolset: AtlasToolset, brief
         if refusal["valid"]:
             break
     if best is None:
-        raise AgentRunError(f"the blueprint is still not valid after {number} rounds: {problem}")
+        raise AgentRunError(f"the blueprint is still not valid after {rounds} rounds: {problem}")
     notices = [f"kept the blueprint of an earlier round, as the last one failed: {problem}"]
-    return *best, number, notices if problem else []
+    return *best, rounds, notices if problem else []
 
 
 # -- artifacts -------------------------------------------------------------
 
 
-def _render(repo: Path, brief: AtlasBrief, profile: DesignProfile, session: AtlasSession,
-            spec: dict, *, graph: RepoGraph | None = None) -> tuple[dict[str, str | bytes], list[str]]:
+def _render(
+    repo: Path,
+    brief: AtlasBrief,
+    profile: DesignProfile,
+    session: AtlasSession,
+    spec: dict,
+    *,
+    graph: RepoGraph | None = None,
+) -> tuple[dict[str, str | bytes], list[str]]:
     """The reports, and the figures if the target is a document or slides, with notices."""
     # Escaped text would hide a secret, so redact content once before rendering.
-    content = _redacted(load_content(repo, brief=brief, session=session, arch_spec=spec,
-                                     graph=graph))
+    content = _redacted(
+        load_content(repo, brief=brief, session=session, arch_spec=spec, graph=graph)
+    )
     reports = render_reports(content, profile)
     artifacts: dict[str, str | bytes] = {
         name: text if name.endswith(".json") else redact_secrets(text)
-        for name, text in reports.items()}
+        for name, text in reports.items()
+    }
     if content.brief.target not in TARGET_SIZES:
         return artifacts, []
     figures, notice = export_figures(
-        content, profile, find_browser=maia.find_headless_browser,
-        export_fn=maia.export_static_artifacts)
+        content,
+        profile,
+        find_browser=maia.find_headless_browser,
+        export_fn=maia.export_static_artifacts,
+    )
     return artifacts | figures, [notice] if notice else []
 
 
 def _style_violations(artifacts: dict[str, str | bytes], profile: DesignProfile) -> list[dict]:
-    return [{"artifact": name, **violation.to_dict()}
-            for name, artifact in artifacts.items() if name.endswith((".html", ".svg"))
-            for violation in dione.lint_artifact(
-                encode_artifact(artifact).decode("utf-8"), profile)]
+    return [
+        {"artifact": name, **violation.to_dict()}
+        for name, artifact in artifacts.items()
+        if name.endswith((".html", ".svg"))
+        for violation in dione.lint_artifact(encode_artifact(artifact).decode("utf-8"), profile)
+    ]

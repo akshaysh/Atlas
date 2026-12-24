@@ -3,6 +3,7 @@
 They are package data in ``repo_atlas/assets``. An icon's shape never changes; its color
 is the profile token that it names, so the markup here holds no color of its own.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,8 +28,10 @@ def read_asset(name: str) -> dict:
 
 @cache
 def _icons() -> dict[str, Icon]:
-    return {name: Icon(name, data["title"], data["color"], data["svg"], tuple(data["bitmap"]))
-            for name, data in read_asset("icons.json").items()}
+    return {
+        name: Icon(name, data["title"], data["color"], data["svg"], tuple(data["bitmap"]))
+        for name, data in read_asset("icons.json").items()
+    }
 
 
 def icon(name: str) -> Icon:
@@ -41,5 +44,7 @@ def icon(name: str) -> Icon:
 
 def icon_html(name: str, size: int = 14) -> str:
     """``name`` as inline SVG for HTML text. Always put a word next to it."""
-    return (f'<svg class="icon" aria-hidden="true" width="{size}" height="{size}" '
-            f'viewBox="0 0 16 16">{icon(name).svg}</svg>')
+    return (
+        f'<svg class="icon" aria-hidden="true" width="{size}" height="{size}" '
+        f'viewBox="0 0 16 16">{icon(name).svg}</svg>'
+    )

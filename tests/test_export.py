@@ -43,9 +43,16 @@ BROWSER = Path("fake-browser")
 
 
 def panel_of(*titles):
-    return render_architecture_panel(ArchitectureDiagram(
-        tuple(ArchNode(f"n{i}", title, area="core", kind="focal")
-              for i, title in enumerate(titles)), (), ()))
+    return render_architecture_panel(
+        ArchitectureDiagram(
+            tuple(
+                ArchNode(f"n{i}", title, area="core", kind="focal")
+                for i, title in enumerate(titles)
+            ),
+            (),
+            (),
+        )
+    )
 
 
 def root_of(svg):
@@ -87,13 +94,15 @@ class TestStandalone(unittest.TestCase):
                     root = root_of(svg)
                     self.assertEqual(root.tag, f"{SVG}svg")
                     self.assertNotIn("var(--", svg)
-                    self.assertEqual(re.findall(r"https?://[^\"]*", svg),
-                                     ["http://www.w3.org/2000/svg"])
+                    self.assertEqual(
+                        re.findall(r"https?://[^\"]*", svg), ["http://www.w3.org/2000/svg"]
+                    )
                     background = root.find(f"{SVG}rect")
                     self.assertEqual(background.get("fill"), getattr(profile, theme).paper)
                     self.assertEqual(
                         [background.get(key) for key in ("x", "y", "width", "height")],
-                        root.get("viewBox").split())
+                        root.get("viewBox").split(),
+                    )
                     self.assertIn(getattr(profile, theme).surface, svg)
                     self.assertEqual(lint_artifact(svg, profile), [])
 
@@ -107,11 +116,12 @@ class TestStandalone(unittest.TestCase):
     def test_size(self):
         panel = '<svg viewBox="-10 0 200 100"><path d="M0 0"/></svg>'
         for given, size, view in (
-                ({}, ("1200", "600"), "-10 0 200 100"),
-                ({"width": 400}, ("400", "200"), "-10 0 200 100"),
-                ({"height": 50}, ("100", "50"), "-10 0 200 100"),
-                ({"width": 200, "height": 200}, ("200", "200"), "-10 -50 200 200"),
-                ({"width": 400, "height": 100}, ("400", "100"), "-110 0 400 100")):
+            ({}, ("1200", "600"), "-10 0 200 100"),
+            ({"width": 400}, ("400", "200"), "-10 0 200 100"),
+            ({"height": 50}, ("100", "50"), "-10 0 200 100"),
+            ({"width": 200, "height": 200}, ("200", "200"), "-10 -50 200 200"),
+            ({"width": 400, "height": 100}, ("400", "100"), "-110 0 400 100"),
+        ):
             with self.subTest(given):
                 root = root_of(resolve_svg_standalone(panel, load_profile(), **given))
                 self.assertEqual((root.get("width"), root.get("height")), size)
@@ -122,8 +132,9 @@ class TestStandalone(unittest.TestCase):
             return resolve_svg_standalone(f'<svg viewBox="0 0 1 1">{body}</svg>', profile)
 
         profile = load_profile()
-        self.assertIn(f'<path fill="{profile.light.ink}"/>',
-                      resolved('<path fill="var( --ink )"/>'))
+        self.assertIn(
+            f'<path fill="{profile.light.ink}"/>', resolved('<path fill="var( --ink )"/>')
+        )
         self.assertIn('<path fill="none"/>', resolved('<path fill="var(--other, none)"/>'))
         root_of(resolved('<text font-family="var(--font-display)">x</text>'))
         with self.assertRaisesRegex(ExportError, "--other"):
@@ -140,8 +151,13 @@ class TestStandalone(unittest.TestCase):
 
     def test_invalid(self):
         profile = load_profile()
-        for panel in ("", "<p>none</p>", "<svg></svg>", '<svg viewBox="0 0 x 1"></svg>',
-                      '<svg viewBox="0 0 0 1"></svg>'):
+        for panel in (
+            "",
+            "<p>none</p>",
+            "<svg></svg>",
+            '<svg viewBox="0 0 x 1"></svg>',
+            '<svg viewBox="0 0 0 1"></svg>',
+        ):
             with self.subTest(panel), self.assertRaises(ExportError):
                 resolve_svg_standalone(panel, profile)
         for options in ({"theme": "blue"}, {"width": 0}, {"height": 1.5}, {"width": True}):
@@ -174,27 +190,35 @@ class TestBrowser(unittest.TestCase):
     def test_windows(self):
         chrome = self.program("Google/Chrome/Application/chrome.exe")
         environment = {"ProgramFiles": str(self.root / "none"), "LOCALAPPDATA": str(self.root)}
-        with (mock.patch.object(export.sys, "platform", "win32"),
-              mock.patch.object(export.shutil, "which", side_effect=AssertionError),
-              mock.patch.dict(os.environ, environment, clear=True)):
+        with (
+            mock.patch.object(export.sys, "platform", "win32"),
+            mock.patch.object(export.shutil, "which", side_effect=AssertionError),
+            mock.patch.dict(os.environ, environment, clear=True),
+        ):
             self.assertEqual(find_headless_browser(), chrome)
             chrome.unlink()
             self.assertIsNone(find_headless_browser())
 
     def test_mac(self):
         edge = self.program("Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
-        with (mock.patch.object(export.sys, "platform", "darwin"),
-              mock.patch.dict(os.environ, {"ATLAS_BROWSER": ""}),
-              mock.patch.object(export.os.path, "expanduser",
-                                return_value=str(self.root / "Applications"))):
+        with (
+            mock.patch.object(export.sys, "platform", "darwin"),
+            mock.patch.dict(os.environ, {"ATLAS_BROWSER": ""}),
+            mock.patch.object(
+                export.os.path, "expanduser", return_value=str(self.root / "Applications")
+            ),
+        ):
             self.assertIn(edge, export._browser_places())
 
     def test_linux(self):
         chromium = self.program("chromium")
-        with (mock.patch.object(export.sys, "platform", "linux"),
-              mock.patch.dict(os.environ, {"ATLAS_BROWSER": ""}),
-              mock.patch.object(export.shutil, "which",
-                                lambda name: str(chromium) if name == "chromium" else None)):
+        with (
+            mock.patch.object(export.sys, "platform", "linux"),
+            mock.patch.dict(os.environ, {"ATLAS_BROWSER": ""}),
+            mock.patch.object(
+                export.shutil, "which", lambda name: str(chromium) if name == "chromium" else None
+            ),
+        ):
             self.assertEqual(find_headless_browser(), chromium)
 
 
@@ -207,13 +231,23 @@ class TestRasterize(unittest.TestCase):
     def test_png(self):
         fake = FakeBrowser()
         with fake.installed():
-            data = rasterize_svg_bytes('<?xml version="1.0"?>\n<svg id="a{b}"/>', width=640,
-                                       height=360, scale=3, browser=BROWSER, timeout_seconds=7)
+            data = rasterize_svg_bytes(
+                '<?xml version="1.0"?>\n<svg id="a{b}"/>',
+                width=640,
+                height=360,
+                scale=3,
+                browser=BROWSER,
+                timeout_seconds=7,
+            )
         self.assertEqual(data, PNG)
         command = fake.commands[0]
         self.assertEqual(command[0], str(BROWSER))
-        for option in ("--headless=new", "--disable-gpu", "--force-device-scale-factor=3",
-                       "--window-size=640,360"):
+        for option in (
+            "--headless=new",
+            "--disable-gpu",
+            "--force-device-scale-factor=3",
+            "--window-size=640,360",
+        ):
             self.assertIn(option, command)
         self.assertTrue(command[-1].startswith("file:///"))
         self.assertEqual(fake.timeouts, [7])
@@ -230,11 +264,12 @@ class TestRasterize(unittest.TestCase):
 
     def test_failures_are_cleaned_up(self):
         for fake, message in (
-                (FakeBrowser(error=subprocess.TimeoutExpired("x", 30)), "longer than 30 seconds"),
-                (FakeBrowser(error=OSError("denied")), "cannot start"),
-                (FakeBrowser(status=1), "exit status 1"),
-                (FakeBrowser(data=None), "did not write"),
-                (FakeBrowser(data=b"GIF89a"), "did not write")):
+            (FakeBrowser(error=subprocess.TimeoutExpired("x", 30)), "longer than 30 seconds"),
+            (FakeBrowser(error=OSError("denied")), "cannot start"),
+            (FakeBrowser(status=1), "exit status 1"),
+            (FakeBrowser(data=None), "did not write"),
+            (FakeBrowser(data=b"GIF89a"), "did not write"),
+        ):
             with self.subTest(message), fake.installed():
                 with self.assertRaisesRegex(ExportError, message):
                     rasterize_svg_bytes("<svg/>", browser=BROWSER)
@@ -249,14 +284,19 @@ class TestRasterize(unittest.TestCase):
             remove(path)
 
         fake = FakeBrowser()
-        with (fake.installed(), mock.patch.object(export.shutil, "rmtree", busy),
-              mock.patch.object(export.time, "sleep")):
+        with (
+            fake.installed(),
+            mock.patch.object(export.shutil, "rmtree", busy),
+            mock.patch.object(export.time, "sleep"),
+        ):
             self.assertEqual(rasterize_svg_bytes("<svg/>", browser=BROWSER), PNG)
         self.assert_clean(fake)
 
     def test_no_browser(self):
-        with (mock.patch.object(export, "find_headless_browser", return_value=None),
-              self.assertRaisesRegex(ExportError, "ATLAS_BROWSER")):
+        with (
+            mock.patch.object(export, "find_headless_browser", return_value=None),
+            self.assertRaisesRegex(ExportError, "ATLAS_BROWSER"),
+        ):
             rasterize_svg_bytes("<svg/>")
 
     def test_invalid(self):
@@ -272,11 +312,16 @@ class RepoCase(unittest.TestCase):
         self.root = Path(directory.name)
         self.repo, self.out = self.root / "shop", self.root / "out"
         for name, text in {
-                "shop/__init__.py": "", "shop/core/__init__.py": "", "shop/db/__init__.py": "",
-                "shop/cli.py": ("from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
-                                "if __name__ == '__main__':\n    main()\n"),
-                "shop/core/run.py": "from shop.db import disk\n\n\ndef go():\n    disk.save()\n",
-                "shop/db/disk.py": "def save():\n    pass\n"}.items():
+            "shop/__init__.py": "",
+            "shop/core/__init__.py": "",
+            "shop/db/__init__.py": "",
+            "shop/cli.py": (
+                "from shop.core import run\n\n\ndef main():\n    run.go()\n\n\n"
+                "if __name__ == '__main__':\n    main()\n"
+            ),
+            "shop/core/run.py": "from shop.db import disk\n\n\ndef go():\n    disk.save()\n",
+            "shop/db/disk.py": "def save():\n    pass\n",
+        }.items():
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
@@ -286,12 +331,16 @@ class TestArtifacts(RepoCase):
     def export(self, target="design-doc", **options):
         brief = AtlasBrief(target=target)
         content = load_content(self.repo, brief=brief)
-        return export_static_artifacts(content.graph, content.system_map,
-                                       profile=load_profile(), brief=brief, **options)
+        return export_static_artifacts(
+            content.graph, content.system_map, profile=load_profile(), brief=brief, **options
+        )
 
     def test_svg(self):
-        for target, width, height in (("design-doc", "1200", None), ("web", "1200", None),
-                                      ("slides", "1600", "900")):
+        for target, width, height in (
+            ("design-doc", "1200", None),
+            ("web", "1200", None),
+            ("slides", "1600", "900"),
+        ):
             files = self.export(target)
             self.assertEqual(set(files), SVG_NAMES)
             for name, data in files.items():
@@ -309,9 +358,12 @@ class TestArtifacts(RepoCase):
         self.assertNotIn(paper, self.export()["flowchart.svg"])
 
     def test_blueprint(self):
-        files = self.export(arch_spec={
-            "nodes": [{"id": "a", "title": "My box"}],
-            "flow": {"nodes": [{"id": "s", "label": "My step"}]}})
+        files = self.export(
+            arch_spec={
+                "nodes": [{"id": "a", "title": "My box"}],
+                "flow": {"nodes": [{"id": "s", "label": "My step"}]},
+            }
+        )
         self.assertIn(b"My box", files["architecture.svg"])
         self.assertIn(b"My step", files["flowchart.svg"])
 
@@ -335,8 +387,12 @@ class TestArtifacts(RepoCase):
             self.export(formats=("gif",))
 
     def test_maia(self):
-        for name in ("export_static_artifacts", "resolve_svg_standalone",
-                     "find_headless_browser", "ExportError"):
+        for name in (
+            "export_static_artifacts",
+            "resolve_svg_standalone",
+            "find_headless_browser",
+            "ExportError",
+        ):
             self.assertIs(getattr(maia, name), getattr(export, name))
 
 
@@ -345,9 +401,12 @@ class TestCli(RepoCase):
         """The files that were written, and what was printed to stderr."""
         stderr = io.StringIO()
         self.fake = fake or FakeBrowser()
-        with (self.fake.installed(),
-              mock.patch("repo_atlas.cli.find_headless_browser", return_value=browser),
-              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr)):
+        with (
+            self.fake.installed(),
+            mock.patch("repo_atlas.cli.find_headless_browser", return_value=browser),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(stderr),
+        ):
             self.assertEqual(main(list(map(str, argv))), status, stderr.getvalue())
         names = {path.name for path in self.out.iterdir()} if self.out.is_dir() else set()
         return names, stderr.getvalue()
@@ -364,19 +423,37 @@ class TestCli(RepoCase):
         self.assertEqual(self.fake.commands, [])
         self.assertEqual(self.root_of("architecture.svg").get("height"), "900")
         self.assertEqual(self.images("--format", "png"), (SVG_NAMES | PNG_NAMES, ""))
+        jpeg_out = self.root / "jpeg-out"
+        _, stderr = self.run_main(
+            "export-images",
+            self.repo,
+            "--out",
+            jpeg_out,
+            "--format",
+            "jpeg",
+            fake=FakeBrowser(JPEG),
+        )
+        self.assertEqual(
+            ({p.name for p in jpeg_out.iterdir()}, stderr),
+            (SVG_NAMES | {"architecture.jpg", "flowchart.jpg"}, ""),
+        )
 
     def test_target_adds_images(self):
         self.assertEqual(self.images("--target", "design-doc")[0], SVG_NAMES | PNG_NAMES)
 
     def test_theme_and_design(self):
         self.images("--theme", "dark", "--design", "parchment")
-        self.assertEqual(self.root_of("flowchart.svg").find(f"{SVG}rect").get("fill"),
-                         BUILTIN_PRESETS["parchment"].dark.paper)
+        self.assertEqual(
+            self.root_of("flowchart.svg").find(f"{SVG}rect").get("fill"),
+            BUILTIN_PRESETS["parchment"].dark.paper,
+        )
 
     def test_fallback(self):
         for options in ({"browser": None}, {"fake": FakeBrowser(status=1)}):
-            for command in (["export-images", self.repo, "--format", "png"],
-                            [self.repo, "--target", "slides"]):
+            for command in (
+                ["export-images", self.repo, "--format", "png"],
+                [self.repo, "--target", "slides"],
+            ):
                 with self.subTest(command=command, **options):
                     names, stderr = self.run_main(*command, "--out", self.out, **options)
                     self.assertLessEqual(SVG_NAMES, names)
@@ -384,8 +461,10 @@ class TestCli(RepoCase):
                     self.assertIn("notice: only SVG figures", stderr)
 
     def test_errors(self):
-        self.assertIn("not a directory", self.run_main(
-            "export-images", self.root / "none", "--out", self.out, status=1)[1])
+        self.assertIn(
+            "not a directory",
+            self.run_main("export-images", self.root / "none", "--out", self.out, status=1)[1],
+        )
         self.images("--design", "none", status=1)
         for options in (["--format", "gif"], ["--target", "web"], ["--theme", "x"]):
             self.images(*options, status=2)
@@ -395,14 +474,14 @@ class TestCli(RepoCase):
         reports = {"graph.json", "report.md", "report.html"}
         base = [self.repo, "--out", self.out]
         self.assertEqual(self.run_main(*base)[0], reports)
-        self.assertEqual(self.run_main(*base, "--target", "slides"),
-                         (reports | SVG_NAMES | PNG_NAMES, ""))
+        self.assertEqual(
+            self.run_main(*base, "--target", "slides"), (reports | SVG_NAMES | PNG_NAMES, "")
+        )
         self.assertEqual(self.root_of("flowchart.svg").get("width"), "1600")
 
     def test_target_of_the_brief(self):
         (self.repo / ".atlas-brief.json").write_text('{"target": "slides"}', encoding="utf-8")
-        self.assertLessEqual(SVG_NAMES | PNG_NAMES, self.run_main(
-            self.repo, "--out", self.out)[0])
+        self.assertLessEqual(SVG_NAMES | PNG_NAMES, self.run_main(self.repo, "--out", self.out)[0])
         self.images("--format", "svg")
         self.assertEqual(self.root_of("flowchart.svg").get("width"), "1600")
 

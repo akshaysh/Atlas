@@ -11,6 +11,7 @@ Rules:
 Only places that can style the artifact are checked: style sheets, ``style``
 attributes and SVG color attributes. Text, such as Mermaid source, is ignored.
 """
+
 from __future__ import annotations
 
 import re
@@ -51,20 +52,34 @@ _CHANNEL = re.compile(rf"({_NUMBER})(%?)", re.IGNORECASE)
 # Only plain numbers: a color with var() or calc() in it is not known here.
 _RGB = re.compile(
     rf"(?<![\w-])rgba?\(\s*+{_NUMBER}%?(?:(?:\s*+[,/]\s*+|\s++){_NUMBER}%?){{2,3}}\s*+\)",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 _COLOR_ATTRIBUTES = {"fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"}
 _URL_ATTRIBUTES = {"mask", "clip-path", "marker-start", "marker-mid", "marker-end", "cursor"}
 _HREF = ("href", "xlink:href")
 _ASSET_ATTRIBUTES = {
-    "script": ("src", *_HREF), "link": ("href", "imagesrcset"), "base": ("href",),
-    "img": ("src", "srcset"), "source": ("src", "srcset"), "input": ("src",),
-    "iframe": ("src",), "frame": ("src",), "embed": ("src",), "object": ("data",),
-    "audio": ("src",), "video": ("src", "poster"), "track": ("src",),
-    "body": ("background",), "image": _HREF, "feimage": _HREF, "use": _HREF,
+    "script": ("src", *_HREF),
+    "link": ("href", "imagesrcset"),
+    "base": ("href",),
+    "img": ("src", "srcset"),
+    "source": ("src", "srcset"),
+    "input": ("src",),
+    "iframe": ("src",),
+    "frame": ("src",),
+    "embed": ("src",),
+    "object": ("data",),
+    "audio": ("src",),
+    "video": ("src", "poster"),
+    "track": ("src",),
+    "body": ("background",),
+    "image": _HREF,
+    "feimage": _HREF,
+    "use": _HREF,
 }
 # Colors that are not converted. One with var() or calc() in it is not known here either.
-_COLOR_FUNCTION = re.compile(r"(?<![\w-])(?:hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*+\)",
-                             re.IGNORECASE)
+_COLOR_FUNCTION = re.compile(
+    r"(?<![\w-])(?:hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*+\)", re.IGNORECASE
+)
 _NAMES = """
 aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc
 bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a
@@ -95,14 +110,15 @@ slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b
 teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff
 whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32
 """.split()
-_NAMED = {name: f"#{digits}" for name, digits in zip(_NAMES[::2], _NAMES[1::2])}
+_NAMED = {name: f"#{digits}" for name, digits in zip(_NAMES[::2], _NAMES[1::2], strict=False)}
 _NAME = re.compile(rf"(?<![\w-])(?:{'|'.join(_NAMED)})(?![\w-]|\s*\()", re.IGNORECASE)
 # Elsewhere, as in a list of fonts or animations, such a word is no color.
 _COLOR_PROPERTY = re.compile(
     r"(?:-[a-z]+-)?(?:[\w-]*color|background(?:-image)?|border(?:-[a-z]+)*|outline|column-rule"
     r"|fill|stroke"
     r"|text-decoration|text-emphasis|box-shadow|text-shadow|filter|backdrop-filter)",
-    re.IGNORECASE)
+    re.IGNORECASE,
+)
 _MAX_SNIPPET = 120
 
 
@@ -115,7 +131,8 @@ def _normalize(color: str) -> str:
     else:
         digits = "".join(
             _hex_byte(number, 100 if percent else 255 if index < 3 else 1)
-            for index, (number, percent) in enumerate(_CHANNEL.findall(color)))
+            for index, (number, percent) in enumerate(_CHANNEL.findall(color))
+        )
     return f"#{digits[:6] if digits[6:] == 'ff' else digits}"
 
 
@@ -130,7 +147,8 @@ def _palette(profile: DesignProfile) -> frozenset[str]:
     return frozenset(
         _normalize(color)
         for theme in (profile.light.filled("light"), profile.dark.filled("dark"))
-        for color in asdict(theme).values())
+        for color in asdict(theme).values()
+    )
 
 
 def _is_external(url: str) -> bool:
@@ -140,7 +158,7 @@ def _is_external(url: str) -> bool:
 
 def _snippet(text: str) -> str:
     text = " ".join(text.split())
-    return text if len(text) <= _MAX_SNIPPET else text[:_MAX_SNIPPET - 3] + "..."
+    return text if len(text) <= _MAX_SNIPPET else text[: _MAX_SNIPPET - 3] + "..."
 
 
 # -- CSS -------------------------------------------------------------------
@@ -149,15 +167,13 @@ _STRING = r""""(?:\\.|[^"\\\n])*+"?|'(?:\\.|[^'\\\n])*+'?"""
 _URL = rf"""\burl\(\s*+(?:{_STRING}|(?:\\.|[^"'()\s\\])*+)\s*+\)"""
 _FLAGS = re.IGNORECASE | re.DOTALL
 # Strings and URLs come first, as they may contain comment delimiters.
-_COMMENT = re.compile(rf"{_URL}|{_STRING}|(?P<comment>/\*.*?(?:\*/|\Z)|<!\[CDATA\[|\]\]>)",
-                      _FLAGS)
+_COMMENT = re.compile(rf"{_URL}|{_STRING}|(?P<comment>/\*.*?(?:\*/|\Z)|<!\[CDATA\[|\]\]>)", _FLAGS)
 _OPAQUE = re.compile(rf"@import\s*+(?P<target>{_URL}|{_STRING})|{_URL}|{_STRING}|\\.", _FLAGS)
 _URLS = re.compile(_URL, _FLAGS)
 _NAMESPACE = re.compile(r"@namespace\s+(?:[\w-]+\s+)?\Z", re.IGNORECASE)  # a name, not loaded
 _SEGMENT = re.compile(r"([^{};]*+)([{};]|\Z)")
 _DECLARATION = re.compile(r"\s*+([\w-]++)\s*+:")
-_EFFECT = re.compile(r"(?:-[a-z]+-)?(box-shadow|text-shadow|filter|backdrop-filter)",
-                     re.IGNORECASE)
+_EFFECT = re.compile(r"(?:-[a-z]+-)?(box-shadow|text-shadow|filter|backdrop-filter)", re.IGNORECASE)
 _NO_EFFECT = re.compile(r"\s*+(?:none\s*+(?:!\s*+important\s*+)?)?", re.IGNORECASE)
 _DROP_SHADOW = re.compile(r"\bdrop-shadow\s*\(", re.IGNORECASE)
 
@@ -171,8 +187,7 @@ def _forbidden_effect(name: str, value: str) -> str | None:
     """The shadow or filter property that ``name: value`` applies, if any."""
     effect = _EFFECT.fullmatch(name)
     # _value_findings reports each visible drop-shadow() itself.
-    if (not effect or _NO_EFFECT.fullmatch(value)
-            or _DROP_SHADOW.search(_OPAQUE.sub("", value))):
+    if not effect or _NO_EFFECT.fullmatch(value) or _DROP_SHADOW.search(_OPAQUE.sub("", value)):
         return None
     return effect[1].lower()
 
@@ -214,20 +229,32 @@ class _Linter(HTMLParser):
                 yield match.start(), NO_SHADOWS, "drop-shadow is not allowed by the profile"
         for match in _HEX.finditer(value):
             if _normalize(match[0]) not in self._palette:
-                yield (match.start(), PALETTE_COMPLIANCE,
-                       f"color {match[0]} is not in the {self._profile_name!r} palette")
+                yield (
+                    match.start(),
+                    PALETTE_COMPLIANCE,
+                    f"color {match[0]} is not in the {self._profile_name!r} palette",
+                )
         for match in _RGB.finditer(value):
             if _normalize(match[0]) not in self._palette:
-                yield (match.start(), PALETTE_COMPLIANCE,
-                       f"color {match[0]} is not in the {self._profile_name!r} palette")
+                yield (
+                    match.start(),
+                    PALETTE_COMPLIANCE,
+                    f"color {match[0]} is not in the {self._profile_name!r} palette",
+                )
         for match in _NAME.finditer(value) if named else ():
             if _NAMED[match[0].lower()] not in self._palette:
-                yield (match.start(), PALETTE_COMPLIANCE,
-                       f"color {match[0]} is not in the {self._profile_name!r} palette")
+                yield (
+                    match.start(),
+                    PALETTE_COMPLIANCE,
+                    f"color {match[0]} is not in the {self._profile_name!r} palette",
+                )
         for match in _COLOR_FUNCTION.finditer(value):
-            yield (match.start(), PALETTE_COMPLIANCE,
-                   f"color {_snippet(match[0])} cannot be compared with the palette; use a "
-                   "variable, hex or rgb()")
+            yield (
+                match.start(),
+                PALETTE_COMPLIANCE,
+                f"color {_snippet(match[0])} cannot be compared with the palette; use a "
+                "variable, hex or rgb()",
+            )
 
     def lint_css(self, css: str, line: int = 1) -> None:
         """Check a style sheet or a declaration list that starts on ``line``."""
@@ -236,12 +263,17 @@ class _Linter(HTMLParser):
 
         def hide(match: re.Match) -> str:
             if match["target"] and _is_external(_import_url(match["target"])):
-                found.append((match.start(), NO_EXTERNAL_ASSETS,
-                              "@import loads an external URL", match[0]))
-            elif (match[0][:4].lower() == "url(" and _is_external(_import_url(match[0]))
-                    and not _NAMESPACE.search(css, max(0, match.start() - 100), match.start())):
-                found.append((match.start(), NO_EXTERNAL_ASSETS,
-                              "url() loads an external URL", match[0]))
+                found.append(
+                    (match.start(), NO_EXTERNAL_ASSETS, "@import loads an external URL", match[0])
+                )
+            elif (
+                match[0][:4].lower() == "url("
+                and _is_external(_import_url(match[0]))
+                and not _NAMESPACE.search(css, max(0, match.start() - 100), match.start())
+            ):
+                found.append(
+                    (match.start(), NO_EXTERNAL_ASSETS, "url() loads an external URL", match[0])
+                )
             return _blank(match[0])
 
         # Neither strings nor URLs, such as url(#fade), contain colors.
@@ -251,17 +283,26 @@ class _Linter(HTMLParser):
             declaration = _DECLARATION.match(segment[1])
             if segment[2] == "{" or not declaration:
                 continue
-            snippet = css[segment.start():segment.end(1)]
+            snippet = css[segment.start() : segment.end(1)]
             start = segment.start() + declaration.end()
             # A filter may be a URL, which is not visible.
-            effect = _forbidden_effect(declaration[1], css[start:segment.end(1)])
+            effect = _forbidden_effect(declaration[1], css[start : segment.end(1)])
             if effect and not self._allow_shadows:
-                found.append((segment.start() + declaration.start(1), NO_SHADOWS,
-                              f"{effect} is not allowed by the profile", snippet))
-            found.extend((start + offset, rule, message, snippet) for offset, rule, message
-                         in self._value_findings(
-                             segment[1][declaration.end():],
-                             _has_colors(declaration[1], segment[1][declaration.end():])))
+                found.append(
+                    (
+                        segment.start() + declaration.start(1),
+                        NO_SHADOWS,
+                        f"{effect} is not allowed by the profile",
+                        snippet,
+                    )
+                )
+            found.extend(
+                (start + offset, rule, message, snippet)
+                for offset, rule, message in self._value_findings(
+                    segment[1][declaration.end() :],
+                    _has_colors(declaration[1], segment[1][declaration.end() :]),
+                )
+            )
 
         position = 0
         for offset, rule, message, snippet in sorted(found):
@@ -285,21 +326,35 @@ class _Linter(HTMLParser):
             # An attribute may be on a later line than its tag.
             attribute_line = line + source.count("\n", 0, max(source.find(value), 0))
             if name in _ASSET_ATTRIBUTES.get(tag, ()) and any(
-                    map(_is_external, re.split(r"[\s,]+", value) if "srcset" in name else [value])):
-                self._add(NO_EXTERNAL_ASSETS, f"<{tag}> loads an external URL",
-                          attribute_line, f'{name}="{value}"')
+                map(_is_external, re.split(r"[\s,]+", value) if "srcset" in name else [value])
+            ):
+                self._add(
+                    NO_EXTERNAL_ASSETS,
+                    f"<{tag}> loads an external URL",
+                    attribute_line,
+                    f'{name}="{value}"',
+                )
             elif name == "style":
                 self.lint_css(value, attribute_line)
             elif name in _COLOR_ATTRIBUTES or name in _URL_ATTRIBUTES or name == "filter":
                 if any(_is_external(_import_url(url)) for url in _URLS.findall(value)):
-                    self._add(NO_EXTERNAL_ASSETS, "url() loads an external URL",
-                              attribute_line, f'{name}="{value}"')
+                    self._add(
+                        NO_EXTERNAL_ASSETS,
+                        "url() loads an external URL",
+                        attribute_line,
+                        f'{name}="{value}"',
+                    )
                 if not self._allow_shadows and _forbidden_effect(name, value):
-                    self._add(NO_SHADOWS, f"{name} is not allowed by the profile",
-                              attribute_line, f'{name}="{value}"')
+                    self._add(
+                        NO_SHADOWS,
+                        f"{name} is not allowed by the profile",
+                        attribute_line,
+                        f'{name}="{value}"',
+                    )
                 visible = _OPAQUE.sub(lambda m: _blank(m[0]), value)
                 for _, rule, message in self._value_findings(
-                        visible, name in _COLOR_ATTRIBUTES or name == "filter"):
+                    visible, name in _COLOR_ATTRIBUTES or name == "filter"
+                ):
                     self._add(rule, message, attribute_line, f'{name}="{value}"')
 
     def handle_data(self, data: str) -> None:
@@ -334,6 +389,7 @@ def _is_markup(content: str) -> bool:
 
 
 # -- API -------------------------------------------------------------------
+
 
 def lint_artifact(content: str, profile: DesignProfile) -> list[StyleViolation]:
     """Check an HTML or SVG document, or a style sheet if there is no markup."""

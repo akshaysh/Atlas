@@ -23,7 +23,7 @@ Atlas (CLI & Public API)
 
 ### Calypso — Discovery & Grounding (`repo_atlas.calypso`)
 - Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
-- Respects root `.gitignore` patterns and skips hidden/virtual-environment folders.
+- Respects root and nested `.gitignore` files and skips hidden/virtual-environment folders.
 - Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
 - Produces a compact (~2–4 KB) JSON grounding packet (`build_llm_context`) containing exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
 

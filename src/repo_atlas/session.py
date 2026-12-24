@@ -3,6 +3,7 @@
 A session never holds rendered output, and only says how to present what the
 analyzer finds. Sessions are immutable: refining one returns a new session.
 """
+
 from __future__ import annotations
 
 import json
@@ -67,13 +68,17 @@ def _step(value: object) -> dict[str, str]:
     step = _object(value, "step in main_route_steps")
     if not step:
         raise ValueError("step in main_route_steps must not be empty")
-    return {_text(key, "key of a step in main_route_steps"):
-            _text(text, f"{key} of a step in main_route_steps") for key, text in step.items()}
+    return {
+        _text(key, "key of a step in main_route_steps"): _text(
+            text, f"{key} of a step in main_route_steps"
+        )
+        for key, text in step.items()
+    }
 
 
 def _check_utc(value: object) -> None:
     try:
-        valid = datetime.fromisoformat(value).utcoffset() == timedelta(0)
+        valid = isinstance(value, str) and datetime.fromisoformat(value).utcoffset() == timedelta(0)
     except (TypeError, ValueError):
         valid = False
     if not valid:
@@ -97,6 +102,7 @@ class SessionOverrides:
 
     ``rename_areas`` may be given as a dict, and is kept as sorted (old, new) pairs.
     """
+
     exclude_paths: tuple[str, ...] = ()
     rename_areas: dict[str, str] | tuple[tuple[str, str], ...] = ()
     focus_area: str | None = None
@@ -106,15 +112,26 @@ class SessionOverrides:
 
     def __post_init__(self) -> None:
         set_field = object.__setattr__  # the dataclass is frozen
-        set_field(self, "exclude_paths", tuple(
-            _text(path, "path in exclude_paths")
-            for path in _items(self.exclude_paths, "exclude_paths")))
+        set_field(
+            self,
+            "exclude_paths",
+            tuple(
+                _text(path, "path in exclude_paths")
+                for path in _items(self.exclude_paths, "exclude_paths")
+            ),
+        )
         set_field(self, "rename_areas", _renames(self.rename_areas))
-        set_field(self, "main_route_steps", tuple(
-            _step(step) for step in _items(self.main_route_steps, "main_route_steps")))
+        set_field(
+            self,
+            "main_route_steps",
+            tuple(_step(step) for step in _items(self.main_route_steps, "main_route_steps")),
+        )
         # The limits are those of the story file, which these texts are exported to.
-        for key, limit in (("focus_area", None), ("title", _SUBJECT_CHARS),
-                           ("sentence", _SENTENCE_CHARS)):
+        for key, limit in (
+            ("focus_area", None),
+            ("title", _SUBJECT_CHARS),
+            ("sentence", _SENTENCE_CHARS),
+        ):
             value = getattr(self, key)
             if value is not None:
                 _text(value, key, limit)
@@ -189,8 +206,10 @@ class AtlasSession:
             if not isinstance(revision, SessionRevision):
                 raise ValueError("revisions must hold SessionRevision objects")
             if revision.rev_id != f"rev-{number}":
-                raise ValueError(f"revision {number} must have the id 'rev-{number}', "
-                                 f"not {revision.rev_id!r}")
+                raise ValueError(
+                    f"revision {number} must have the id 'rev-{number}', "
+                    f"not {revision.rev_id!r}"
+                )
         object.__setattr__(self, "revisions", revisions)
 
     @classmethod
@@ -201,8 +220,10 @@ class AtlasSession:
             repo_root=data["repo_root"],
             brief=AtlasBrief.from_dict(data["brief"]),
             overrides=SessionOverrides.from_dict(data.get("overrides", {})),
-            revisions=tuple(SessionRevision.from_dict(item)
-                            for item in _list(data.get("revisions", []), "revisions")),
+            revisions=tuple(
+                SessionRevision.from_dict(item)
+                for item in _list(data.get("revisions", []), "revisions")
+            ),
         )
 
     def to_dict(self) -> dict:
@@ -219,8 +240,9 @@ class AtlasSession:
 # -- operations ------------------------------------------------------------
 
 
-def create_session(repo_root: Path, *, brief: AtlasBrief | None = None,
-                   session_id: str | None = None) -> AtlasSession:
+def create_session(
+    repo_root: Path, *, brief: AtlasBrief | None = None, session_id: str | None = None
+) -> AtlasSession:
     """A session without revisions.
 
     This reads no files: pass ``load_brief(repo_root=...)`` to start from the
@@ -233,19 +255,28 @@ def create_session(repo_root: Path, *, brief: AtlasBrief | None = None,
     )
 
 
-def refine_session(session: AtlasSession, *, feedback: str, brief_patch: dict | None = None,
-                   overrides_patch: dict | None = None,
-                   artifact_hashes: dict[str, str] | None = None) -> AtlasSession:
+def refine_session(
+    session: AtlasSession,
+    *,
+    feedback: str,
+    brief_patch: dict | None = None,
+    overrides_patch: dict | None = None,
+    artifact_hashes: dict[str, str] | None = None,
+) -> AtlasSession:
     """A new session with the patches applied and one more revision.
 
     Each key of a patch replaces the whole value of that field, and the other
     fields stay as they are. Raises ``ValueError`` if the result is invalid.
     """
     patch = {
-        "brief": _object({} if brief_patch is None else brief_patch,
-                         "brief_patch", _keys(AtlasBrief)),
-        "overrides": _object({} if overrides_patch is None else overrides_patch,
-                             "overrides_patch", _keys(SessionOverrides)),
+        "brief": _object(
+            {} if brief_patch is None else brief_patch, "brief_patch", _keys(AtlasBrief)
+        ),
+        "overrides": _object(
+            {} if overrides_patch is None else overrides_patch,
+            "overrides_patch",
+            _keys(SessionOverrides),
+        ),
     }
     revision = SessionRevision(
         rev_id=f"rev-{len(session.revisions) + 1}",
@@ -289,8 +320,7 @@ def export_repo_config(session: AtlasSession, target_dir: Path) -> list[Path]:
     folder = _resolve_local(target_dir)
     contents = {BRIEF_FILENAME: session.brief.to_dict()}
     overrides = session.overrides
-    if (overrides.title is not None or overrides.sentence is not None
-            or overrides.main_route_steps):
+    if overrides.title is not None or overrides.sentence is not None or overrides.main_route_steps:
         contents[STORY_FILENAME] = _story(overrides, _load(folder, STORY_FILENAME) or {})
     for name, data in contents.items():
         _write_json(folder / name, data)
@@ -305,8 +335,11 @@ def _story(overrides: SessionOverrides, story: dict) -> dict:
     if overrides.sentence is not None:
         story["sentence"] = overrides.sentence
     if overrides.main_route_steps:
-        others = [route for route in _list(story.get("routes", []), f"routes in {STORY_FILENAME}")
-                  if not (isinstance(route, dict) and route.get("title") == _MAIN_ROUTE)]
+        others = [
+            route
+            for route in _list(story.get("routes", []), f"routes in {STORY_FILENAME}")
+            if not (isinstance(route, dict) and route.get("title") == _MAIN_ROUTE)
+        ]
         steps = [dict(step) for step in overrides.main_route_steps]
         story["routes"] = [{"title": _MAIN_ROUTE, "steps": steps}, *others]
     return story

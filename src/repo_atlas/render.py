@@ -11,6 +11,7 @@ design profile styling.
 Every name, path and label comes from the analyzed repository and is therefore
 untrusted: it is escaped for whichever format it is written into.
 """
+
 from __future__ import annotations
 
 import html
@@ -73,13 +74,14 @@ _MERMAID_NAMED = {'"': "#quot;", "<": "#lt;", ">": "#gt;"}
 
 _DIAGRAM_NOTES = {
     "flow": "Arrows follow the order in which calls are first reached from each "
-            "entrypoint; they do not always mean a direct call.",
+    "entrypoint; they do not always mean a direct call.",
     "dependencies": "An arrow points from a module to a module it imports. "
-                    "Thick red arrows and red nodes belong to an import cycle.",
+    "Thick red arrows and red nodes belong to an import cycle.",
 }
 
 
 # -- Mermaid ---------------------------------------------------------------
+
 
 def _label(text: str) -> str:
     """A quoted Mermaid label showing ``text`` literally."""
@@ -88,8 +90,7 @@ def _label(text: str) -> str:
     # Mermaid's preprocessor mangles entities after a colon on "style" lines.
     if "style" in text or "classDef" in text:
         special = special | {":"}
-    escaped = "".join(
-        _MERMAID_NAMED.get(c, f"#{ord(c)};") if c in special else c for c in text)
+    escaped = "".join(_MERMAID_NAMED.get(c, f"#{ord(c)};") if c in special else c for c in text)
     return f'"{escaped or " "}"'
 
 
@@ -114,9 +115,11 @@ def _ids(prefix: str, names: Iterable) -> dict:
 
 # -- Diagram contents ------------------------------------------------------
 
+
 def _architecture(graph: RepoGraph) -> tuple[list, list[tuple[str, str]]]:
     """Packages as ``(id, title, [(layer_id, layer, [(node_id, name)])])``, and
-    the import edges between layer IDs."""
+    the import edges between layer IDs.
+    """
     groups: dict[str, dict[str, list[str]]] = {}
     for module in sorted(graph.modules):
         layers = groups.setdefault(module.package, {})
@@ -127,17 +130,27 @@ def _architecture(graph: RepoGraph) -> tuple[list, list[tuple[str, str]]]:
     layer_ids = _ids("l", ((p, layer) for p, layers in groups.items() for layer in layers))
     order = {layer: index for index, layer in enumerate(_LAYERS)}
     packages = [
-        (package_ids[package], package or "(top level)", [
-            (layer_ids[package, layer], layer,
-             [(node_ids[name], name) for name in groups[package][layer]])
-            for layer in sorted(groups[package], key=lambda n: (order.get(n, len(order)), n))
-        ])
+        (
+            package_ids[package],
+            package or "(top level)",
+            [
+                (
+                    layer_ids[package, layer],
+                    layer,
+                    [(node_ids[name], name) for name in groups[package][layer]],
+                )
+                for layer in sorted(groups[package], key=lambda n: (order.get(n, len(order)), n))
+            ],
+        )
         for package in sorted(groups)
     ]
 
     group_of = {m.name: layer_ids[m.package, m.layer] for m in graph.modules}
-    edges = {(group_of[d.source], group_of[d.target]) for d in graph.dependencies
-             if d.source in group_of and d.target in group_of}
+    edges = {
+        (group_of[d.source], group_of[d.target])
+        for d in graph.dependencies
+        if d.source in group_of and d.target in group_of
+    }
     return packages, sorted((s, t) for s, t in edges if s != t)
 
 
@@ -146,8 +159,10 @@ def _chains(graph: RepoGraph) -> list[list[tuple[str, str]]]:
     # Flows never share nodes: merging them would suggest paths that do not exist.
     return [
         [(f"f{index}", flow.label)]
-        + [(f"f{index}_{number}", step)
-           for number, step in enumerate(flow.steps or (flow.entrypoint,))]
+        + [
+            (f"f{index}_{number}", step)
+            for number, step in enumerate(flow.steps or (flow.entrypoint,))
+        ]
         for index, flow in enumerate(sorted(graph.flows))
     ]
 
@@ -249,6 +264,7 @@ def _title(graph: RepoGraph) -> str:
 
 # -- Markdown --------------------------------------------------------------
 
+
 def _md(text: str) -> str:
     """``text`` as literal inline Markdown, including inside raw-HTML renderers."""
     return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(_clean(text), quote=False))
@@ -256,8 +272,14 @@ def _md(text: str) -> str:
 
 def render_markdown(graph: RepoGraph) -> str:
     """A report with summary metrics and the three diagrams."""
-    lines = [f"# {_md(_title(graph))}", "", "## Summary", "",
-             "| Metric | Count |", "| --- | ---: |"]
+    lines = [
+        f"# {_md(_title(graph))}",
+        "",
+        "## Summary",
+        "",
+        "| Metric | Count |",
+        "| --- | ---: |",
+    ]
     lines.extend(f"| {name} | {count} |" for name, count in _metrics(graph))
     for key, heading, source in _diagrams(graph):
         lines.extend(["", f"## {heading}", ""])
@@ -504,44 +526,68 @@ def _count(number: int, noun: str) -> str:
 
 def _jump(area: str) -> str:
     """A link to ``area`` in the Areas tab."""
-    return (f'<button type="button" class="jump" data-goto="{html.escape(area)}">'
-            f"{_esc(area)}</button>")
+    return (
+        f'<button type="button" class="jump" data-goto="{html.escape(area)}">'
+        f"{_esc(area)}</button>"
+    )
 
 
 def _path(path: str) -> str:
     return f'<span class="path">{_esc(path)}</span>'
 
 
-def _table(headings: Sequence[str], rows: Iterable[str], numeric: Sequence[int] = (),
-           attributes: str = "") -> str:
+def _table(
+    headings: Sequence[str], rows: Iterable[str], numeric: Sequence[int] = (), attributes: str = ""
+) -> str:
     """A table of ``rows``, see ``_row``. The columns at ``numeric`` have numbers."""
     head = "".join(
         f'<th scope="col"{_NUMBER_CLASS if index in numeric else ""}>{html.escape(heading)}</th>'
-        for index, heading in enumerate(headings))
-    return "\n".join([f'<div class="scroll"><table{attributes}>',
-                      f"<thead><tr>{head}</tr></thead>", "<tbody>", *rows,
-                      "</tbody>", "</table></div>"])
+        for index, heading in enumerate(headings)
+    )
+    return "\n".join(
+        [
+            f'<div class="scroll"><table{attributes}>',
+            f"<thead><tr>{head}</tr></thead>",
+            "<tbody>",
+            *rows,
+            "</tbody>",
+            "</table></div>",
+        ]
+    )
 
 
 def _row(cells: Iterable[str], numeric: Sequence[int] = (), attributes: str = "") -> str:
     """A table row whose ``cells`` are HTML already."""
-    return f"<tr{attributes}>" + "".join(
-        f"<td{_NUMBER_CLASS if index in numeric else ''}>{cell}</td>"
-        for index, cell in enumerate(cells)) + "</tr>"
+    return (
+        f"<tr{attributes}>"
+        + "".join(
+            f"<td{_NUMBER_CLASS if index in numeric else ''}>{cell}</td>"
+            for index, cell in enumerate(cells)
+        )
+        + "</tr>"
+    )
 
 
 def _stage(key: str, card: str) -> str:
     """A ``.canvas-card`` on a grid of dots."""
     # A pattern in a hidden tab may not be found from another one, so each has its own.
-    return (f'<div class="stage"><svg class="dots" aria-hidden="true"><defs>'
-            f'<pattern id="dots-{key}" width="20" height="20" patternUnits="userSpaceOnUse">'
-            '<circle cx="10" cy="10" r="1"/></pattern></defs>'
-            f'<rect width="100%" height="100%" fill="url(#dots-{key})"/></svg>\n{card}\n</div>')
+    return (
+        f'<div class="stage"><svg class="dots" aria-hidden="true"><defs>'
+        f'<pattern id="dots-{key}" width="20" height="20" patternUnits="userSpaceOnUse">'
+        '<circle cx="10" cy="10" r="1"/></pattern></defs>'
+        f'<rect width="100%" height="100%" fill="url(#dots-{key})"/></svg>\n{card}\n</div>'
+    )
 
 
 def _map_panel(system_map: SystemMap, hints: Mapping[str, str], facts: FactsSummary) -> str:
-    pill = " · ".join([_count(facts.areas, "area"), _count(facts.files, "file"),
-                       _count(facts.lines, "line"), _count(facts.tangles, "tangle")])
+    pill = " · ".join(
+        [
+            _count(facts.areas, "area"),
+            _count(facts.files, "file"),
+            _count(facts.lines, "line"),
+            _count(facts.tangles, "tangle"),
+        ]
+    )
     card = f'<div class="canvas-card">\n{render_map(system_map, hints, compact=True)}\n</div>'
     return f'<p class="facts" id="facts">{pill}</p>\n{_stage("map", card)}'
 
@@ -551,8 +597,10 @@ def _flow_panel(diagram: FlowchartDiagram, route: MainRouteView, audience: str) 
     if len(route.entrypoints) > 1 or (route.entrypoints and not route.selected):
         opened = " open" if audience == "maintainer" else ""
         listed = "".join(f"<li>{_path(name)}</li>" for name in route.entrypoints)
-        panel += (f'\n<details class="card-box"{opened}><summary>All entrypoints '
-                  f"({len(route.entrypoints):,})</summary>\n<ul>{listed}</ul></details>")
+        panel += (
+            f'\n<details class="card-box"{opened}><summary>All entrypoints '
+            f"({len(route.entrypoints):,})</summary>\n<ul>{listed}</ul></details>"
+        )
     return panel
 
 
@@ -563,62 +611,88 @@ def _with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView
     """
     if route.source != "automatic":
         return route
-    return replace(route, steps=tuple(
-        replace(step, detail=step.detail or hints.get(step.label, "")) if index else step
-        for index, step in enumerate(route.steps)))
+    return replace(
+        route,
+        steps=tuple(
+            replace(step, detail=step.detail or hints.get(step.label, "")) if index else step
+            for index, step in enumerate(route.steps)
+        ),
+    )
 
 
 def _linked[Diagram: (ArchitectureDiagram, FlowchartDiagram)](
-        diagram: Diagram, areas: Iterable[str]) -> Diagram:
+    diagram: Diagram, areas: Iterable[str]
+) -> Diagram:
     """``diagram`` without links to anything but ``areas``."""
     known = set(areas)
-    return replace(diagram, nodes=tuple(
-        node if node.area in known else replace(node, area="") for node in diagram.nodes))
+    return replace(
+        diagram,
+        nodes=tuple(
+            node if node.area in known else replace(node, area="") for node in diagram.nodes
+        ),
+    )
 
 
 def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
     if not areas:
         return f'<p class="note">{empty}</p>'
-    return "<ul>" + "".join(
-        f'<li>{_jump(name)} <span class="count">{_count(imports, "import")}</span></li>'
-        for name, imports in areas) + "</ul>"
+    return (
+        "<ul>"
+        + "".join(
+            f'<li>{_jump(name)} <span class="count">{_count(imports, "import")}</span></li>'
+            for name, imports in areas
+        )
+        + "</ul>"
+    )
 
 
 def _region(area: AreaDetailView, hint: str) -> str:
     files = []
     for file in area.files:
         doc = f'<span class="doc">{_esc(file["doc"])}</span>' if _clean(file["doc"]) else ""
-        files.append(f"<li>{_path(file['path'])} "
-                     f'<span class="count">{_count(file["lines"], "line")}</span>{doc}</li>')
+        files.append(
+            f"<li>{_path(file['path'])} "
+            f'<span class="count">{_count(file["lines"], "line")}</span>{doc}</li>'
+        )
     about = _esc(area.role or hint)
 
     def card(title: str, content: str) -> str:
         return f'<div class="card-box"><h3>{title}</h3>{content}</div>'
 
-    return "\n".join([
-        f'<article data-region="{html.escape(area.name)}">',
-        f"<h2>{_esc(area.name)}</h2>",
-        *([f'<p class="about">{about}</p>'] if about else []),
-        f'<span class="count">{_count(area.file_count, "file")} · '
-        f'{_count(area.line_count, "line")}</span>',
-        '<div class="region">',
-        card("Who uses it", _neighbours(area.callers, "No other area imports it.")),
-        card("Files", f"<ul>{''.join(files)}</ul>"),
-        card("What it needs", _neighbours(area.dependencies, "It imports no other area.")),
-        "</div>", "</article>"])
+    return "\n".join(
+        [
+            f'<article data-region="{html.escape(area.name)}">',
+            f"<h2>{_esc(area.name)}</h2>",
+            *([f'<p class="about">{about}</p>'] if about else []),
+            f'<span class="count">{_count(area.file_count, "file")} · '
+            f'{_count(area.line_count, "line")}</span>',
+            '<div class="region">',
+            card("Who uses it", _neighbours(area.callers, "No other area imports it.")),
+            card("Files", f"<ul>{''.join(files)}</ul>"),
+            card("What it needs", _neighbours(area.dependencies, "It imports no other area.")),
+            "</div>",
+            "</article>",
+        ]
+    )
 
 
-def _areas_panel(areas: tuple[AreaDetailView, ...], hints: Mapping[str, str],
-                 chosen: str | None) -> str:
+def _areas_panel(
+    areas: tuple[AreaDetailView, ...], hints: Mapping[str, str], chosen: str | None
+) -> str:
     if not areas:
         return '<p class="card-box">There are no areas to show.</p>'
     options = "".join(
         f'<option value="{html.escape(area.name)}"{" selected" if area.name == chosen else ""}>'
-        f"{_esc(area.name)}</option>" for area in areas)
-    return "\n".join([
-        '<p class="controls" id="area-controls" hidden><label for="area-select">Area</label>'
-        f'<select id="area-select" autocomplete="off">{options}</select></p>',
-        *(_region(area, hints.get(area.name, "")) for area in areas)])
+        f"{_esc(area.name)}</option>"
+        for area in areas
+    )
+    return "\n".join(
+        [
+            '<p class="controls" id="area-controls" hidden><label for="area-select">Area</label>'
+            f'<select id="area-select" autocomplete="off">{options}</select></p>',
+            *(_region(area, hints.get(area.name, "")) for area in areas),
+        ]
+    )
 
 
 def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool) -> str:
@@ -626,24 +700,33 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
     area_link = _jump if linked else _esc
 
     def section(title: str, count: int, about: str, content: str, empty: str) -> str:
-        shown = f'<p class="note">{about}</p>\n{content}' if count else (
-            f'<p class="note">{empty}</p>')
+        shown = (
+            f'<p class="note">{about}</p>\n{content}' if count else (f'<p class="note">{empty}</p>')
+        )
         return f'<section class="card-box">\n<h2>{title} ({count:,})</h2>\n{shown}\n</section>'
 
     def files(entries: tuple[dict, ...]) -> str:
-        return _table(("File", "Area", "Lines"), (
-            _row((_path(entry["path"]), area_link(entry["area"]), f"{entry['lines']:,}"), (2,))
-            for entry in entries), (2,))
+        return _table(
+            ("File", "Area", "Lines"),
+            (
+                _row((_path(entry["path"]), area_link(entry["area"]), f"{entry['lines']:,}"), (2,))
+                for entry in entries
+            ),
+            (2,),
+        )
 
     tangles = []
     if health.area_tangles:
         tangles.append("<h3>Between areas</h3>")
-        tangles += [f'<p class="tangled">{", ".join(map(area_link, tangle))}</p>'
-                    for tangle in health.area_tangles]
+        tangles += [
+            f'<p class="tangled">{", ".join(map(area_link, tangle))}</p>'
+            for tangle in health.area_tangles
+        ]
     if health.file_cycles:
         tangles.append("<h3>Between files</h3>")
-        tangles += [f'<p class="tangled">{", ".join(map(_path, cycle))}</p>'
-                    for cycle in health.file_cycles]
+        tangles += [
+            f'<p class="tangled">{", ".join(map(_path, cycle))}</p>' for cycle in health.file_cycles
+        ]
     tangle_count = len(health.area_tangles) + len(health.file_cycles)
     # Tangles and unreadable files are problems; the others are only worth a look.
     chips = "".join(
@@ -653,30 +736,53 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
             ("Tangles", tangle_count, True),
             ("Unreadable", len(health.unreadable), True),
             ("Large files", len(health.large_files), False),
-            ("Apparently unused", len(health.apparently_unused), False)))
+            ("Apparently unused", len(health.apparently_unused), False),
+        )
+    )
     about = f"scope: {_esc(scope)}"
     if scope == "full-repo" and left_out:
         about += f" · {_count(left_out, 'more file')} outside the map"
-    return "\n".join([
-        f'<ul class="chips" aria-label="Summary">{chips}</ul>',
-        f'<p class="note" id="scope">Checked {about}</p>',
-        section("Tangles", tangle_count,
+    return "\n".join(
+        [
+            f'<ul class="chips" aria-label="Summary">{chips}</ul>',
+            f'<p class="note" id="scope">Checked {about}</p>',
+            section(
+                "Tangles",
+                tangle_count,
                 "Each box holds parts that depend on each other, so a change to one can "
-                "break the others.", "\n".join(tangles),
-                "No areas or files depend on each other in a circle."),
-        section("Unreadable files", len(health.unreadable),
+                "break the others.",
+                "\n".join(tangles),
+                "No areas or files depend on each other in a circle.",
+            ),
+            section(
+                "Unreadable files",
+                len(health.unreadable),
                 "These could not be parsed, so what they import and call is missing here.",
-                _table(("File", "Error"), (
-                    _row((_path(entry["path"]), _esc(entry["error"])))
-                    for entry in health.unreadable)),
-                "No unreadable files in this scope."),
-        section("Large files", len(health.large_files),
+                _table(
+                    ("File", "Error"),
+                    (
+                        _row((_path(entry["path"]), _esc(entry["error"])))
+                        for entry in health.unreadable
+                    ),
+                ),
+                "No unreadable files in this scope.",
+            ),
+            section(
+                "Large files",
+                len(health.large_files),
                 "Long files take more time to understand and to change safely.",
-                files(health.large_files), "No file is unusually long."),
-        section("Apparently unused", len(health.apparently_unused),
-                _esc(health.unused_note), files(health.apparently_unused),
-                "Every file is imported somewhere or starts something."),
-    ])
+                files(health.large_files),
+                "No file is unusually long.",
+            ),
+            section(
+                "Apparently unused",
+                len(health.apparently_unused),
+                _esc(health.unused_note),
+                files(health.apparently_unused),
+                "Every file is imported somewhere or starts something.",
+            ),
+        ]
+    )
 
 
 def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
@@ -693,32 +799,46 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
     for row in index:
         doc = f'<span class="doc">{_esc(row.doc)}</span>' if _clean(row.doc) else ""
         name = f'<span class="doc">{_esc(row.name)}</span>' if full else ""
-        cells = (_path(row.path) + name + doc, _jump(row.area) if row.area else "–",
-                 f"{row.lines:,}", modules(row.imports), modules(row.imported_by))
+        cells = (
+            _path(row.path) + name + doc,
+            _jump(row.area) if row.area else "–",
+            f"{row.lines:,}",
+            modules(row.imports),
+            modules(row.imported_by),
+        )
         words = _esc(f"{row.path} {row.name} {row.area} {row.doc}")
         test = " data-test" if row.is_test_or_doc else ""
         rows.append(_row(cells, numeric, f' data-search="{words}"{test}'))
     checked = " checked" if scope == "full-repo" else ""
-    return "\n".join([
-        '<div class="card-box">',
-        '<div class="controls" id="index-controls" hidden>',
-        '<input type="search" id="index-search" aria-label="Search files" autocomplete="off" '
-        'placeholder="Search path, area or description">',
-        '<label><input type="checkbox" id="index-tests" autocomplete="off"'
-        f"{checked}> Include tests &amp; docs</label>",
-        '<span class="count" id="index-count" role="status"></span>',
-        "</div>",
-        _table(("File", "Area", "Lines", "Imports", "Imported by"), rows, numeric,
-               ' id="index-table"'),
-        "</div>"])
+    return "\n".join(
+        [
+            '<div class="card-box">',
+            '<div class="controls" id="index-controls" hidden>',
+            '<input type="search" id="index-search" aria-label="Search files" autocomplete="off" '
+            'placeholder="Search path, area or description">',
+            '<label><input type="checkbox" id="index-tests" autocomplete="off"'
+            f"{checked}> Include tests &amp; docs</label>",
+            '<span class="count" id="index-count" role="status"></span>',
+            "</div>",
+            _table(
+                ("File", "Area", "Lines", "Imports", "Imported by"),
+                rows,
+                numeric,
+                ' id="index-table"',
+            ),
+            "</div>",
+        ]
+    )
 
 
 # A small diagram: two parts that lead to a third.
-_MARK = ('<svg class="mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">'
-         '<rect x="1.5" y="2.5" width="6" height="5"/>'
-         '<rect x="1.5" y="12.5" width="6" height="5"/>'
-         '<path d="M7.5 5H11V15H7.5M11 10H14"/><rect class="dot" x="14" y="7.5" width="5" '
-         'height="5"/></svg>')
+_MARK = (
+    '<svg class="mark" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">'
+    '<rect x="1.5" y="2.5" width="6" height="5"/>'
+    '<rect x="1.5" y="12.5" width="6" height="5"/>'
+    '<path d="M7.5 5H11V15H7.5M11 10H14"/><rect class="dot" x="14" y="7.5" width="5" '
+    'height="5"/></svg>'
+)
 _DEFAULT_LABELS = frozenset(preset.brand.label for preset in BUILTIN_PRESETS.values())
 _SOURCE_FOLDERS = {"src", "lib", "source", "python"}  # these name no project
 _MAX_PYPROJECT_BYTES = 256 * 1024
@@ -729,10 +849,14 @@ def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemM
     label = _clean(profile.brand.label)
     folder = _clean(PurePosixPath(graph.repo_root).name)
     title = _clean(system_map.title)
-    return (("" if label in _DEFAULT_LABELS else label)
-            or _pyproject_name(graph.repo_root)
-            or ("" if title.lower() in _SOURCE_FOLDERS else title)
-            or folder or title or "Repository")
+    return (
+        ("" if label in _DEFAULT_LABELS else label)
+        or _pyproject_name(graph.repo_root)
+        or ("" if title.lower() in _SOURCE_FOLDERS else title)
+        or folder
+        or title
+        or "Repository"
+    )
 
 
 def _pyproject_project(repo_root: str | Path) -> dict:
@@ -758,9 +882,15 @@ def _pyproject_name(repo_root: str) -> str:
     return _clean(name) if isinstance(name, str) else ""
 
 
-def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
-                system_map: SystemMap | None = None, brief: AtlasBrief | None = None,
-                views: AtlasViews | None = None, arch_spec: dict | None = None) -> str:
+def render_html(
+    graph: RepoGraph,
+    *,
+    profile: DesignProfile | None = None,
+    system_map: SystemMap | None = None,
+    brief: AtlasBrief | None = None,
+    views: AtlasViews | None = None,
+    arch_spec: dict | None = None,
+) -> str:
     """A single-file viewer with a tab for each question of a reader.
 
     ``profile`` sets its design; the default is the default preset. ``system_map`` is
@@ -789,38 +919,50 @@ def render_html(graph: RepoGraph, *, profile: DesignProfile | None = None,
     # Without the tab of the areas, nothing leads to them.
     links = () if executive else names
     architecture = _linked(
-        build_architecture_diagram(graph, system_map, arch_spec=arch_spec), links)
+        build_architecture_diagram(graph, system_map, arch_spec=arch_spec), links
+    )
     flow = _linked(
-        build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec), links)
+        build_flowchart(_with_hints(views.main_route, hints), arch_spec=arch_spec), links
+    )
     overview = [
         ("arch", "Architecture", _stage("arch", render_architecture_panel(architecture))),
         ("route", "Flow", _flow_panel(flow, views.main_route, brief.audience)),
     ]
-    health = ("health", "Health", _health_panel(
-        views.health, brief.scope, system_map.left_out_files, linked=not executive))
-    details = [health] if executive else [
-        ("map", "Code Map", _map_panel(system_map, hints, views.facts)),
-        ("areas", "Areas", _areas_panel(views.areas, hints, chosen)),
-        health,
-        ("index", "Index", _index_panel(views.index, brief.scope, brief.audience)),
-    ]
+    health = (
+        "health",
+        "Health",
+        _health_panel(views.health, brief.scope, system_map.left_out_files, linked=not executive),
+    )
+    details = (
+        [health]
+        if executive
+        else [
+            ("map", "Code Map", _map_panel(system_map, hints, views.facts)),
+            ("areas", "Areas", _areas_panel(views.areas, hints, chosen)),
+            health,
+            ("index", "Index", _index_panel(views.index, brief.scope, brief.audience)),
+        ]
+    )
     start = "areas" if chosen else "arch"
 
     def tabs(group: list[tuple[str, str, str]]) -> str:
         return "\n".join(
             f'<button type="button" role="tab" id="tab-{key}" aria-controls="panel-{key}" '
             f'aria-selected="{"true" if key == start else "false"}">{heading}</button>'
-            for key, heading, _ in group)
+            for key, heading, _ in group
+        )
 
     sections = "\n".join(
         f'<section role="tabpanel" id="panel-{key}" aria-labelledby="tab-{key}">\n'
         f"{content}\n</section>"
-        for key, _, content in overview + details)
+        for key, _, content in overview + details
+    )
     title = _esc(_project_title(graph, profile, system_map))
     about = _esc(profile.brand.subtitle) or _esc(system_map.sentence)
     subtitle = f'<p class="subtitle" title="{about}">{about}</p>\n' if about else ""
-    footer = (f"<footer>{_esc(profile.brand.footer)}</footer>\n"
-              if profile.brand.footer.strip() else "")
+    footer = (
+        f"<footer>{_esc(profile.brand.footer)}</footer>\n" if profile.brand.footer.strip() else ""
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -858,6 +1000,7 @@ _AREA_PREFIX = "area:"
 @dataclass(frozen=True)
 class AtlasContent:
     """What all reports and figures of a repository are made from."""
+
     graph: RepoGraph
     system_map: SystemMap
     brief: AtlasBrief
@@ -865,11 +1008,17 @@ class AtlasContent:
     arch_spec: dict | None
 
 
-def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
-                profile: DesignProfile | None = None, max_depth: int = 4,
-                detail: str = "overview", expand: Sequence[str] = (),
-                session: AtlasSession | None = None,
-                arch_spec: dict | None = None) -> dict[str, str]:
+def build_atlas(
+    repo_root: Path,
+    *,
+    brief: AtlasBrief | None = None,
+    profile: DesignProfile | None = None,
+    max_depth: int = 4,
+    detail: str = "overview",
+    expand: Sequence[str] = (),
+    session: AtlasSession | None = None,
+    arch_spec: dict | None = None,
+) -> dict[str, str]:
     """Analyze a repository and return its ``graph.json``, ``report.md`` and ``report.html``.
 
     Nothing is written. The brief is ``brief``, else that of ``session``, else the
@@ -886,8 +1035,15 @@ def build_atlas(repo_root: Path, *, brief: AtlasBrief | None = None,
         brief = load_brief(repo_root=repo) if session is None else session.brief
     if profile is None:
         profile = atlas_profile(repo, brief)
-    content = load_content(repo, brief=brief, max_depth=max_depth, detail=detail,
-                           expand=expand, session=session, arch_spec=arch_spec)
+    content = load_content(
+        repo,
+        brief=brief,
+        max_depth=max_depth,
+        detail=detail,
+        expand=expand,
+        session=session,
+        arch_spec=arch_spec,
+    )
     return render_reports(content, profile)
 
 
@@ -896,20 +1052,31 @@ def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, s
     return {
         "graph.json": json.dumps(content.graph.to_dict(), indent=2) + "\n",
         "report.md": render_markdown(content.graph),
-        "report.html": render_html(content.graph, profile=profile,
-                                   system_map=content.system_map, brief=content.brief,
-                                   views=content.views, arch_spec=content.arch_spec),
+        "report.html": render_html(
+            content.graph,
+            profile=profile,
+            system_map=content.system_map,
+            brief=content.brief,
+            views=content.views,
+            arch_spec=content.arch_spec,
+        ),
     }
 
 
-def export_figures(content: AtlasContent, profile: DesignProfile, *,
-                   theme: str = "light", png: bool = True,
-                   browser: Path | None = None,
-                   find_browser=None,
-                   export_fn=None) -> tuple[dict[str, bytes], str | None]:
-    """Export static SVG (and optionally PNG) figures for ``content``.
+def export_figures(
+    content: AtlasContent,
+    profile: DesignProfile,
+    *,
+    theme: str = "light",
+    png: bool = True,
+    image_format: str = "png",
+    browser: Path | None = None,
+    find_browser=None,
+    export_fn=None,
+) -> tuple[dict[str, bytes], str | None]:
+    """Export static SVG (and optionally PNG or JPEG) figures for ``content``.
 
-    Returns ``(artifacts, notice)`` where ``notice`` is set when PNG export fell back
+    Returns ``(artifacts, notice)`` where ``notice`` is set when raster export fell back
     to SVG only.
     """
     from repo_atlas.export import ExportError, export_static_artifacts, find_headless_browser
@@ -918,33 +1085,47 @@ def export_figures(content: AtlasContent, profile: DesignProfile, *,
 
     def export(*formats: str, chosen: Path | None = None) -> dict[str, bytes]:
         return exporter(
-            content.graph, content.system_map, profile=profile, brief=content.brief,
-            arch_spec=content.arch_spec, views=content.views, theme=theme,
-            formats=formats, browser=chosen)
+            content.graph,
+            content.system_map,
+            profile=profile,
+            brief=content.brief,
+            arch_spec=content.arch_spec,
+            views=content.views,
+            theme=theme,
+            formats=formats,
+            browser=chosen,
+        )
 
     if not png:
         return export("svg"), None
     resolved = browser if browser is not None else (find_browser or find_headless_browser)()
     if resolved is None:
-        reason = ("no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
-                  "of its program")
+        reason = (
+            "no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
+            "of its program"
+        )
     else:
         try:
-            return export("svg", "png", chosen=resolved), None
+            return export("svg", image_format, chosen=resolved), None
         except ExportError as error:
             reason = str(error)
-    return export("svg"), f"only SVG figures, no PNG: {reason}"
+    return export("svg"), f"only SVG figures, no {image_format.upper()}: {reason}"
 
 
-def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
-                 detail: str = "overview", expand: Sequence[str] = (),
-                 session: AtlasSession | None = None,
-                 arch_spec: dict | None = None,
-                 graph: RepoGraph | None = None) -> AtlasContent:
+def load_content(
+    repo: Path,
+    *,
+    brief: AtlasBrief,
+    max_depth: int = 4,
+    detail: str = "overview",
+    expand: Sequence[str] = (),
+    session: AtlasSession | None = None,
+    arch_spec: dict | None = None,
+    graph: RepoGraph | None = None,
+) -> AtlasContent:
     """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
-    arch_spec = (load_arch_spec(repo) if arch_spec is None
-                 else _object(arch_spec, "the blueprint"))
+    arch_spec = load_arch_spec(repo) if arch_spec is None else _object(arch_spec, "the blueprint")
     raw = analyze_repo(repo, max_depth=max_depth) if graph is None else graph
     graph, system_map, story = _mapped(repo, raw, session, detail=detail, expand=expand)
     steps = _main_route_steps(story)
@@ -954,8 +1135,9 @@ def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
     def known(name: str, what: str) -> str:
         name = name if name in names else renames.get(name, name)
         if name not in names:
-            raise ValueError(f"{what} is an unknown area: {name!r}; "
-                             f"valid: {', '.join(names) or 'none'}")
+            raise ValueError(
+                f"{what} is an unknown area: {name!r}; " f"valid: {', '.join(names) or 'none'}"
+            )
         return name
 
     if overrides.focus_area is not None:
@@ -967,9 +1149,14 @@ def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
     return AtlasContent(graph, system_map, brief, views, _renamed_links(arch_spec, renames))
 
 
-def _mapped(repo: Path, graph: RepoGraph, session: AtlasSession | None = None, *,
-            detail: str = "overview",
-            expand: Sequence[str] = ()) -> tuple[RepoGraph, SystemMap, dict]:
+def _mapped(
+    repo: Path,
+    graph: RepoGraph,
+    session: AtlasSession | None = None,
+    *,
+    detail: str = "overview",
+    expand: Sequence[str] = (),
+) -> tuple[RepoGraph, SystemMap, dict]:
     """``graph``, which is that of ``repo``, and its map as the reports show them.
 
     The overrides of ``session`` are applied, also to the story, which is returned too.
@@ -986,15 +1173,24 @@ def _mapped(repo: Path, graph: RepoGraph, session: AtlasSession | None = None, *
 
     originals = _original_names(session)
     system_map = build_map(
-        graph, areas=areas, story=story, detail=detail,
-        expand=[originals.get(name, name)
-                for name in ((expand,) if isinstance(expand, str) else expand)])
+        graph,
+        areas=areas,
+        story=story,
+        detail=detail,
+        expand=[
+            originals.get(name, name) for name in ((expand,) if isinstance(expand, str) else expand)
+        ],
+    )
     return graph, _renamed(system_map, dict(overrides.rename_areas)), told
 
 
 def _original_names(session: AtlasSession | None) -> dict[str, str]:
     """The own name of each area that ``session`` renames, by the name that it gives it."""
-    return {} if session is None else {new: old for old, new in session.overrides.rename_areas}
+    return (
+        {}
+        if session is None
+        else {new: old for old, new in dict(session.overrides.rename_areas).items()}
+    )
 
 
 def atlas_profile(repo: Path, brief: AtlasBrief) -> DesignProfile:
@@ -1026,25 +1222,32 @@ def _main_route_steps(story: dict) -> object:
     if story.get("main_route"):
         return story["main_route"]
     where = f"routes in {STORY_FILENAME}"
-    routes = [_object(route, f"route of {where}")
-              for route in _list(story.get("routes", []), where)]
+    routes = [
+        _object(route, f"route of {where}") for route in _list(story.get("routes", []), where)
+    ]
     if not routes:
         return None
     route = next((r for r in routes if r.get("title") == _MAIN_ROUTE), routes[0])
-    back = {item.get("from"): item.get("to") for item in (
-        _object(item, f"goes_back of {where}")
-        for item in _list(route.get("goes_back", []), f"goes_back of {where}"))
-        if isinstance(item.get("from"), str)}
+    back = {
+        item.get("from"): item.get("to")
+        for item in (
+            _object(item, f"goes_back of {where}")
+            for item in _list(route.get("goes_back", []), f"goes_back of {where}")
+        )
+        if isinstance(item.get("from"), str)
+    }
     steps = []
     for step in _list(route.get("steps", []), f"steps of {where}"):
         step = _object(step, f"step of {where}")
         label = step.get("label", step.get("name"))
-        steps.append({
-            "label": label,
-            "detail": step.get("detail", step.get("role", "")),
-            "stop": step.get("stop", step.get("can_end_as", "")),
-            "loop": step.get("loop", back.get(label, "") if isinstance(label, str) else ""),
-        })
+        steps.append(
+            {
+                "label": label,
+                "detail": step.get("detail", step.get("role", "")),
+                "stop": step.get("stop", step.get("can_end_as", "")),
+                "loop": step.get("loop", back.get(label, "") if isinstance(label, str) else ""),
+            }
+        )
     return steps
 
 
@@ -1071,16 +1274,27 @@ def _without(graph: RepoGraph, paths: Iterable[str]) -> RepoGraph:
     # lazy / TYPE_CHECKING imports never resurrect excluded cycles.
     cyclic = {name for cycle in graph.cycles for name in cycle} - gone
     return replace(
-        graph, modules=modules, dependencies=dependencies,
+        graph,
+        modules=modules,
+        dependencies=dependencies,
         cycles=_cycles(
             {m.name: m for m in modules if m.name in cyclic},
-            {(d.source, d.target) for d in dependencies
-             if d.source in cyclic and d.target in cyclic}),
+            {
+                (d.source, d.target)
+                for d in dependencies
+                if d.source in cyclic and d.target in cyclic
+            },
+        ),
         flows=tuple(
-            replace(flow, steps=tuple(
-                step for step in flow.steps if step.rpartition(":")[0] not in gone))
-            for flow in graph.flows if flow.module not in gone),
-        parse_errors=tuple(e for e in graph.parse_errors if e.path not in excluded))
+            replace(
+                flow,
+                steps=tuple(step for step in flow.steps if step.rpartition(":")[0] not in gone),
+            )
+            for flow in graph.flows
+            if flow.module not in gone
+        ),
+        parse_errors=tuple(e for e in graph.parse_errors if e.path not in excluded),
+    )
 
 
 def _pruned(graph: RepoGraph, areas: dict | None, story: dict) -> tuple[dict | None, dict]:
@@ -1091,12 +1305,20 @@ def _pruned(graph: RepoGraph, areas: dict | None, story: dict) -> tuple[dict | N
         files = {file.path for file in _named_scope(graph, areas["scope"])[1]}
         # A file belongs to the longest path that matches it.
         listed = [path for area in areas["areas"] for path in area["paths"]]
-        used = {max((p for p in listed if _matches(p, file)), key=len, default="")
-                for file in files}
-        areas = {**areas, "areas": [
-            {**area, "paths": [p for p in area["paths"]
-                               if any(_matches(p, file) for file in files)]}
-            for area in areas["areas"] if used.intersection(area["paths"])]}
+        used = {
+            max((p for p in listed if _matches(p, file)), key=len, default="") for file in files
+        }
+        areas = {
+            **areas,
+            "areas": [
+                {
+                    **area,
+                    "paths": [p for p in area["paths"] if any(_matches(p, file) for file in files)],
+                }
+                for area in areas["areas"]
+                if used.intersection(area["paths"])
+            ],
+        }
     names = {area.name for area in build_map(graph, areas=areas).areas}
     story = dict(story)
     if "areas" in story:
@@ -1113,8 +1335,9 @@ def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
     names = [area.name for area in system_map.areas]
     for old in renames:
         if old not in names:
-            raise ValueError(f"cannot rename unknown area {old!r}; "
-                             f"valid: {', '.join(names) or 'none'}")
+            raise ValueError(
+                f"cannot rename unknown area {old!r}; " f"valid: {', '.join(names) or 'none'}"
+            )
 
     def new(name: str) -> str:
         return renames.get(name, name)
@@ -1128,12 +1351,15 @@ def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
         system_map,
         focus=None if system_map.focus is None else new(system_map.focus),
         tangles=tuple(map(each, system_map.tangles)),
-        bands=tuple(Band(band.name, band.note, tuple(map(each, band.rows)))
-                    for band in system_map.bands),
+        bands=tuple(
+            Band(band.name, band.note, tuple(map(each, band.rows))) for band in system_map.bands
+        ),
         foundations=each(system_map.foundations),
         areas=tuple(replace(area, name=new(area.name)) for area in system_map.areas),
-        connections=tuple(replace(c, source=new(c.source), target=new(c.target))
-                          for c in system_map.connections))
+        connections=tuple(
+            replace(c, source=new(c.source), target=new(c.target)) for c in system_map.connections
+        ),
+    )
 
 
 def _renamed_links(arch_spec: dict | None, renames: dict[str, str]) -> dict | None:
@@ -1147,10 +1373,18 @@ def _renamed_links(arch_spec: dict | None, renames: dict[str, str]) -> dict | No
     def renamed(diagram: object) -> object:
         if not isinstance(diagram, dict) or not isinstance(diagram.get("nodes"), list):
             return diagram
-        return {**diagram, "nodes": [
-            {**node, "area": renames.get(node["area"], node["area"])}
-            if isinstance(node, dict) and isinstance(node.get("area"), str) else node
-            for node in diagram["nodes"]]}
+        return {
+            **diagram,
+            "nodes": [
+                (
+                    {**node, "area": renames.get(node["area"], node["area"])}
+                    if isinstance(node, dict) and isinstance(node.get("area"), str)
+                    else node
+                )
+                for node in diagram["nodes"]
+            ],
+        }
 
     spec = renamed(arch_spec)
+    assert isinstance(spec, dict)
     return {**spec, "flow": renamed(spec["flow"])} if "flow" in spec else spec

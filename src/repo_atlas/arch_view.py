@@ -14,6 +14,7 @@ that turns in it and, right of the lanes, room for the labels. A line between tw
 that are not neighbours passes below all of them on a track of its own. A line back to an
 earlier column leaves on the left and arrives on the right, so it never wraps around a box.
 """
+
 from __future__ import annotations
 
 import html
@@ -103,6 +104,7 @@ class ArchitectureDiagram:
 
 # -- Blueprints ------------------------------------------------------------
 
+
 def load_arch_spec(repo_root: Path) -> dict | None:
     """The blueprint file of a repository, or None if it has none.
 
@@ -152,17 +154,29 @@ def arch_schema() -> dict:
         return {"type": "string", "enum": list(kinds), "default": default}
 
     def items(properties: dict, required: list[str], at_most: int, at_least: int = 0) -> dict:
-        return {"type": "array", "minItems": at_least, "maxItems": at_most, "items": {
-            "type": "object", "properties": properties, "required": required,
-            "additionalProperties": False}}
+        return {
+            "type": "array",
+            "minItems": at_least,
+            "maxItems": at_most,
+            "items": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+        }
 
     def edges(kinds: Iterable[str], default: str, limit: str) -> dict:
-        return items({
-            "source": text("The id of a node.", required=True),
-            "target": text("The id of another node.", required=True),
-            "label": label(limit),
-            "kind": kind(kinds, default),
-        }, ["source", "target"], _MAX_EDGES)
+        return items(
+            {
+                "source": text("The id of a node.", required=True),
+                "target": text("The id of another node.", required=True),
+                "label": label(limit),
+                "kind": kind(kinds, default),
+            },
+            ["source", "target"],
+            _MAX_EDGES,
+        )
 
     area = "The exact name of an area of the system map, which a click opens."
     return {
@@ -170,35 +184,57 @@ def arch_schema() -> dict:
         "title": ARCH_FILENAME,
         "type": "object",
         "properties": {
-            "zones": items({
-                "id": text("Unique among the zones.", required=True),
-                "label": label("zone_label", required=True),
-            }, ["id", "label"], _MAX_NODES),
-            "nodes": items({
-                "id": text("Unique among the nodes.", required=True),
-                "title": label("node_title", required=True),
-                "subtitle": label("node_subtitle"),
-                "badge": {**label("node_badge", "Such as EXT, ENTRY, CORE, GATE, REVIEW, "
-                                                "STORE or SVC."), "default": "SVC"},
-                "kind": kind(_NODE_STYLES, "service"),
-                "zone": text("The id of a zone."),
-                "step": {**label("node_step", "Such as 01."), "type": ["string", "integer"]},
-                "area": text(f"{area} Leave it out for an external node."),
-                "column": {"type": ["integer", "null"], "minimum": 0, "maximum": _MAX_COLUMN,
-                           "description": "Leave it out to follow from the edges."},
-            }, ["id", "title"], _MAX_NODES, 1),
+            "zones": items(
+                {
+                    "id": text("Unique among the zones.", required=True),
+                    "label": label("zone_label", required=True),
+                },
+                ["id", "label"],
+                _MAX_NODES,
+            ),
+            "nodes": items(
+                {
+                    "id": text("Unique among the nodes.", required=True),
+                    "title": label("node_title", required=True),
+                    "subtitle": label("node_subtitle"),
+                    "badge": {
+                        **label(
+                            "node_badge", "Such as EXT, ENTRY, CORE, GATE, REVIEW, " "STORE or SVC."
+                        ),
+                        "default": "SVC",
+                    },
+                    "kind": kind(_NODE_STYLES, "service"),
+                    "zone": text("The id of a zone."),
+                    "step": {**label("node_step", "Such as 01."), "type": ["string", "integer"]},
+                    "area": text(f"{area} Leave it out for an external node."),
+                    "column": {
+                        "type": ["integer", "null"],
+                        "minimum": 0,
+                        "maximum": _MAX_COLUMN,
+                        "description": "Leave it out to follow from the edges.",
+                    },
+                },
+                ["id", "title"],
+                _MAX_NODES,
+                1,
+            ),
             "edges": edges(_EDGE_STYLES, "primary", "edge_label"),
             "flow": {
                 "type": "object",
                 "properties": {
                     "note": text("Shown below the flowchart."),
-                    "nodes": items({
-                        "id": text("Unique among the nodes of the flow.", required=True),
-                        "label": label("flow_node_label", required=True),
-                        "subtitle": label("flow_node_subtitle"),
-                        "kind": kind(NODE_KINDS, "step"),
-                        "area": text(area),
-                    }, ["id", "label"], _MAX_NODES, 1),
+                    "nodes": items(
+                        {
+                            "id": text("Unique among the nodes of the flow.", required=True),
+                            "label": label("flow_node_label", required=True),
+                            "subtitle": label("flow_node_subtitle"),
+                            "kind": kind(NODE_KINDS, "step"),
+                            "area": text(area),
+                        },
+                        ["id", "label"],
+                        _MAX_NODES,
+                        1,
+                    ),
                     "edges": edges(EDGE_KINDS, "branch", "flow_edge_label"),
                 },
             },
@@ -222,19 +258,24 @@ def _is_reparse_point(root: Path, filename: str) -> bool:
             return any(
                 getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
                 & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                for entry in entries if os.path.normcase(entry.name) == os.path.normcase(filename))
+                for entry in entries
+                if os.path.normcase(entry.name) == os.path.normcase(filename)
+            )
     except (OSError, ValueError) as error:
         raise ValueError(f"cannot read {filename}: {error}") from error
 
 
-def _items(data: dict, key: str, where: str, allowed: Sequence[str],
-           at_most: int) -> list[tuple[dict, str]]:
+def _items(
+    data: dict, key: str, where: str, allowed: Sequence[str], at_most: int
+) -> list[tuple[dict, str]]:
     """The objects in the list at ``key``, each with a description for messages."""
     items = _list(data.get(key, []), f"{key} in {where}")
     if len(items) > at_most:
         raise ValueError(f"{where} has more than {at_most} {key}")
     labels = [f"item {number} of {key} in {where}" for number in range(1, len(items) + 1)]
-    return [(_object(item, label, allowed), label) for item, label in zip(items, labels)]
+    return [
+        (_object(item, label, allowed), label) for item, label in zip(items, labels, strict=False)
+    ]
 
 
 def _optional(item: dict, key: str, where: str, default: str = "") -> str:
@@ -251,9 +292,10 @@ def _new_id(item: dict, where: str, known: Iterable[str]) -> str:
 def _ends(item: dict, where: str, known: Iterable[str]) -> tuple[str, str]:
     """The ids of the two different nodes that an edge connects."""
     source, target = item.get("source"), item.get("target")
-    for key, value in (("source", source), ("target", target)):
-        if not isinstance(value, str) or value not in known:
-            raise ValueError(f"{key} of {where} is an unknown node: {value!r}")
+    if not isinstance(source, str) or source not in known:
+        raise ValueError(f"source of {where} is an unknown node: {source!r}")
+    if not isinstance(target, str) or target not in known:
+        raise ValueError(f"target of {where} is an unknown node: {target!r}")
     if source == target:
         raise ValueError(f"{where} connects {source!r} to itself")
     return source, target
@@ -265,7 +307,8 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
     for item, label in _items(spec, "zones", where, ("id", "label"), _MAX_NODES):
         zone_id = _new_id(item, label, zones)
         zones[zone_id] = ArchZone(
-            zone_id, _text(item.get("label"), f"label of {label}", _SENTENCE_CHARS))
+            zone_id, _text(item.get("label"), f"label of {label}", _SENTENCE_CHARS)
+        )
 
     nodes: dict[str, ArchNode] = {}
     keys = tuple(ArchNode.__dataclass_fields__)
@@ -277,8 +320,9 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
         step = item.get("step", "")
         column = item.get("column")
         if column is not None and (type(column) is not int or not 0 <= column <= _MAX_COLUMN):
-            raise ValueError(f"column of {label} must be a whole number from 0 to "
-                             f"{_MAX_COLUMN}: {column!r}")
+            raise ValueError(
+                f"column of {label} must be a whole number from 0 to " f"{_MAX_COLUMN}: {column!r}"
+            )
         nodes[node_id] = ArchNode(
             id=node_id,
             title=_text(item.get("title"), f"title of {label}", _SENTENCE_CHARS),
@@ -288,30 +332,47 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
             zone=zone,
             step=str(step) if type(step) is int else _optional(item, "step", label),
             area=_optional(item, "area", label),
-            column=column)
+            column=column,
+        )
     if not nodes:
         raise ValueError(f"nodes in {where} must not be empty")
 
     edges = []
-    for item, label in _items(spec, "edges", where, tuple(ArchEdge.__dataclass_fields__),
-                              _MAX_EDGES):
+    for item, label in _items(
+        spec, "edges", where, tuple(ArchEdge.__dataclass_fields__), _MAX_EDGES
+    ):
         source, target = _ends(item, label, nodes)
-        edges.append(ArchEdge(source, target, _optional(item, "label", label),
-                              _optional(item, "kind", label, "primary")))
-    return ArchitectureDiagram(tuple(nodes.values()), tuple(edges), tuple(zones.values()),
-                               "blueprint")
+        edges.append(
+            ArchEdge(
+                source,
+                target,
+                _optional(item, "label", label),
+                _optional(item, "kind", label, "primary"),
+            )
+        )
+    return ArchitectureDiagram(
+        tuple(nodes.values()), tuple(edges), tuple(zones.values()), "blueprint"
+    )
 
 
 # -- Automatic diagram -----------------------------------------------------
 
-_LAYER_BADGES = {"entrypoint": "ENTRY", "controller": "API", "service": "SVC",
-                 "model": "MODEL", "storage": "STORE"}
-_ACTORS = {"http_route": ("HTTP clients", "HTTP", "route"),
-           "cli_entrypoint": ("Command line", "CLI", "entrypoint")}
+_LAYER_BADGES = {
+    "entrypoint": "ENTRY",
+    "controller": "API",
+    "service": "SVC",
+    "model": "MODEL",
+    "storage": "STORE",
+}
+_ACTORS = {
+    "http_route": ("HTTP clients", "HTTP", "route"),
+    "cli_entrypoint": ("Command line", "CLI", "entrypoint"),
+}
 
 
-def build_architecture_diagram(graph: RepoGraph, system_map: SystemMap, *,
-                               arch_spec: dict | None = None) -> ArchitectureDiagram:
+def build_architecture_diagram(
+    graph: RepoGraph, system_map: SystemMap, *, arch_spec: dict | None = None
+) -> ArchitectureDiagram:
     """The diagram of a blueprint with ``nodes``, or else one of the graph and its map.
 
     The automatic diagram has at most four columns: where the code is entered, its core,
@@ -330,8 +391,9 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
     if not areas:
         return ArchitectureDiagram((), (), ())
     try:
-        area_of = _locate_areas(graph, system_map) if all(
-            area.paths for area in system_map.areas) else {}
+        area_of = (
+            _locate_areas(graph, system_map) if all(area.paths for area in system_map.areas) else {}
+        )
     except ValueError:  # the map is of another graph, so only the map itself can be used
         area_of = {}
     modules: dict[str, list[Module]] = defaultdict(list)
@@ -342,21 +404,25 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
     imports = {(c.source, c.target): c.imports for c in system_map.connections}
     flows = [flow for flow in graph.flows if flow.module in area_of]
 
-    base = [name for name in areas
-            if name in system_map.foundations or layers[name] == "storage"]
+    base = [name for name in areas if name in system_map.foundations or layers[name] == "storage"]
     ranked = [name for name in areas if name not in base]
     if not ranked:  # everything is storage
         base, ranked = [], list(areas)
-    entry = _entry_area(ranked, system_map, imports,
-                        Counter(area_of[flow.module] for flow in flows))
+    entry = _entry_area(
+        ranked, system_map, imports, Counter(area_of[flow.module] for flow in flows)
+    )
     if system_map.focus in ranked:
         core = system_map.focus
     else:
         # The area that brings the most others together.
-        core = max((name for name in ranked if name != entry), key=lambda name: (
-            sum(source == name for source, _ in imports),
-            sum(count for pair, count in imports.items() if name in pair),
-            areas[name].line_count))
+        core = max(
+            (name for name in ranked if name != entry),
+            key=lambda name: (
+                sum(source == name for source, _ in imports),
+                sum(count for pair, count in imports.items() if name in pair),
+                areas[name].line_count,
+            ),
+        )
     others = [name for name in ranked if name not in (entry, core)]
 
     nodes: list[ArchNode] = []
@@ -366,18 +432,28 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
     def add(name: str, kind: str, badge: str, column: int, zone: str = "") -> None:
         area = areas[name]
         node_of[name] = f"area:{name}"
-        nodes.append(ArchNode(
-            node_of[name], name, area.role or _size([area]), badge, kind, zone,
-            area=name, column=column))
+        nodes.append(
+            ArchNode(
+                node_of[name],
+                name,
+                area.role or _size([area]),
+                badge,
+                kind,
+                zone,
+                area=name,
+                column=column,
+            )
+        )
 
-    def add_zone(names: list[str], at_most: int, zone: ArchZone, kind: str, badge: str,
-                 column: int) -> None:
+    def add_zone(
+        names: list[str], at_most: int, zone: ArchZone, kind: str, badge: str, column: int
+    ) -> None:
         if not names:
             return
         zones.append(zone)
         weight = {name: sum(n for pair, n in imports.items() if name in pair) for name in names}
         by_weight = sorted(names, key=lambda name: (-weight[name], name))
-        shown = by_weight if len(names) <= at_most else by_weight[:at_most - 1]
+        shown = by_weight if len(names) <= at_most else by_weight[: at_most - 1]
         for name in names:
             if name in shown:
                 add(name, kind, badge or _LAYER_BADGES.get(layers[name], "AREA"), column, zone.id)
@@ -385,8 +461,17 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
         if rest:
             node_id = f"more:{zone.id}"
             node_of.update(dict.fromkeys(rest, node_id))
-            nodes.append(ArchNode(node_id, f"{len(rest)} more areas", ", ".join(rest),
-                                  f"+{len(rest)}", kind, zone.id, column=column))
+            nodes.append(
+                ArchNode(
+                    node_id,
+                    f"{len(rest)} more areas",
+                    ", ".join(rest),
+                    f"+{len(rest)}",
+                    kind,
+                    zone.id,
+                    column=column,
+                )
+            )
 
     edges: list[ArchEdge] = []
     if entry is not None:
@@ -395,32 +480,38 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
         for kind, (title, badge, noun) in _ACTORS.items():
             count = sum(flow.kind == kind for flow in flows)
             if count:
-                nodes.append(ArchNode(f"actor:{kind}", title, _number(count, noun), badge,
-                                      "external", column=0))
+                nodes.append(
+                    ArchNode(
+                        f"actor:{kind}", title, _number(count, noun), badge, "external", column=0
+                    )
+                )
     add(core, "focal", "CORE", 1)
     add_zone(others, _MAX_SUBSYSTEMS, ArchZone("subsystems", "Subsystems"), "service", "", 2)
     add_zone(base, _MAX_FOUNDATIONS, ArchZone("foundations", "Foundations"), "store", "", 3)
 
     if entry is None:
         for kind, (_, _, noun) in _ACTORS.items():
-            entered = Counter(node_of[area_of[flow.module]] for flow in flows
-                              if flow.kind == kind)
+            entered = Counter(node_of[area_of[flow.module]] for flow in flows if flow.kind == kind)
             # The areas that are entered most often, the first ones on a tie.
-            edges += [ArchEdge(f"actor:{kind}", target, _number(count, noun))
-                      for target, count in entered.most_common(2)]
+            edges += [
+                ArchEdge(f"actor:{kind}", target, _number(count, noun))
+                for target, count in entered.most_common(2)
+            ]
 
     between: Counter[tuple[str, str]] = Counter()
     for (source, target), count in imports.items():
         if node_of[source] != node_of[target]:
             between[node_of[source], node_of[target]] += count
-    edges += [ArchEdge(source, target, _number(count, "import"))
-              for (source, target), count in _strongest(between, nodes)]
+    edges += [
+        ArchEdge(source, target, _number(count, "import"))
+        for (source, target), count in _strongest(between, nodes)
+    ]
 
     if modules:
         externals = _externals(graph, modules)
         if externals:
             zones.append(ArchZone("external", "Third-party packages"))
-        for title, names, users in externals:
+        for title, _names, users in externals:
             node_id = f"package:{title}"
             told = f"Imported by {_number(users.total(), 'file')}"
             nodes.append(ArchNode(node_id, title, told, "EXT", "external", "external", column=3))
@@ -428,29 +519,41 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
             edges.append(ArchEdge(node_of[area], node_id, _number(count, "file"), "secondary"))
 
     # A step is a column, as nothing says in which order the areas of one column run.
-    first = min(node.column for node in nodes)
-    nodes = [node if node.kind == "external" else
-             ArchNode(**{**vars(node), "step": f"{node.column - first + 1:02d}"})
-             for node in nodes]
+    first = min(node.column for node in nodes if node.column is not None)
+    nodes = [
+        (
+            node
+            if node.kind == "external" or node.column is None
+            else ArchNode(**{**vars(node), "step": f"{node.column - first + 1:02d}"})
+        )
+        for node in nodes
+    ]
     return ArchitectureDiagram(tuple(nodes), tuple(edges), tuple(zones))
 
 
 def _size(areas: Iterable) -> str:
     areas = list(areas)
-    return (f"{_number(sum(a.file_count for a in areas), 'file')}, "
-            f"{_number(sum(a.line_count for a in areas), 'line')}")
+    return (
+        f"{_number(sum(a.file_count for a in areas), 'file')}, "
+        f"{_number(sum(a.line_count for a in areas), 'line')}"
+    )
 
 
 def _main_layer(modules: list[Module]) -> str:
     """The layer of more than half of ``modules``, not counting ``__init__.py`` files."""
-    layers = Counter(module.layer for module in modules
-                     if module.path.rpartition("/")[2] != "__init__.py")
+    layers = Counter(
+        module.layer for module in modules if module.path.rpartition("/")[2] != "__init__.py"
+    )
     layer, count = max(layers.items(), key=lambda item: item[1], default=("other", 0))
     return layer if 2 * count > layers.total() else "other"
 
 
-def _entry_area(ranked: list[str], system_map: SystemMap,
-                imports: dict[tuple[str, str], int], flows: Counter[str]) -> str | None:
+def _entry_area(
+    ranked: list[str],
+    system_map: SystemMap,
+    imports: dict[tuple[str, str], int],
+    flows: Counter[str],
+) -> str | None:
     """The area where the code is entered, unless it is the only one or the focus."""
     if len(ranked) < 2:
         return None
@@ -467,30 +570,35 @@ def _entry_area(ranked: list[str], system_map: SystemMap,
     return next((name for name in candidates if name in sources - targets), None)
 
 
-def _strongest(between: Counter[tuple[str, str]],
-               nodes: list[ArchNode]) -> list[tuple[tuple[str, str], int]]:
+def _strongest(
+    between: Counter[tuple[str, str]], nodes: list[ArchNode]
+) -> list[tuple[tuple[str, str], int]]:
     """The strongest connection into each node, and one for each node without any."""
     columns = {node.id: node.column for node in nodes}
     kept: dict[tuple[str, str], int] = {}
 
+    col_of: dict[str, int] = {name: col for name, col in columns.items() if col is not None}
+
     def keep(pairs: list[tuple[str, str]]) -> None:
         if pairs:
             # One from the column before is the easiest to follow.
-            best = min(pairs, key=lambda pair: (
-                columns[pair[1]] - columns[pair[0]] != 1, -between[pair], pair))
+            best = min(
+                pairs,
+                key=lambda pair: (col_of[pair[1]] - col_of[pair[0]] != 1, -between[pair], pair),
+            )
             kept[best] = between[best]
 
-    for name in columns:
-        keep([pair for pair in between
-              if pair[1] == name and columns[pair[0]] < columns[name]])
-    for name in columns:
+    for name in col_of:
+        keep([pair for pair in between if pair[1] == name and col_of[pair[0]] < col_of[name]])
+    for name in col_of:
         if not any(name in pair for pair in kept):
             keep([pair for pair in between if name in pair])
     return list(kept.items())
 
 
-def _externals(graph: RepoGraph,
-               modules: dict[str, list[Module]]) -> list[tuple[str, list[str], Counter[str]]]:
+def _externals(
+    graph: RepoGraph, modules: dict[str, list[Module]]
+) -> list[tuple[str, list[str], Counter[str]]]:
     """Title, packages and the number of files in each area that import them."""
     own = {module.name.partition(".")[0] for module in graph.modules}
     users: dict[str, set[tuple[str, str]]] = defaultdict(set)  # package to area and file
@@ -502,14 +610,19 @@ def _externals(graph: RepoGraph,
                 if package not in sys.stdlib_module_names and package not in own:
                     users[package].add((area, module.path))
     names = sorted(users, key=lambda package: (-len(users[package]), package))
-    shown = names if len(names) <= _MAX_EXTERNALS else names[:_MAX_EXTERNALS - 1]
+    shown = names if len(names) <= _MAX_EXTERNALS else names[: _MAX_EXTERNALS - 1]
     groups = [(name, [name]) for name in shown]
     if len(shown) < len(names):
-        rest = names[len(shown):]
+        rest = names[len(shown) :]
         groups.append((f"{len(rest)} more packages", rest))
-    return [(title, members, Counter(
-        area for area, _ in set().union(*(users[name] for name in members))))
-        for title, members in groups]
+    return [
+        (
+            title,
+            members,
+            Counter(area for area, _ in set().union(*(users[name] for name in members))),
+        )
+        for title, members in groups
+    ]
 
 
 # -- Drawing, shared with flow_view ----------------------------------------
@@ -579,10 +692,12 @@ def _pill(text: str, x: float, y: float) -> str:
     if not text:
         return ""
     width = _pill_width(text)
-    return (f'<rect class="d-pill" x="{_num(x - width / 2)}" y="{_num(y - _PILL_HEIGHT / 2)}" '
-            f'width="{width}" height="{_PILL_HEIGHT}" rx="{_PILL_HEIGHT // 2}"/>'
-            f'<text class="d-mono" x="{_num(x)}" y="{_num(y + 4)}" text-anchor="middle">'
-            f"{html.escape(text)}</text>")
+    return (
+        f'<rect class="d-pill" x="{_num(x - width / 2)}" y="{_num(y - _PILL_HEIGHT / 2)}" '
+        f'width="{width}" height="{_PILL_HEIGHT}" rx="{_PILL_HEIGHT // 2}"/>'
+        f'<text class="d-mono" x="{_num(x)}" y="{_num(y + 4)}" text-anchor="middle">'
+        f"{html.escape(text)}</text>"
+    )
 
 
 def _arrow(points: Sequence[Point]) -> str:
@@ -592,50 +707,75 @@ def _arrow(points: Sequence[Point]) -> str:
         if corners and point == corners[-1]:
             continue
         if len(corners) > 1 and any(
-                corners[-2][axis] == corners[-1][axis] == point[axis] for axis in (0, 1)):
+            corners[-2][axis] == corners[-1][axis] == point[axis] for axis in (0, 1)
+        ):
             corners.pop()
         corners.append(point)
     (before_x, before_y), (x, y) = corners[-2:]
     dx = (x > before_x) - (x < before_x)
     dy = (y > before_y) - (y < before_y)
     back = (x - dx * _HEAD_LENGTH, y - dy * _HEAD_LENGTH)
-    head = ((x, y), (back[0] - dy * _HEAD_HALF, back[1] - dx * _HEAD_HALF),
-            (back[0] + dy * _HEAD_HALF, back[1] + dx * _HEAD_HALF))
+    head = (
+        (x, y),
+        (back[0] - dy * _HEAD_HALF, back[1] - dx * _HEAD_HALF),
+        (back[0] + dy * _HEAD_HALF, back[1] + dx * _HEAD_HALF),
+    )
     # The line stops where the arrowhead begins, or it would show beside the tip.
-    path, tip = ("L".join(f"{_num(a)} {_num(b)}" for a, b in part)
-                 for part in ((*corners[:-1], back), head))
+    path, tip = (
+        "L".join(f"{_num(a)} {_num(b)}" for a, b in part) for part in ((*corners[:-1], back), head)
+    )
     return f'<path class="d-line" d="M{path}"/><path class="d-head" d="M{tip}z"/>'
 
 
 def _open_node(style: str, name: str, area: str) -> str:
     """The start of a node's group, which is a button if it leads to an area."""
-    click = (f' data-area="{html.escape(area)}" tabindex="0" role="button" '
-             f'aria-label="{_escape(name)}"' if area.strip() else "")
+    click = (
+        f' data-area="{html.escape(area)}" tabindex="0" role="button" '
+        f'aria-label="{_escape(name)}"'
+        if area.strip()
+        else ""
+    )
     return f'<g class="{style}"{click}><title>{_escape(name)}</title>'
 
 
 def _line_swatch(style: str, text: str) -> str:
-    return (f'<span><svg class="{style}" width="28" height="12" aria-hidden="true">'
-            f"{_arrow([(0, 6), (28, 6)])}</svg>{html.escape(text)}</span>")
+    return (
+        f'<span><svg class="{style}" width="28" height="12" aria-hidden="true">'
+        f"{_arrow([(0, 6), (28, 6)])}</svg>{html.escape(text)}</span>"
+    )
 
 
 def _shape_swatch(style: str, shape: str, text: str) -> str:
-    return (f'<span><svg class="{style}" width="24" height="14" aria-hidden="true">'
-            f"{shape}</svg>{html.escape(text)}</span>")
+    return (
+        f'<span><svg class="{style}" width="24" height="14" aria-hidden="true">'
+        f"{shape}</svg>{html.escape(text)}</span>"
+    )
 
 
-def _panel(css: str, name: str, width: float, height: float, parts: Iterable[str],
-           legend: str, swatches: Iterable[str]) -> str:
+def _panel(
+    css: str,
+    name: str,
+    width: float,
+    height: float,
+    parts: Iterable[str],
+    legend: str,
+    swatches: Iterable[str],
+) -> str:
     """The card around a drawing of ``width`` and ``height``, which is centered in it."""
     view = max(width, _MIN_WIDTH)
     left = -(view - width) / 2
-    return "\n".join([
-        '<div class="canvas-card">', f"<style>{_BASE_CSS}{css}</style>",
-        f'<svg class="diagram-svg" viewBox="{_num(left)} 0 {_num(view)} {_num(height)}" '
-        f'role="group" aria-label="{html.escape(name)}">',
-        *(part for part in parts if part), "</svg>",
-        f'<div class="legend-bar"><b>{html.escape(legend)}</b>{"".join(swatches)}</div>',
-        "</div>"])
+    return "\n".join(
+        [
+            '<div class="canvas-card">',
+            f"<style>{_BASE_CSS}{css}</style>",
+            f'<svg class="diagram-svg" viewBox="{_num(left)} 0 {_num(view)} {_num(height)}" '
+            f'role="group" aria-label="{html.escape(name)}">',
+            *(part for part in parts if part),
+            "</svg>",
+            f'<div class="legend-bar"><b>{html.escape(legend)}</b>{"".join(swatches)}</div>',
+            "</div>",
+        ]
+    )
 
 
 # -- Layout ----------------------------------------------------------------
@@ -698,8 +838,7 @@ class _Route:
         """The y at the box on the left of a gap and at the one on its right, if any."""
         left, right = self.ends
         out, into = (self.end, self.start) if self.back else (self.start, self.end)
-        return (out if left.column + 1 == gap else None,
-                into if right.column == gap else None)
+        return (out if left.column + 1 == gap else None, into if right.column == gap else None)
 
 
 def _columns(diagram: ArchitectureDiagram) -> dict[str, int]:
@@ -717,7 +856,9 @@ def _columns(diagram: ArchitectureDiagram) -> dict[str, int]:
     for node in diagram.nodes:
         if node.id not in given and node.id in has_in and node.id not in has_out:
             if node.kind in ("store", "external"):
-                columns[node.id] = max(columns[node.id], min(last, max(columns.values(), default=0)))
+                columns[node.id] = max(
+                    columns[node.id], min(last, max(columns.values(), default=0))
+                )
     places = {column: index for index, column in enumerate(sorted(set(columns.values())))}
     return {name: places[column] for name, column in columns.items()}
 
@@ -737,15 +878,15 @@ def _without_cycles(names: list[str], pairs: list[tuple[str, str]]) -> list[tupl
         stack = [(root, iter(following[root]))]
         while stack:
             name, targets = stack[-1]
-            target = next(targets, None)
-            if target is None:
+            nxt = next(targets, None)
+            if nxt is None:
                 state[name] = "done"
                 stack.pop()
-            elif state[target] != "open":
-                kept.append((name, target))
-                if state[target] == "new":
-                    state[target] = "open"
-                    stack.append((target, iter(following[target])))
+            elif state[nxt] != "open":
+                kept.append((name, nxt))
+                if state[nxt] == "new":
+                    state[nxt] = "open"
+                    stack.append((nxt, iter(following[nxt])))
     return kept
 
 
@@ -772,8 +913,9 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
         ports = max(len(box.left), len(box.right))
         box.height = max(_NODE_HEIGHT, ports * _PORT_GAP + 16)
 
-    linked = {frozenset((r.source.node.id, r.target.node.id))
-              for r in routes if r.upright is not None}
+    linked = {
+        frozenset((r.source.node.id, r.target.node.id)) for r in routes if r.upright is not None
+    }
     frames, height = _stack(stacks, linked, count)
     _set_ports(routes, boxes.values())
 
@@ -788,7 +930,7 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
     around = [route for route in routes if route.upright is None and route.around]
     for index, route in enumerate(around):
         route.track = height + 24 + index * _LANE
-    if around:
+    if around and around[-1].track is not None:
         height = around[-1].track
 
     x: float = _MARGIN
@@ -810,13 +952,21 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
     labels = {zone.id: zone.label for zone in diagram.zones}
     for zone, top, bottom in frames:
         members = [box.x for box in boxes.values() if box.node.zone == zone]
-        drawn.append((labels.get(zone, zone), min(members) - _ZONE_SIDE, top,
-                      max(members) - min(members) + _NODE_WIDTH + 2 * _ZONE_SIDE, bottom - top))
+        drawn.append(
+            (
+                labels.get(zone, zone),
+                min(members) - _ZONE_SIDE,
+                top,
+                max(members) - min(members) + _NODE_WIDTH + 2 * _ZONE_SIDE,
+                bottom - top,
+            )
+        )
     return _Layout(x + _MARGIN, height + _MARGIN, list(boxes.values()), routes, drawn)
 
 
-def _routes(diagram: ArchitectureDiagram, boxes: dict[str, _Box],
-            stacks: dict[tuple[str, int], list[_Box]]) -> list[_Route]:
+def _routes(
+    diagram: ArchitectureDiagram, boxes: dict[str, _Box], stacks: dict[tuple[str, int], list[_Box]]
+) -> list[_Route]:
     routes = []
     upright: Counter[frozenset[str]] = Counter()
     pairs = Counter(frozenset((edge.source, edge.target)) for edge in diagram.edges)
@@ -826,8 +976,11 @@ def _routes(diagram: ArchitectureDiagram, boxes: dict[str, _Box],
         source, target = boxes[edge.source], boxes[edge.target]
         pair = frozenset((edge.source, edge.target))
         stack = stacks[source.node.zone, source.column]
-        if target in stack and abs(stack.index(source) - stack.index(target)) == 1 \
-                and upright[pair] < 2:
+        if (
+            target in stack
+            and abs(stack.index(source) - stack.index(target)) == 1
+            and upright[pair] < 2
+        ):
             single = pairs[pair] == 1
             offset = 0 if single else (-_PAIR_OFFSET, _PAIR_OFFSET)[upright[pair]]
             upright[pair] += 1
@@ -842,8 +995,9 @@ def _routes(diagram: ArchitectureDiagram, boxes: dict[str, _Box],
     return routes
 
 
-def _stack(stacks: dict[tuple[str, int], list[_Box]], linked: set[frozenset[str]],
-           count: int) -> tuple[list[tuple[str, float, float]], float]:
+def _stack(
+    stacks: dict[tuple[str, int], list[_Box]], linked: set[frozenset[str]], count: int
+) -> tuple[list[tuple[str, float, float]], float]:
     """Set the y of every box. Returns zone, top and bottom of each frame, and the bottom.
 
     Columns that share a zone have to agree on where it is, so they are placed together:
@@ -853,8 +1007,9 @@ def _stack(stacks: dict[tuple[str, int], list[_Box]], linked: set[frozenset[str]
     for zone, column in stacks:
         if zone:
             spans[zone].append(column)
-    joined = [any(min(span) < column <= max(span) for span in spans.values())
-              for column in range(count)]
+    joined = [
+        any(min(span) < column <= max(span) for span in spans.values()) for column in range(count)
+    ]
     groups: list[list[int]] = []
     for column in range(count):
         if joined[column]:
@@ -863,32 +1018,38 @@ def _stack(stacks: dict[tuple[str, int], list[_Box]], linked: set[frozenset[str]
             groups.append([column])
 
     def gaps(stack: list[_Box]) -> list[int]:
-        return [_LINKED_ROW_GAP if frozenset((a.node.id, b.node.id)) in linked else _ROW_GAP
-                for a, b in zip(stack, stack[1:])]
+        return [
+            _LINKED_ROW_GAP if frozenset((a.node.id, b.node.id)) in linked else _ROW_GAP
+            for a, b in zip(stack, stack[1:], strict=False)
+        ]
 
     def length(stack: list[_Box]) -> int:
         return sum(box.height for box in stack) + sum(gaps(stack))
 
     placed = []  # height of a group, and its bands
     for group in groups:
-        bands = [(zone, [stacks[zone, column] for column in group if (zone, column) in stacks])
-                 for zone in dict.fromkeys(z for z, column in stacks if column in group)]
-        sizes = [max(map(length, members)) + (_ZONE_TOP + _ZONE_BOTTOM if zone else 0)
-                 for zone, members in bands]
+        bands = [
+            (zone, [stacks[zone, column] for column in group if (zone, column) in stacks])
+            for zone in dict.fromkeys(z for z, column in stacks if column in group)
+        ]
+        sizes = [
+            max(map(length, members)) + (_ZONE_TOP + _ZONE_BOTTOM if zone else 0)
+            for zone, members in bands
+        ]
         placed.append((sum(sizes) + _BAND_GAP * (len(sizes) - 1), bands, sizes))
 
     tallest = max(size for size, _, _ in placed)
     frames = []
     for size, bands, sizes in placed:
         y = _MARGIN + (tallest - size) / 2
-        for (zone, members), band in zip(bands, sizes):
+        for (zone, members), band in zip(bands, sizes, strict=False):
             if zone:
                 frames.append((zone, y, y + band))
             top = y + (_ZONE_TOP if zone else 0)
             inner = band - (_ZONE_TOP + _ZONE_BOTTOM if zone else 0)
             for stack in members:
                 box_y = top + (inner - length(stack)) / 2
-                for box, gap in zip(stack, [*gaps(stack), 0]):
+                for box, gap in zip(stack, [*gaps(stack), 0], strict=False):
                     box.y = box_y
                     box_y += box.height + gap
             y += band + _BAND_GAP
@@ -916,6 +1077,7 @@ def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
     right, the first needs the lane further left. If two lines ask that of each other, one
     moves a bit lower on the left.
     """
+
     def on_left(route: _Route) -> float | None:
         return route.heights(gap)[0]
 
@@ -925,15 +1087,21 @@ def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
     def key(route: _Route) -> tuple:
         # From left to right, whichever way the arrow points. Lines down: the lowest turns
         # first. Lines up: the highest does.
-        start, end = (route.track if y is None else y for y in route.heights(gap))
+        pts = [route.track if y is None else y for y in route.heights(gap)]
+        start = 0.0 if pts[0] is None else pts[0]
+        end = 0.0 if pts[1] is None else pts[1]
         return (end > start, -start if end > start else start)
 
     waiting = sorted(routes, key=key)
     ordered: list[_Route] = []
     nudged: set[int] = set()
     while waiting:
-        free = [route for route in waiting if on_right(route) is None or not any(
-            on_left(other) == on_right(route) for other in waiting if other is not route)]
+        free = [
+            route
+            for route in waiting
+            if on_right(route) is None
+            or not any(on_left(other) == on_right(route) for other in waiting if other is not route)
+        ]
         if free:
             ordered.append(free[0])
             waiting.remove(free[0])
@@ -959,9 +1127,15 @@ _NODE_STYLES = {
     "store": ("a-store", "Foundation or store"),
     "external": ("a-external", "Outside the repository"),
 }
-_NODE_ALIASES = {"core": "focal", "focus": "focal", "entrypoint": "entry",
-                 "foundation": "store", "storage": "store", "database": "store",
-                 "actor": "external"}
+_NODE_ALIASES = {
+    "core": "focal",
+    "focus": "focal",
+    "entrypoint": "entry",
+    "foundation": "store",
+    "storage": "store",
+    "database": "store",
+    "actor": "external",
+}
 _EDGE_STYLES = {
     "primary": ("d-primary", "Leads to"),
     "secondary": ("d-dashed", "Secondary"),
@@ -1000,9 +1174,18 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
     the repository with an area has its name in ``data-area``, as the cards of the map do.
     """
     if not diagram.nodes:
-        return _panel(_CSS, "Architecture", _MIN_WIDTH, 120, [
-            '<text class="d-sub" x="600" y="64" text-anchor="middle">'
-            "No Python files to show.</text>"], "Legend", ())
+        return _panel(
+            _CSS,
+            "Architecture",
+            _MIN_WIDTH,
+            120,
+            [
+                '<text class="d-sub" x="600" y="64" text-anchor="middle">'
+                "No Python files to show.</text>"
+            ],
+            "Legend",
+            (),
+        )
     layout = _place(diagram)
     parts = []
     for label, x, y, width, height in layout.frames:
@@ -1010,18 +1193,28 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
             f'<rect class="a-zone" x="{_num(x)}" y="{_num(y)}" width="{_num(width)}" '
             f'height="{_num(height)}" rx="4"/><text class="a-zone-label" '
             f'x="{_num(x + _ZONE_SIDE)}" y="{_num(y + 20)}">'
-            f"{html.escape(_fit_mono(label.upper(), _NODE_WIDTH * 0.85))}</text>")
+            f"{html.escape(_fit_mono(label.upper(), _NODE_WIDTH * 0.85))}</text>"
+        )
     parts += map(_route_svg, layout.routes)
     parts += map(_box_svg, layout.boxes)
 
     node_kinds = {_node_kind(node) for node in diagram.nodes}
     edge_kinds = {_edge_kind(route.edge) for route in layout.routes}
-    swatches = [_shape_swatch(
-        style, '<rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/>', text)
-        for kind, (style, text) in _NODE_STYLES.items() if kind in node_kinds]
+    swatches = [
+        _shape_swatch(
+            style, '<rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/>', text
+        )
+        for kind, (style, text) in _NODE_STYLES.items()
+        if kind in node_kinds
+    ]
     if layout.frames:
-        swatches.append(_shape_swatch(
-            "a-frame", '<rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/>', "Zone"))
+        swatches.append(
+            _shape_swatch(
+                "a-frame",
+                '<rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/>',
+                "Zone",
+            )
+        )
     for kind, (style, text) in _EDGE_STYLES.items():
         if kind in edge_kinds:
             if diagram.source == "automatic":
@@ -1032,8 +1225,7 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
     shift = max(0, height * 1.25 - layout.width) / 2
     if shift:
         parts = [f'<g transform="translate({_num(shift)} 0)">', *parts, "</g>"]
-    return _panel(_CSS, "Architecture", layout.width + 2 * shift, height, parts,
-                  "Legend", swatches)
+    return _panel(_CSS, "Architecture", layout.width + 2 * shift, height, parts, "Legend", swatches)
 
 
 def _route_svg(route: _Route) -> str:
@@ -1041,8 +1233,10 @@ def _route_svg(route: _Route) -> str:
     if route.upright is not None:
         x = source.x + _NODE_WIDTH / 2 + route.upright
         down = target.y > source.y
-        points = [(x, source.y + source.height if down else source.y),
-                  (x, target.y if down else target.y + target.height)]
+        points = [
+            (x, source.y + source.height if down else source.y),
+            (x, target.y if down else target.y + target.height),
+        ]
         # Beside the arrowhead, there is a bit more line before the label than after it.
         pill = _pill(route.label, x, (points[0][1] + points[1][1]) / 2 - (4 if down else -4))
     else:
@@ -1055,8 +1249,11 @@ def _route_svg(route: _Route) -> str:
             points += [(first, route.track), (last, route.track)]
         points += [(last, route.end), (end_x, route.end)]
         # The room for labels is on the right of a gap, where a line back begins.
-        pill = _pill(route.label, right.x - _AFTER_PILLS + 4 - _pill_width(route.label) / 2,
-                     route.start if route.back else route.end)
+        pill = _pill(
+            route.label,
+            right.x - _AFTER_PILLS + 4 - _pill_width(route.label) / 2,
+            route.start if route.back else route.end,
+        )
     style = _EDGE_STYLES[_edge_kind(route.edge)][0]
     name = f"From {source.node.title} to {target.node.title}"
     if route.edge.label:
@@ -1073,21 +1270,29 @@ def _box_svg(box: _Box) -> str:
     parts = [
         _open_node(_NODE_STYLES[kind][0], name, "" if kind == "external" else node.area),
         f'<rect class="d-box" x="{_num(x)}" y="{_num(y)}" width="{_NODE_WIDTH}" '
-        f'height="{box.height}" rx="4"/>']
+        f'height="{box.height}" rx="4"/>',
+    ]
     badge = _fit_mono(node.badge, 100)
     if badge:
         width = _pill_width(badge)
         parts.append(
             f'<rect class="a-badge" x="{_num(x + 14)}" y="{_num(top + 12)}" width="{width}" '
             f'height="16" rx="2"/><text class="d-mono" x="{_num(x + 14 + width / 2)}" '
-            f'y="{_num(top + 24)}" text-anchor="middle">{html.escape(badge)}</text>')
+            f'y="{_num(top + 24)}" text-anchor="middle">{html.escape(badge)}</text>'
+        )
     if node.step:
-        parts.append(f'<text class="d-mono" x="{_num(x + _NODE_WIDTH - 14)}" '
-                     f'y="{_num(top + 24)}" text-anchor="end">'
-                     f"{html.escape(_fit_mono(node.step, 56))}</text>")
-    parts.append(f'<text class="d-title" x="{_num(x + 14)}" y="{_num(top + 51)}">'
-                 f"{_fit(node.title, inner, 15)}</text>")
+        parts.append(
+            f'<text class="d-mono" x="{_num(x + _NODE_WIDTH - 14)}" '
+            f'y="{_num(top + 24)}" text-anchor="end">'
+            f"{html.escape(_fit_mono(node.step, 56))}</text>"
+        )
+    parts.append(
+        f'<text class="d-title" x="{_num(x + 14)}" y="{_num(top + 51)}">'
+        f"{_fit(node.title, inner, 15)}</text>"
+    )
     if node.subtitle:
-        parts.append(f'<text class="d-sub" x="{_num(x + 14)}" y="{_num(top + 71)}">'
-                     f"{_fit(node.subtitle, inner, 12)}</text>")
+        parts.append(
+            f'<text class="d-sub" x="{_num(x + 14)}" y="{_num(top + 71)}">'
+            f"{_fit(node.subtitle, inner, 12)}</text>"
+        )
     return "".join([*parts, "</g>"])

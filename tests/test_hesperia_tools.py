@@ -49,6 +49,7 @@ def link(path, target):
         if os.name != "nt":
             raise
         import _winapi
+
         _winapi.CreateJunction(str(target if target.is_dir() else target.parent), str(path))
 
 
@@ -74,11 +75,19 @@ class RepoTestCase(unittest.TestCase):
 class ConfigTests(RepoTestCase):
     def test_defaults_and_round_trip(self):
         config = AgentConfig()
-        self.assertEqual(config.to_dict(), {
-            "backend": "claude-cli", "profile": None,
-            "bedrock_model_id": "us.anthropic.claude-sonnet-5-6",
-            "aws_region": None, "aws_profile": None,
-            "max_repair_rounds": 3, "max_file_reads": 12, "timeout_seconds": 300})
+        self.assertEqual(
+            config.to_dict(),
+            {
+                "backend": "claude-cli",
+                "profile": None,
+                "bedrock_model_id": "us.anthropic.claude-sonnet-5-6",
+                "aws_region": None,
+                "aws_profile": None,
+                "max_repair_rounds": 3,
+                "max_file_reads": 12,
+                "timeout_seconds": 300,
+            },
+        )
         self.assertEqual(CONFIG_FILENAME, ".atlas-agent.json")
         self.assertEqual(BACKENDS, ("claude-cli", "codex-cli", "bedrock-strands"))
         for backend in BACKENDS:
@@ -88,18 +97,38 @@ class ConfigTests(RepoTestCase):
             config.backend = "codex-cli"
 
     def test_refuses_invalid_values(self):
-        for data in ([], None, {"backend": "openai"}, {"backend": None}, {"backend": []},
-                     {"nope": 1}, {"profile": ""}, {"profile": 1}, {"aws_region": "a\nb"},
-                     {"bedrock_model_id": None}, {"bedrock_model_id": " "},
-                     *({key: value}
-                       for key in ("max_repair_rounds", "max_file_reads", "timeout_seconds")
-                       for value in (0, -1, True, 1.5, "3", None))):
+        for data in (
+            [],
+            None,
+            {"backend": "openai"},
+            {"backend": None},
+            {"backend": []},
+            {"nope": 1},
+            {"profile": ""},
+            {"profile": 1},
+            {"aws_region": "a\nb"},
+            {"bedrock_model_id": None},
+            {"bedrock_model_id": " "},
+            *(
+                {key: value}
+                for key in ("max_repair_rounds", "max_file_reads", "timeout_seconds")
+                for value in (0, -1, True, 1.5, "3", None)
+            ),
+        ):
             with self.subTest(data), self.assertRaises(ValueError):
                 AgentConfig.from_dict(data)
 
     def test_refuses_static_keys(self):
-        for key in ("api_key", "anthropic_api_key", "openai_api_key", "aws_secret_access_key",
-                    "aws_access_key_id", "aws_session_token", "apiKey", "OPENAI-API-KEY"):
+        for key in (
+            "api_key",
+            "anthropic_api_key",
+            "openai_api_key",
+            "aws_secret_access_key",
+            "aws_access_key_id",
+            "aws_session_token",
+            "apiKey",
+            "OPENAI-API-KEY",
+        ):
             with self.subTest(key), self.assertRaisesRegex(ValueError, "static keys") as caught:
                 AgentConfig.from_dict({key: "hunter2"})
             self.assertNotIn("hunter2", str(caught.exception))
@@ -109,12 +138,22 @@ class ConfigTests(RepoTestCase):
             self.assertNotIn(ANTHROPIC, str(caught.exception))
 
     def test_loads_a_file_and_the_environment(self):
-        path = self.write("agent.json", json.dumps({"backend": "codex-cli", "aws_region": "a",
-                                                    "max_file_reads": 2}))
-        self.assertEqual(load_agent_config(path, env={}),
-                         AgentConfig("codex-cli", aws_region="a", max_file_reads=2))
-        env = {"ATLAS_BACKEND": "bedrock-strands", "ATLAS_PROFILE": "p", "AWS_REGION": "r",
-               "ATLAS_BEDROCK_MODEL": "m", "AWS_PROFILE": "q", "ANTHROPIC_API_KEY": ANTHROPIC}
+        path = self.write(
+            "agent.json",
+            json.dumps({"backend": "codex-cli", "aws_region": "a", "max_file_reads": 2}),
+        )
+        self.assertEqual(
+            load_agent_config(path, env={}),
+            AgentConfig("codex-cli", aws_region="a", max_file_reads=2),
+        )
+        env = {
+            "ATLAS_BACKEND": "bedrock-strands",
+            "ATLAS_PROFILE": "p",
+            "AWS_REGION": "r",
+            "ATLAS_BEDROCK_MODEL": "m",
+            "AWS_PROFILE": "q",
+            "ANTHROPIC_API_KEY": ANTHROPIC,
+        }
         expected = AgentConfig("bedrock-strands", "p", "m", "r", "q", max_file_reads=2)
         self.assertEqual(load_agent_config(path, env=env), expected)
         with mock.patch.dict(os.environ, env, clear=True):
@@ -133,72 +172,106 @@ class ConfigTests(RepoTestCase):
         for text in ("", "[]", '{"api_key": "x"}', '{"backend": "x"}'):
             with self.subTest(text), self.assertRaises(ValueError):
                 # A valid override does not hide a mistake in the file.
-                load_agent_config(self.write("bad.json", text),
-                                  env={"ATLAS_BACKEND": "codex-cli"})
+                load_agent_config(self.write("bad.json", text), env={"ATLAS_BACKEND": "codex-cli"})
 
 
 class RedactTests(unittest.TestCase):
     def test_redacts(self):
-        for secret in (AWS_KEY, AWS_KEY.replace("AKIA", "ASIA"), ANTHROPIC, OPENAI, GITHUB,
-                       GITHUB_PAT, PEM, RSA_PEM, PEM.replace("\n", "\\n")):
+        for secret in (
+            AWS_KEY,
+            AWS_KEY.replace("AKIA", "ASIA"),
+            ANTHROPIC,
+            OPENAI,
+            GITHUB,
+            GITHUB_PAT,
+            PEM,
+            RSA_PEM,
+            PEM.replace("\n", "\\n"),
+        ):
             for text in ("{}", "key = '{}'", "a\n{}\nb", "\\n{}", "KEY={}"):
                 with self.subTest(secret=secret, text=text):
-                    self.assertEqual(redact_secrets(text.format(secret)),
-                                     text.format("[REDACTED]"))
+                    self.assertEqual(redact_secrets(text.format(secret)), text.format("[REDACTED]"))
         self.assertEqual(redact_secrets(f"{AWS_KEY} {GITHUB}"), "[REDACTED] [REDACTED]")
 
     def test_redacts_named_values(self):
-        for before, value in (("Authorization: Bearer ", "eyJhbGciOi.eyJzdWIi.c2ln-_+/=="),
-                              *(("Authorization: Bearer ", mark + "opaque-Token_value")
-                                for mark in "-.~+/_="),
-                              *((scheme, value) for scheme in ("Bearer ", "bearer\t", "\\nBearer ")
-                                for value in ("-abc", "abc", "a", "~", "token", "auth", "~/+.-1",
-                                              "-opaqueToken")),
-                              ('"authorization": "Bearer ', "-abc"),
-                              ("bearer ", "abc123"), ("BEARER  ", "abcdefgh"),
-                              ("aws_secret_access_key = ", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY"),
-                              ('"AWS_SESSION_TOKEN": "', "FwoGZXIvYXdzEBYaDExampleToken")):
+        for before, value in (
+            ("Authorization: Bearer ", "eyJhbGciOi.eyJzdWIi.c2ln-_+/=="),
+            *(("Authorization: Bearer ", mark + "opaque-Token_value") for mark in "-.~+/_="),
+            *(
+                (scheme, value)
+                for scheme in ("Bearer ", "bearer\t", "\\nBearer ")
+                for value in ("-abc", "abc", "a", "~", "token", "auth", "~/+.-1", "-opaqueToken")
+            ),
+            ('"authorization": "Bearer ', "-abc"),
+            ("bearer ", "abc123"),
+            ("BEARER  ", "abcdefgh"),
+            ("aws_secret_access_key = ", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY"),
+            ('"AWS_SESSION_TOKEN": "', "FwoGZXIvYXdzEBYaDExampleToken"),
+        ):
             with self.subTest(before, value=value):
                 self.assertEqual(redact_secrets(before + value), before + "[REDACTED]")
 
     def test_redacts_tokens_of_other_services(self):
-        for secret in ("AIza" + "Sy" + "a1B2-" * 6 + "xyz", "xoxb" + "-123456789012-abcdefGHIJ",
-                       "glpat" + "-abcdefghij1234567890", "sk_" + "live_abcdefghijklmnop1234",
-                       "npm_" + "abcdefghij" * 3 + "012345",
-                       "eyJ" + "hbGciOiJIUzI1NiJ9.eyJ" + "zdWIiOiIxMjM0In0.c2lnbmF0dXJl"):
+        for secret in (
+            "AIza" + "Sy" + "a1B2-" * 6 + "xyz",
+            "xoxb" + "-123456789012-abcdefGHIJ",
+            "glpat" + "-abcdefghij1234567890",
+            "sk_" + "live_abcdefghijklmnop1234",
+            "npm_" + "abcdefghij" * 3 + "012345",
+            "eyJ" + "hbGciOiJIUzI1NiJ9.eyJ" + "zdWIiOiIxMjM0In0.c2lnbmF0dXJl",
+        ):
             for text in ("{}", "x = '{}'", "\\n{} b"):
                 with self.subTest(secret=secret, text=text):
-                    self.assertEqual(redact_secrets(text.format(secret)),
-                                     text.format("[REDACTED]"))
+                    self.assertEqual(redact_secrets(text.format(secret)), text.format("[REDACTED]"))
 
     def test_redacts_passwords(self):
         for before, value, after in (
-                ("postgres://admin:", "hunter2pass", "@db/prod"), ("redis://:", "hunter2", "@h"),
-                ('password = "', "hunter2pass", '"'), ("'db_password': '", "hunter2!", "',"),
-                ('\\"api_key\\": \\"', "abcdef123", '\\"'), ('clientSecret="', "abc123def", '"'),
-                ('passphrase = "', "correct horse battery staple", '"'),
-                ('token = "', "abcdef123456", '"'), ('"token": "', "abcdef123456", '",'),
-                ("DB_PASSWORD=", "hunter2pass", "\nA=1"), ("API_TOKEN=", "abcdef123", "")):
+            ("postgres://admin:", "hunter2pass", "@db/prod"),
+            ("redis://:", "hunter2", "@h"),
+            ('password = "', "hunter2pass", '"'),
+            ("'db_password': '", "hunter2!", "',"),
+            ('\\"api_key\\": \\"', "abcdef123", '\\"'),
+            ('clientSecret="', "abc123def", '"'),
+            ('passphrase = "', "correct horse battery staple", '"'),
+            ('token = "', "abcdef123456", '"'),
+            ('"token": "', "abcdef123456", '",'),
+            ("DB_PASSWORD=", "hunter2pass", "\nA=1"),
+            ("API_TOKEN=", "abcdef123", ""),
+        ):
             with self.subTest(before):
-                self.assertEqual(redact_secrets(before + value + after),
-                                 before + "[REDACTED]" + after)
+                self.assertEqual(
+                    redact_secrets(before + value + after), before + "[REDACTED]" + after
+                )
 
     def test_redacts_a_private_key_without_an_end(self):
-        self.assertEqual(redact_secrets(f"a\n{KEY_BEGIN}\n{KEY_BODY}<b>"),
-                         "a\n[REDACTED]<b>")
+        self.assertEqual(redact_secrets(f"a\n{KEY_BEGIN}\n{KEY_BODY}<b>"), "a\n[REDACTED]<b>")
 
     def test_keeps_other_text(self):
-        for text in ("", "task-abcdefghijklmnopqrstuvwxyz", "risk-assessment-of-the-plan",
-                     "It is a bearer.", 'f"Bearer {token}"', "Authorization: Bearer <token>",
-                     KEY_BEGIN.replace("PRIVATE", "PUBLIC") + "\nabc", "AKIA", "sk-learn",
-                     "[REDACTED]", "password: str", "password = get_password()",
-                     "login(password=password)", 'f"password=\'{password}\'"',
-                     "PASSWORD=$SECRET_VALUE",
-                     'if password == "wrong-one":', "https://example.test:8080/a@b",
-                     "https://user:${PASSWORD}@host", "task_test_configuration",
-                     'token = "identifier"', 'connect(password="", user="somebody")',
-                     "login(user, password=default_password)",
-                     "TOKEN=os.environ['TOKEN']"):
+        for text in (
+            "",
+            "task-abcdefghijklmnopqrstuvwxyz",
+            "risk-assessment-of-the-plan",
+            "It is a bearer.",
+            'f"Bearer {token}"',
+            "Authorization: Bearer <token>",
+            KEY_BEGIN.replace("PRIVATE", "PUBLIC") + "\nabc",
+            "AKIA",
+            "sk-learn",
+            "[REDACTED]",
+            "password: str",
+            "password = get_password()",
+            "login(password=password)",
+            "f\"password='{password}'\"",
+            "PASSWORD=$SECRET_VALUE",
+            'if password == "wrong-one":',
+            "https://example.test:8080/a@b",
+            "https://user:${PASSWORD}@host",
+            "task_test_configuration",
+            'token = "identifier"',
+            'connect(password="", user="somebody")',
+            "login(user, password=default_password)",
+            "TOKEN=os.environ['TOKEN']",
+        ):
             with self.subTest(text):
                 self.assertEqual(redact_secrets(text), text)
 
@@ -206,8 +279,7 @@ class RedactTests(unittest.TestCase):
 class ReadTests(RepoTestCase):
     def test_reads_text(self):
         self.write("src/a.py", "x = 'é'\n")
-        expected = {"path": "src/a.py", "content": "x = 'é'\n", "truncated": False,
-                    "bytes_read": 9}
+        expected = {"path": "src/a.py", "content": "x = 'é'\n", "truncated": False, "bytes_read": 9}
         for name in ("src/a.py", "./src//a.py", "src\\a.py"):
             with self.subTest(name):
                 self.assertEqual(read_repo_file(self.root, name), expected)
@@ -217,44 +289,77 @@ class ReadTests(RepoTestCase):
     def test_truncates_between_characters(self):
         self.write("a.txt", "aé€b")  # 1 + 2 + 3 + 1 bytes
         for max_bytes, content, bytes_read in (
-                (1, "a", 1), (2, "a", 1), (3, "aé", 3), (5, "aé", 3), (6, "aé€", 6),
-                (7, "aé€b", 7), (8, "aé€b", 7)):
+            (1, "a", 1),
+            (2, "a", 1),
+            (3, "aé", 3),
+            (5, "aé", 3),
+            (6, "aé€", 6),
+            (7, "aé€b", 7),
+            (8, "aé€b", 7),
+        ):
             with self.subTest(max_bytes):
-                self.assertEqual(read_repo_file(self.root, "a.txt", max_bytes=max_bytes), {
-                    "path": "a.txt", "content": content, "truncated": max_bytes < 7,
-                    "bytes_read": bytes_read})
+                self.assertEqual(
+                    read_repo_file(self.root, "a.txt", max_bytes=max_bytes),
+                    {
+                        "path": "a.txt",
+                        "content": content,
+                        "truncated": max_bytes < 7,
+                        "bytes_read": bytes_read,
+                    },
+                )
         self.write("big.txt", "a" * 100_000)
         self.assertEqual(len(read_repo_file(self.root, "big.txt")["content"]), 16_384)
         for max_bytes in (0, -1, True, None):
             self.assert_refused("a.txt", "max_bytes", max_bytes=max_bytes)
 
     def test_redacts_also_what_the_cut_splits(self):
-        for secret in (AWS_KEY, ANTHROPIC, OPENAI, GITHUB, GITHUB_PAT, PEM,
-                       KEY_BEGIN + "\n" + "QUJD" * 20_000):
+        for secret in (
+            AWS_KEY,
+            ANTHROPIC,
+            OPENAI,
+            GITHUB,
+            GITHUB_PAT,
+            PEM,
+            KEY_BEGIN + "\n" + "QUJD" * 20_000,
+        ):
             self.write("a.txt", f"x: {secret}")
             for max_bytes in (4, 8, 20, 40, 16_384):
                 with self.subTest(secret[:20], max_bytes=max_bytes):
                     self.assertEqual(
                         read_repo_file(self.root, "a.txt", max_bytes=max_bytes)["content"],
-                        "x: [REDACTED]")
+                        "x: [REDACTED]",
+                    )
 
     def test_redacts_bearer_tokens_and_the_path(self):
         for before in ("Authorization: Bearer ", "Bearer "):
             for value in ("-opaque.token~value", "-abc", "abc"):
                 self.write("a.txt", f"{before}{value}\n")
                 with self.subTest(before, value=value):
-                    self.assertEqual(read_repo_file(self.root, "a.txt")["content"],
-                                     f"{before}[REDACTED]\n")
+                    self.assertEqual(
+                        read_repo_file(self.root, "a.txt")["content"], f"{before}[REDACTED]\n"
+                    )
         self.write(f"logs/{GITHUB}.txt", "x")
-        self.assertEqual(read_repo_file(self.root, f"logs/{GITHUB}.txt")["path"],
-                         "logs/[REDACTED].txt")
+        self.assertEqual(
+            read_repo_file(self.root, f"logs/{GITHUB}.txt")["path"], "logs/[REDACTED].txt"
+        )
 
     def test_refuses_paths_that_leave_the_repository(self):
         self.write("a.txt", "a")
         (self.base / "outside.txt").write_text("outside")
-        for name in ("../outside.txt", "..\\outside.txt", "a/../../outside.txt", "a/../a.txt",
-                     "..", str(self.root / "a.txt"), "/etc/passwd", "\\a.txt", "C:a.txt",
-                     "C:\\a.txt", "//server/share/a.txt", "\\\\?\\C:\\a.txt"):
+        for name in (
+            "../outside.txt",
+            "..\\outside.txt",
+            "a/../../outside.txt",
+            "a/../a.txt",
+            "..",
+            str(self.root / "a.txt"),
+            "/etc/passwd",
+            "\\a.txt",
+            "C:a.txt",
+            "C:\\a.txt",
+            "//server/share/a.txt",
+            "\\\\?\\C:\\a.txt",
+        ):
             self.assert_refused(name, "refused")
         for name in ("", ".", None, 1, "missing", "a.txt/b", "a\0b", "a.txt:stream"):
             self.assert_refused(name)
@@ -276,14 +381,35 @@ class ReadTests(RepoTestCase):
     @unittest.skipUnless(os.name == "nt", "only Windows has reparse points")
     def test_refuses_reparse_points_that_are_no_links(self):
         from tests.test_arch_flow_views import make_reparse_point
+
         make_reparse_point(self.write("cloud.txt", "a"), 0x9000001A)
         self.assert_refused("cloud.txt", "reparse point")
 
     def test_refuses_files_with_credentials(self):
-        for name in (".env", ".env.local", "sub/.ENV", "server.pem", "id.KEY", "a.p12", "a.pfx",
-                     "aws_credentials.json", ".aws/credentials", ".git/config", ".aws/config",
-                     ".npmrc", ".netrc", ".pypirc", ".envrc", "prod.env", "id_rsa", "id_ed25519",
-                     "secrets.yaml", "Secrets.JSON", "terraform.tfstate", "prod.tfvars"):
+        for name in (
+            ".env",
+            ".env.local",
+            "sub/.ENV",
+            "server.pem",
+            "id.KEY",
+            "a.p12",
+            "a.pfx",
+            "aws_credentials.json",
+            ".aws/credentials",
+            ".git/config",
+            ".aws/config",
+            ".npmrc",
+            ".netrc",
+            ".pypirc",
+            ".envrc",
+            "prod.env",
+            "id_rsa",
+            "id_ed25519",
+            "secrets.yaml",
+            "Secrets.JSON",
+            "terraform.tfstate",
+            "prod.tfvars",
+        ):
             self.write(name, "x")
             self.assert_refused(name, "credentials")
         for name in (".env.", ".env ", ".env::$DATA"):  # Windows opens .env for these
@@ -306,14 +432,29 @@ class ReadTests(RepoTestCase):
     def test_refuses_what_git_ignores(self):
         self.write(".gitignore", "*.log\nbuild/\n/top.txt\n!keep.log\n")
         self.write("sub/.gitignore", "local.txt\n!sub.log\n")
-        names = ("a.log", "build/a.txt", "build/keep.log", "top.txt", "sub/local.txt", "sub/b.log",
-                 "keep.log", "sub/top.txt", "sub/sub.log", "local.txt", "sub/deep/local.txt")
+        names = (
+            "a.log",
+            "build/a.txt",
+            "build/keep.log",
+            "top.txt",
+            "sub/local.txt",
+            "sub/b.log",
+            "keep.log",
+            "sub/top.txt",
+            "sub/sub.log",
+            "local.txt",
+            "sub/deep/local.txt",
+        )
         for name in names:
             self.write(name, "x")
         subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
         listed = subprocess.run(
             ["git", "ls-files", "--others", "--ignored", "--exclude-standard"],
-            cwd=self.root, check=True, capture_output=True, text=True).stdout.split()
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
         self.assertEqual(len(listed), 7)
         for name in names:
             if name in listed:
@@ -328,9 +469,12 @@ class ToolsetTests(RepoTestCase):
         self.write("pyproject.toml", f'[project]\nname = "shop"\ndescription = "{OPENAI}"\n')
         self.write("README.md", f"# Shop\n\nCall it with {GITHUB}.\n")
         self.write("src/shop/__init__.py", f'"""Uses {GITHUB_PAT}"""\n')
-        self.write("src/shop/cli.py", f'"""Runs {GITHUB}"""\nfrom shop.core import go\n\n\n'
-                                      "def main():\n    go()\n\n\n"
-                                      "if __name__ == '__main__':\n    main()\n")
+        self.write(
+            "src/shop/cli.py",
+            f'"""Runs {GITHUB}"""\nfrom shop.core import go\n\n\n'
+            "def main():\n    go()\n\n\n"
+            "if __name__ == '__main__':\n    main()\n",
+        )
         self.write("src/shop/core.py", f'"""Has {AWS_KEY}"""\n\n\ndef go():\n    pass\n')
         self.tools = AtlasToolset(self.root)
 
@@ -345,8 +489,10 @@ class ToolsetTests(RepoTestCase):
         with self.assertRaises(ValueError):
             tools.read_repo_file("missing")  # not counted
         for _ in range(2):
-            self.assertEqual(tools.read_repo_file("README.md"), {
-                "path": "README.md", "content": "# Sh", "truncated": True, "bytes_read": 4})
+            self.assertEqual(
+                tools.read_repo_file("README.md"),
+                {"path": "README.md", "content": "# Sh", "truncated": True, "bytes_read": 4},
+            )
         with self.assertRaisesRegex(ValueError, "used up"):
             tools.read_repo_file("README.md")
         self.assertIn("areas", tools.get_context())  # the other tools go on
@@ -354,11 +500,18 @@ class ToolsetTests(RepoTestCase):
     def test_excluded_paths_are_not_read(self):
         self.write("src/shop/core/data.txt", "x")
         self.write("src/shop/core_notes.txt", "x")
-        session = refine_session(create_session(self.root), feedback="", overrides_patch={
-            "exclude_paths": ["src\\shop\\core/", "src/shop/cli.py"]})
+        session = refine_session(
+            create_session(self.root),
+            feedback="",
+            overrides_patch={"exclude_paths": ["src\\shop\\core/", "src/shop/cli.py"]},
+        )
         tools = AtlasToolset(self.root, max_file_reads=1, session=session)
-        for path in ("src/shop/cli.py", "src/shop/core/data.txt", "src\\shop\\.\\cli.py",
-                     *(["SRC/shop/CORE/data.txt"] if os.name == "nt" else [])):
+        for path in (
+            "src/shop/cli.py",
+            "src/shop/core/data.txt",
+            "src\\shop\\.\\cli.py",
+            *(["SRC/shop/CORE/data.txt"] if os.name == "nt" else []),
+        ):
             with self.subTest(path), self.assertRaisesRegex(ValueError, "session excludes"):
                 tools.read_repo_file(path)
         self.assertEqual(tools.read_repo_file("src/shop/core_notes.txt")["content"], "x")
@@ -367,8 +520,11 @@ class ToolsetTests(RepoTestCase):
         self.assertEqual(RepoGraph("/").to_dict()["repo_root"], ".")
 
     def test_constructor_checks(self):
-        for options in ({"max_file_reads": 0}, {"max_bytes_per_file": -1},
-                        {"max_file_reads": True}):
+        for options in (
+            {"max_file_reads": 0},
+            {"max_bytes_per_file": -1},
+            {"max_file_reads": True},
+        ):
             with self.subTest(options), self.assertRaises(ValueError):
                 AtlasToolset(self.root, **options)
         with self.assertRaises(ValueError):
@@ -384,12 +540,15 @@ class ToolsetTests(RepoTestCase):
         missing = self.tools.validate_arch()
         self.assertFalse(missing["valid"])
         self.assertEqual(missing["errors"][0]["rule"], "missing-blueprint")
-        spec = {"nodes": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}],
-                "edges": [{"source": "a", "target": "b"}]}
+        spec = {
+            "nodes": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}],
+            "edges": [{"source": "a", "target": "b"}],
+        }
         result = self.tools.validate_arch(spec)
         self.assertEqual((result["valid"], result["errors"]), (True, []))
-        self.assertEqual(self.tools.validate_arch(spec, strict=True)["valid"],
-                         not result["warnings"])
+        self.assertEqual(
+            self.tools.validate_arch(spec, strict=True)["valid"], not result["warnings"]
+        )
         self.write(ARCH_FILENAME, json.dumps(spec))
         self.assertEqual(self.tools.validate_arch(), result)
         spec["edges"][0]["target"] = GITHUB
@@ -406,12 +565,12 @@ class ToolsetTests(RepoTestCase):
                     self.assertNotIn(secret, text.replace("\\", ""))
         self.assert_clean(files["graph.json"])
         self.assertEqual(files, self.tools.build_atlas({}))
-        self.assertNotEqual(files["report.html"],
-                            self.tools.build_atlas({"design": "parchment"})["report.html"])
+        self.assertNotEqual(
+            files["report.html"], self.tools.build_atlas({"design": "parchment"})["report.html"]
+        )
         with self.assertRaises(ValueError):
             self.tools.build_atlas({"audience": "nobody"})
-        self.assertEqual(
-            {path: path.stat().st_mtime_ns for path in self.root.rglob("*")}, before)
+        self.assertEqual({path: path.stat().st_mtime_ns for path in self.root.rglob("*")}, before)
 
     def test_errors_have_no_secrets(self):
         self.write(".atlas-brief.json", json.dumps({"scope": f"area:{GITHUB}"}))
@@ -420,15 +579,19 @@ class ToolsetTests(RepoTestCase):
         self.assert_clean(str(caught.exception))
 
     def test_check_style(self):
-        self.assertEqual(self.tools.check_style("a { color: inherit }"),
-                         {"valid": True, "profile": "yggdrasil", "violations": []})
+        self.assertEqual(
+            self.tools.check_style("a { color: inherit }"),
+            {"valid": True, "profile": "yggdrasil", "violations": []},
+        )
         found = self.tools.check_style(f"a {{ box-shadow: 0 0 1px {GITHUB} }}")
         self.assertFalse(found["valid"])
         self.assertEqual(found["violations"][0]["rule"], "no-shadows")
         self.assert_clean(found)
         self.write(".atlas-design.json", '{"name": "own", "light": {"accent": "#123456"}}')
-        self.assertEqual(self.tools.check_style("a { color: #123456 }"),
-                         {"valid": True, "profile": "own", "violations": []})
+        self.assertEqual(
+            self.tools.check_style("a { color: #123456 }"),
+            {"valid": True, "profile": "own", "violations": []},
+        )
         self.assertFalse(self.tools.check_style("a { color: #123456 }", "yggdrasil")["valid"])
         with self.assertRaises(ValueError):
             self.tools.check_style(None)
@@ -445,10 +608,8 @@ class ToolsetTests(RepoTestCase):
         with self.assertRaisesRegex(ValueError, "circular"):
             self.tools.check_style("", "designs/loop.json")
         for index, target in enumerate(("../../outside.json", str(outside))):
-            self.write(f"designs/out{index}.json",
-                       json.dumps({"name": "out", "extends": target}))
-        for design in ("../outside.json", str(outside), "designs/out0.json",
-                       "designs/out1.json"):
+            self.write(f"designs/out{index}.json", json.dumps({"name": "out", "extends": target}))
+        for design in ("../outside.json", str(outside), "designs/out0.json", "designs/out1.json"):
             with self.subTest(design):
                 with self.assertRaisesRegex(ValueError, "refused"):
                     self.tools.check_style("", design)
@@ -466,8 +627,10 @@ class ToolsetTests(RepoTestCase):
         self.write("sub/a.txt")
         self.write("designs/ok.json", '{"name": "ok", "extends": "../sub/../base.json"}')
         self.assertEqual(self.tools.check_style("", "designs/ok.json")["profile"], "ok")
-        for name, parent in (("child.json", "link/../base.json"),
-                             ("designs/child.json", "../link/../base.json")):
+        for name, parent in (
+            ("child.json", "link/../base.json"),
+            ("designs/child.json", "../link/../base.json"),
+        ):
             self.write(name, json.dumps({"name": "child", "extends": parent}))
             with self.subTest(name):
                 with self.assertRaisesRegex(ValueError, "goes through a link"):
@@ -482,8 +645,11 @@ class PackageTests(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call):
                     self.assertNotIn(ast.unparse(node.func), ("print", "input", "sys.exit"))
-                names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
-                         else [node.module] if isinstance(node, ast.ImportFrom) else [])
+                names = (
+                    [alias.name for alias in node.names]
+                    if isinstance(node, ast.Import)
+                    else [node.module] if isinstance(node, ast.ImportFrom) else []
+                )
                 for name in names:
                     self.assertIn(name.split(".")[0], {*sys.stdlib_module_names, "repo_atlas"})
 

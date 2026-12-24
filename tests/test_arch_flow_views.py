@@ -43,34 +43,53 @@ from repo_atlas.system_map import build_map  # noqa: E402
 from repo_atlas.views import MainRouteView, RouteStep, build_atlas_views  # noqa: E402
 
 EVIL = "<script>alert('x')</script>\"&"
-VARIABLES = {f"--{name}" for name in (
-    "paper paper-alt surface ink muted soft rule rule-solid accent focus focus-edge structure "
-    "change change-fill danger danger-tint font-display font-body font-mono").split()}
+VARIABLES = {
+    f"--{name}"
+    for name in (
+        "paper paper-alt surface ink muted soft rule rule-solid accent focus focus-edge structure "
+        "change change-fill danger danger-tint font-display font-body font-mono"
+    ).split()
+}
 
 
 def graph_of(files, imports=(), flows=()):
     """A graph of the package "pkg", with ``files`` as path: (layer, external imports)."""
+
     def name(path):
         return "pkg." + path.removesuffix(".py").replace("/", ".")
+
     return RepoGraph(
         "C:/work/pkg",
-        modules=(Module("pkg", "src/pkg/__init__.py", "pkg", "other"), *(
-            Module(name(path), f"src/pkg/{path}", "pkg", layer, tuple(external), 10)
-            for path, (layer, external) in files.items())),
+        modules=(
+            Module("pkg", "src/pkg/__init__.py", "pkg", "other"),
+            *(
+                Module(name(path), f"src/pkg/{path}", "pkg", layer, tuple(external), 10)
+                for path, (layer, external) in files.items()
+            ),
+        ),
         dependencies=tuple(Dependency(name(a), name(b)) for a, b in imports),
-        flows=tuple(Flow(kind, f"flow {i}", name(path), f"{name(path)}:main")
-                    for i, (kind, path) in enumerate(flows)))
+        flows=tuple(
+            Flow(kind, f"flow {i}", name(path), f"{name(path)}:main")
+            for i, (kind, path) in enumerate(flows)
+        ),
+    )
 
 
 def demo_graph():
     parts = ("alpha", "beta", "gamma", "delta", "eps", "zeta")
-    files = {"cli.py": ("entrypoint", ["argparse", "click"]),
-             "core/run.py": ("service", ["json", "requests"]),
-             "db/disk.py": ("storage", ["sqlite3", "redis"]),
-             **{f"{part}/x.py": ("other", ["requests"]) for part in parts}}
-    imports = [("cli.py", "core/run.py"), ("cli.py", "alpha/x.py"),
-               *(("core/run.py", f"{part}/x.py") for part in parts),
-               ("beta/x.py", "db/disk.py"), ("core/run.py", "db/disk.py")]
+    files = {
+        "cli.py": ("entrypoint", ["argparse", "click"]),
+        "core/run.py": ("service", ["json", "requests"]),
+        "db/disk.py": ("storage", ["sqlite3", "redis"]),
+        **{f"{part}/x.py": ("other", ["requests"]) for part in parts},
+    }
+    imports = [
+        ("cli.py", "core/run.py"),
+        ("cli.py", "alpha/x.py"),
+        *(("core/run.py", f"{part}/x.py") for part in parts),
+        ("beta/x.py", "db/disk.py"),
+        ("core/run.py", "db/disk.py"),
+    ]
     return graph_of(files, imports, [("cli_entrypoint", "cli.py")])
 
 
@@ -109,9 +128,18 @@ BLUEPRINT = {
     },
 }
 
-ROUTE = MainRouteView("story", (), "", (
-    RouteStep("Check", "Is it valid?", "Refused"), RouteStep("Build"),
-    RouteStep("Write", loop_to="Check"), RouteStep("Done")), "Told by a story.")
+ROUTE = MainRouteView(
+    "story",
+    (),
+    "",
+    (
+        RouteStep("Check", "Is it valid?", "Refused"),
+        RouteStep("Build"),
+        RouteStep("Write", loop_to="Check"),
+        RouteStep("Done"),
+    ),
+    "Told by a story.",
+)
 
 
 def blueprint(**changes):
@@ -163,16 +191,16 @@ class BrandSubtitleTests(unittest.TestCase):
         for profile in BUILTIN_PRESETS.values():
             self.assertEqual(profile.brand.subtitle, "")
         profile = replace(load_profile("parchment"), brand=BrandMeta("a", "b", "c"))
-        self.assertEqual(profile.to_dict()["brand"],
-                         {"label": "a", "footer": "b", "subtitle": "c"})
+        self.assertEqual(profile.to_dict()["brand"], {"label": "a", "footer": "b", "subtitle": "c"})
 
     def test_profile_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "p.json")
             path.write_text('{"brand": {"subtitle": "Field notes"}}', encoding="utf-8")
             brand = load_profile(path).brand
-            self.assertEqual((brand.label, brand.subtitle),
-                             (load_profile().brand.label, "Field notes"))
+            self.assertEqual(
+                (brand.label, brand.subtitle), (load_profile().brand.label, "Field notes")
+            )
 
     def test_refuses_unsafe_text(self):
         for value in ("</style>", "a;b", "{", "}", "\\", "/*", "a\nb", None, 1):
@@ -185,13 +213,14 @@ def make_reparse_point(path, tag):
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateFileW.restype = ctypes.c_void_p
     # GENERIC_WRITE, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS
-    handle = ctypes.c_void_p(kernel.CreateFileW(
-        str(path), 0x40000000, 0, None, 3, 0x02200000, None))
+    handle = ctypes.c_void_p(
+        kernel.CreateFileW(str(path), 0x40000000, 0, None, 3, 0x02200000, None)
+    )
     data = struct.pack("<IHH4s", tag, 4, 0, b"test")
     try:
         if not kernel.DeviceIoControl(  # FSCTL_SET_REPARSE_POINT
-                handle, 0x900A4, data, len(data), None, 0,
-                ctypes.byref(ctypes.c_ulong()), None):
+            handle, 0x900A4, data, len(data), None, 0, ctypes.byref(ctypes.c_ulong()), None
+        ):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel.CloseHandle(handle)
@@ -211,13 +240,27 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(load_arch_spec(self.root), BLUEPRINT)
 
     def test_refuses_malformed_files(self):
-        for text in ("", "{", "[]", "1", '{"nodes": {}}', '{"edges": 1}', '{"zones": "a"}',
-                     '{"flow": []}', '{"flow": {"nodes": 1}}', "[" * 100_000,
-                     '{"nodes": [1]}', '{"nodes": []}', '{"nodes": [{"id": "a"}]}',
-                     '{"edges": [1]}', '{"zones": [{"id": "a", "label": "A"}]}',
-                     '{"nodes": [{"id": "a", "title": "A"}], "edges": [{"source": "a"}]}',
-                     '{"flow": {"nodes": [1]}}', '{"flow": {"edges": []}}',
-                     '{"flow": {"nodes": [{"id": "a", "label": "A", "kind": "oval"}]}}'):
+        for text in (
+            "",
+            "{",
+            "[]",
+            "1",
+            '{"nodes": {}}',
+            '{"edges": 1}',
+            '{"zones": "a"}',
+            '{"flow": []}',
+            '{"flow": {"nodes": 1}}',
+            "[" * 100_000,
+            '{"nodes": [1]}',
+            '{"nodes": []}',
+            '{"nodes": [{"id": "a"}]}',
+            '{"edges": [1]}',
+            '{"zones": [{"id": "a", "label": "A"}]}',
+            '{"nodes": [{"id": "a", "title": "A"}], "edges": [{"source": "a"}]}',
+            '{"flow": {"nodes": [1]}}',
+            '{"flow": {"edges": []}}',
+            '{"flow": {"nodes": [{"id": "a", "label": "A", "kind": "oval"}]}}',
+        ):
             with self.subTest(text[:20]):
                 self.path.write_text(text, encoding="utf-8")
                 with self.assertRaises(ValueError):
@@ -262,6 +305,7 @@ class LoadTests(unittest.TestCase):
             if os.name != "nt":
                 raise
             import _winapi
+
             _winapi.CreateJunction(str(self.root), str(self.path))
         with self.assertRaisesRegex(ValueError, "link"):
             load_arch_spec(self.root)
@@ -287,12 +331,14 @@ class ArchitectureTests(PanelTestCase):
         self.assertEqual((by_id["area:core"].column, by_id["area:core"].kind), (1, "focal"))
         self.assertEqual((by_id["area:db"].column, by_id["area:db"].kind), (3, "store"))
         subsystems = [node for node in diagram.nodes if node.zone == "subsystems"]
-        self.assertEqual([node.title for node in subsystems],
-                         ["alpha", "beta", "delta", "3 more areas"])
+        self.assertEqual(
+            [node.title for node in subsystems], ["alpha", "beta", "delta", "3 more areas"]
+        )
         self.assertEqual(subsystems[-1].area, "")
         self.assertEqual({node.column for node in subsystems}, {2})
-        self.assertEqual([zone.id for zone in diagram.zones],
-                         ["subsystems", "foundations", "external"])
+        self.assertEqual(
+            [zone.id for zone in diagram.zones], ["subsystems", "foundations", "external"]
+        )
 
     def test_every_automatic_edge_is_in_the_graph(self):
         labels = {(edge.source, edge.target): edge.label for edge in self.build().edges}
@@ -304,26 +350,36 @@ class ArchitectureTests(PanelTestCase):
 
     def test_third_party_packages_without_the_standard_library(self):
         packages = [n for n in self.build().nodes if n.zone == "external"]
-        self.assertEqual([(n.title, n.subtitle) for n in packages], [
-            ("requests", "Imported by 7 files"), ("2 more packages", "Imported by 2 files")])
+        self.assertEqual(
+            [(n.title, n.subtitle) for n in packages],
+            [("requests", "Imported by 7 files"), ("2 more packages", "Imported by 2 files")],
+        )
 
     def test_actor_where_no_area_is_the_entry(self):
         graph = graph_of({"web.py": ("controller", [])}, flows=[("http_route", "web.py")] * 2)
         diagram = build_architecture_diagram(graph, build_map(graph))
         self.assertEqual([node.title for node in diagram.nodes], ["HTTP clients", "web.py"])
-        self.assertEqual(diagram.edges, (
-            ArchEdge("actor:http_route", "area:web.py", "2 routes"),))
+        self.assertEqual(diagram.edges, (ArchEdge("actor:http_route", "area:web.py", "2 routes"),))
 
     def test_other_graphs(self):
         empty = RepoGraph("x")
-        self.assertIn("No Python files", render_architecture_panel(
-            build_architecture_diagram(empty, build_map(empty))))
+        self.assertIn(
+            "No Python files",
+            render_architecture_panel(build_architecture_diagram(empty, build_map(empty))),
+        )
         # A map that does not belong to the graph still shows what it says itself.
-        self.assertEqual([n.title for n in build_architecture_diagram(empty, self.map).nodes
-                          if n.kind == "focal"], ["core"])
+        self.assertEqual(
+            [
+                n.title
+                for n in build_architecture_diagram(empty, self.map).nodes
+                if n.kind == "focal"
+            ],
+            ["core"],
+        )
         storage = graph_of({"a.py": ("storage", []), "b.py": ("storage", [])})
-        self.check_panel(render_architecture_panel(
-            build_architecture_diagram(storage, build_map(storage))))
+        self.check_panel(
+            render_architecture_panel(build_architecture_diagram(storage, build_map(storage)))
+        )
 
     def test_focus_of_the_story_is_the_core(self):
         focused = replace(self.map, focus="beta")
@@ -333,8 +389,9 @@ class ArchitectureTests(PanelTestCase):
     def test_blueprint(self):
         diagram = self.build(BLUEPRINT)
         self.assertEqual(diagram.source, "blueprint")
-        self.assertEqual(diagram.nodes[1], ArchNode(
-            "api", "Gateway", badge="API", step="1", area="core"))
+        self.assertEqual(
+            diagram.nodes[1], ArchNode("api", "Gateway", badge="API", step="1", area="core")
+        )
         self.assertEqual(diagram.edges[2], ArchEdge("core", "job", "enqueues", "async"))
         self.assertEqual(diagram.zones[0], ArchZone("app", "App tier"))
         with self.assertRaises(FrozenInstanceError):
@@ -345,15 +402,23 @@ class ArchitectureTests(PanelTestCase):
     def test_refuses_invalid_blueprints(self):
         node = {"id": "a", "title": "A"}
         for spec in (
-                {"nodes": []}, {"nodes": [1]}, {"nodes": [{"id": "a"}]}, {"nodes": [node, node]},
-                {"nodes": [{**node, "title": "a\nb"}]}, {"nodes": [{**node, "badge": 1}]},
-                {"nodes": [{**node, "zone": "gone"}]}, {"nodes": [{**node, "column": -1}]},
-                {"nodes": [{**node, "column": True}]}, {"nodes": [{**node, "colour": "red"}]},
-                {"nodes": [{**node, "step": 1.5}]},
-                {"nodes": [{"id": str(i), "title": "A"} for i in range(41)]},
-                {"nodes": [node], "edges": [{"source": "a", "target": "b"}]},
-                {"nodes": [node], "edges": [{"source": "a", "target": "a"}]},
-                {"nodes": [node], "edges": [{"source": [], "target": "a"}]}, []):
+            {"nodes": []},
+            {"nodes": [1]},
+            {"nodes": [{"id": "a"}]},
+            {"nodes": [node, node]},
+            {"nodes": [{**node, "title": "a\nb"}]},
+            {"nodes": [{**node, "badge": 1}]},
+            {"nodes": [{**node, "zone": "gone"}]},
+            {"nodes": [{**node, "column": -1}]},
+            {"nodes": [{**node, "column": True}]},
+            {"nodes": [{**node, "colour": "red"}]},
+            {"nodes": [{**node, "step": 1.5}]},
+            {"nodes": [{"id": str(i), "title": "A"} for i in range(41)]},
+            {"nodes": [node], "edges": [{"source": "a", "target": "b"}]},
+            {"nodes": [node], "edges": [{"source": "a", "target": "a"}]},
+            {"nodes": [node], "edges": [{"source": [], "target": "a"}]},
+            [],
+        ):
             with self.subTest(spec), self.assertRaises(ValueError):
                 self.build(spec)
 
@@ -363,8 +428,9 @@ class ArchitectureTests(PanelTestCase):
                 panel = render_architecture_panel(self.build(spec))
                 self.assertEqual(panel, render_architecture_panel(self.build(spec)))
                 parsed = self.check_panel(panel)
-                _, _, width, height = map(float, next(
-                    a["viewbox"] for a in parsed.having("viewbox")).split())
+                _, _, width, height = map(
+                    float, next(a["viewbox"] for a in parsed.having("viewbox")).split()
+                )
                 self.assertGreater(width, height)
                 for name in ("a-zone", "a-badge", "d-pill", "d-head"):
                     self.assertIn(f'class="{name}"', panel)
@@ -376,83 +442,120 @@ class ArchitectureTests(PanelTestCase):
         self.assertIn(">02</text>", panel)
 
     def test_untrusted_text_is_escaped(self):
-        nodes = tuple(ArchNode(f"{EVIL}{i}", EVIL, EVIL, EVIL, EVIL, EVIL, EVIL, EVIL)
-                      for i in range(2))
-        panel = render_architecture_panel(ArchitectureDiagram(
-            nodes, (ArchEdge(nodes[0].id, nodes[1].id, EVIL, EVIL),), (ArchZone(EVIL, EVIL),)))
+        nodes = tuple(
+            ArchNode(f"{EVIL}{i}", EVIL, EVIL, EVIL, EVIL, EVIL, EVIL, EVIL) for i in range(2)
+        )
+        panel = render_architecture_panel(
+            ArchitectureDiagram(
+                nodes, (ArchEdge(nodes[0].id, nodes[1].id, EVIL, EVIL),), (ArchZone(EVIL, EVIL),)
+            )
+        )
         parsed = self.check_panel(panel)
         self.assertEqual({a["data-area"] for a in parsed.having("data-area")}, {EVIL})
 
     def test_a_long_chain_is_no_tower(self):
         names = [str(i) for i in range(7)]
-        edges = [{"source": a, "target": b} for a, b in zip(names, names[1:])]
+        edges = [{"source": a, "target": b} for a, b in zip(names, names[1:], strict=False)]
         diagram = self.build({"nodes": [{"id": n, "title": n} for n in names], "edges": edges})
         self.assertEqual(len(set(arch_view._columns(diagram).values())), 4)
 
     def test_lines_that_swap_rows_do_not_overlap(self):
-        nodes = tuple(ArchNode(name, name, column=column)
-                      for name, column in (("a", 0), ("b", 0), ("c", 1), ("d", 1)))
-        layout = arch_view._place(ArchitectureDiagram(
-            nodes, (ArchEdge("a", "d"), ArchEdge("b", "c")), ()))
-        lines = [[(r.source.x + 208, r.start), (r.lanes[1], r.start), (r.lanes[1], r.end),
-                  (r.target.x, r.end)] for r in layout.routes]
+        nodes = tuple(
+            ArchNode(name, name, column=column)
+            for name, column in (("a", 0), ("b", 0), ("c", 1), ("d", 1))
+        )
+        layout = arch_view._place(
+            ArchitectureDiagram(nodes, (ArchEdge("a", "d"), ArchEdge("b", "c")), ())
+        )
+        lines = [
+            [
+                (r.source.x + 208, r.start),
+                (r.lanes[1], r.start),
+                (r.lanes[1], r.end),
+                (r.target.x, r.end),
+            ]
+            for r in layout.routes
+        ]
         check_lines(self, [], lines)
 
     def test_labels_of_sixteen_characters_are_whole(self):
         labels = ("DIFF + MCP READ", "SIXTEEN LETTERS!")
         for columns in ((0, 1), (1, 0), (0, 2), (2, 0), (0, 0)):
-            for edges in ((ArchEdge("a", "b", labels[0]),),
-                          (ArchEdge("a", "b", labels[0]), ArchEdge("b", "a", labels[1]))):
-                nodes = tuple(ArchNode(name, name, column=column)
-                              for name, column in zip("abc", (*columns, 1)))
+            for edges in (
+                (ArchEdge("a", "b", labels[0]),),
+                (ArchEdge("a", "b", labels[0]), ArchEdge("b", "a", labels[1])),
+            ):
+                nodes = tuple(
+                    ArchNode(name, name, column=column)
+                    for name, column in zip("abc", (*columns, 1), strict=False)
+                )
                 with self.subTest(columns=columns, edges=len(edges)):
                     panel = render_architecture_panel(ArchitectureDiagram(nodes, edges, ()))
                     self.check_panel(panel)
                     self.assertNotIn("…", panel)
-                    pills = [tuple(map(float, found)) for found in re.findall(
-                        r'class="d-pill" x="([-\d.]+)" y="([-\d.]+)" width="(\d+)"', panel)]
+                    pills = [
+                        tuple(map(float, found))
+                        for found in re.findall(
+                            r'class="d-pill" x="([-\d.]+)" y="([-\d.]+)" width="(\d+)"', panel
+                        )
+                    ]
                     self.assertEqual(len(pills), len(edges))
-                    for (x, y, width), (x2, y2, width2) in zip(pills, pills[1:]):
+                    for (x, y, width), (x2, y2, width2) in zip(pills, pills[1:], strict=False):
                         self.assertFalse(x < x2 + width2 and x2 < x + width and abs(y - y2) < 16)
 
     def test_a_line_back_arrives_on_the_right(self):
-        nodes = tuple(ArchNode(name, name, column=column) for name, column in (
-            ("owner", 0), ("other", 0), ("core", 1), ("side", 1), ("end", 2)))
-        edges = (ArchEdge("owner", "core", "asks"), ArchEdge("core", "owner", "answers"),
-                 ArchEdge("side", "owner", "tells"), ArchEdge("other", "side", "asks"),
-                 ArchEdge("core", "end", "ends"), ArchEdge("end", "owner", "reports"))
+        nodes = tuple(
+            ArchNode(name, name, column=column)
+            for name, column in (("owner", 0), ("other", 0), ("core", 1), ("side", 1), ("end", 2))
+        )
+        edges = (
+            ArchEdge("owner", "core", "asks"),
+            ArchEdge("core", "owner", "answers"),
+            ArchEdge("side", "owner", "tells"),
+            ArchEdge("other", "side", "asks"),
+            ArchEdge("core", "end", "ends"),
+            ArchEdge("end", "owner", "reports"),
+        )
         diagram = ArchitectureDiagram(nodes, edges, ())
         with mock.patch.object(arch_view, "_arrow", wraps=arch_view._arrow) as arrow:
             self.check_panel(render_architecture_panel(diagram))
-        lines = [call.args[0] for call in arrow.call_args_list][:len(edges)]
+        lines = [call.args[0] for call in arrow.call_args_list][: len(edges)]
         layout = arch_view._place(diagram)
         check_lines(self, [(b.x, b.y, b.x + 208, b.y + b.height) for b in layout.boxes], lines)
         boxes = {box.node.id: box for box in layout.boxes}
         owner = boxes["owner"]
-        for edge, points in zip(edges, lines):
+        for edge, points in zip(edges, lines, strict=False):
             self.assertGreaterEqual(min(x for x, _ in points), owner.x + 208)
             if edge.target == "owner":
                 self.assertEqual(points[-1][0], owner.x + 208)
                 self.assertEqual(points[0][0], boxes[edge.source].x)
                 if edge.source != "end":  # between neighbours, it stays in the gap
                     self.assertLessEqual(max(x for x, _ in points), boxes["core"].x)
-                    self.assertLess(max(y for _, y in points), max(
-                        box.y + box.height for box in layout.boxes))
+                    self.assertLess(
+                        max(y for _, y in points), max(box.y + box.height for box in layout.boxes)
+                    )
 
     def test_lines_stay_clear_of_boxes_and_each_other(self):
         for seed in range(60):
             rng = random.Random(seed)
             names = [str(i) for i in range(rng.randint(2, 9))]
-            nodes = tuple(ArchNode(n, n, zone=rng.choice(["", "x", "y"]),
-                                   column=rng.choice([None, 0, 1, 2, 3])) for n in names)
+            nodes = tuple(
+                ArchNode(
+                    n, n, zone=rng.choice(["", "x", "y"]), column=rng.choice([None, 0, 1, 2, 3])
+                )
+                for n in names
+            )
             edges = tuple(ArchEdge(*rng.sample(names, 2), "label") for _ in range(9))
-            with self.subTest(seed), mock.patch.object(
-                    arch_view, "_arrow", wraps=arch_view._arrow) as arrow:
+            with (
+                self.subTest(seed),
+                mock.patch.object(arch_view, "_arrow", wraps=arch_view._arrow) as arrow,
+            ):
                 diagram = ArchitectureDiagram(nodes, edges, ())
                 self.check_panel(render_architecture_panel(diagram))
-                boxes = [(b.x, b.y, b.x + 208, b.y + b.height)
-                         for b in arch_view._place(diagram).boxes]
-                lines = [call.args[0] for call in arrow.call_args_list][:len(edges)]
+                boxes = [
+                    (b.x, b.y, b.x + 208, b.y + b.height) for b in arch_view._place(diagram).boxes
+                ]
+                lines = [call.args[0] for call in arrow.call_args_list][: len(edges)]
                 check_lines(self, boxes, lines)
 
 
@@ -460,12 +563,13 @@ def check_lines(test, boxes, lines):
     """No line passes through a box, and no two lines share a part."""
     parts = []
     for index, points in enumerate(lines):
-        for (x1, y1), (x2, y2) in zip(points, points[1:]):
+        for (x1, y1), (x2, y2) in zip(points, points[1:], strict=False):
             test.assertTrue(x1 == x2 or y1 == y2)
             low_x, high_x, low_y, high_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
             for left, top, right, bottom in boxes:
-                test.assertFalse(low_x < right and high_x > left
-                                 and low_y < bottom and high_y > top)
+                test.assertFalse(
+                    low_x < right and high_x > left and low_y < bottom and high_y > top
+                )
             for other, a, b, c, d in parts:
                 if other == index:
                     continue
@@ -479,53 +583,93 @@ class FlowchartTests(PanelTestCase):
     def test_story_steps_with_branches(self):
         diagram = build_flowchart(ROUTE)
         self.assertEqual((diagram.source, diagram.note), ("story", "Told by a story."))
-        self.assertEqual([(n.label, n.kind, n.area) for n in diagram.nodes], [
-            ("Check", "start", ""), ("Is it valid?", "decision", ""), ("Build", "step", ""),
-            ("Write", "decision", ""), ("Done", "end", ""), ("Refused", "stop", "")])
-        self.assertEqual([(e.source, e.target, e.label, e.kind) for e in diagram.edges], [
-            ("step-1", "check-1", "", "happy"), ("check-1", "step-2", "Continue", "happy"),
-            ("step-2", "step-3", "", "happy"), ("step-3", "step-4", "Continue", "happy"),
-            ("check-1", "stop-1", "Stop", "stop"), ("step-3", "step-1", "Loop", "loop")])
+        self.assertEqual(
+            [(n.label, n.kind, n.area) for n in diagram.nodes],
+            [
+                ("Check", "start", ""),
+                ("Is it valid?", "decision", ""),
+                ("Build", "step", ""),
+                ("Write", "decision", ""),
+                ("Done", "end", ""),
+                ("Refused", "stop", ""),
+            ],
+        )
+        self.assertEqual(
+            [(e.source, e.target, e.label, e.kind) for e in diagram.edges],
+            [
+                ("step-1", "check-1", "", "happy"),
+                ("check-1", "step-2", "Continue", "happy"),
+                ("step-2", "step-3", "", "happy"),
+                ("step-3", "step-4", "Continue", "happy"),
+                ("check-1", "stop-1", "Stop", "stop"),
+                ("step-3", "step-1", "Loop", "loop"),
+            ],
+        )
 
     def test_only_a_step_with_two_ways_on_is_a_decision(self):
         def kinds(*steps):
             diagram = build_flowchart(MainRouteView("story", (), "", steps, ""))
             return [(node.label, node.kind) for node in diagram.nodes]
+
         self.assertEqual(
             kinds(RouteStep("A", "Reads"), RouteStep("B", "Valid?", "Bad"), RouteStep("C")),
-            [("A", "start"), ("B", "decision"), ("C", "end"), ("Bad", "stop")])
+            [("A", "start"), ("B", "decision"), ("C", "end"), ("Bad", "stop")],
+        )
         # The last step does not go on. A start without a detail decides under its label.
-        self.assertEqual(kinds(RouteStep("A", "", "Bad"), RouteStep("B", "Ready?", "Worse")),
-                         [("A", "start"), ("A", "decision"), ("B", "end"),
-                          ("Bad", "stop"), ("Worse", "stop")])
-        self.assertEqual(kinds(RouteStep("A"), RouteStep("B", loop_to="Gone"), RouteStep("C")),
-                         [("A", "start"), ("B", "step"), ("C", "end")])
+        self.assertEqual(
+            kinds(RouteStep("A", "", "Bad"), RouteStep("B", "Ready?", "Worse")),
+            [("A", "start"), ("A", "decision"), ("B", "end"), ("Bad", "stop"), ("Worse", "stop")],
+        )
+        self.assertEqual(
+            kinds(RouteStep("A"), RouteStep("B", loop_to="Gone"), RouteStep("C")),
+            [("A", "start"), ("B", "step"), ("C", "end")],
+        )
 
     def test_a_first_step_without_a_detail_can_decide(self):
         onward = [("step-1", "check-1", "", "happy"), ("check-1", "step-2", "Continue", "happy")]
         stop = ("check-1", "stop-1", "Stop", "stop")
         loop = ("check-1", "step-1", "Loop", "loop")
-        for step, branches in ((RouteStep("A", "", "Bad"), [stop]),
-                               (RouteStep("A", loop_to="A"), [loop]),
-                               (RouteStep("A", "", "Bad", "A"), [stop, loop])):
+        for step, branches in (
+            (RouteStep("A", "", "Bad"), [stop]),
+            (RouteStep("A", loop_to="A"), [loop]),
+            (RouteStep("A", "", "Bad", "A"), [stop, loop]),
+        ):
             with self.subTest(step):
-                diagram = build_flowchart(MainRouteView("story", (), "", (step, RouteStep("B")), ""))
-                self.assertEqual([(n.label, n.kind) for n in diagram.nodes[:3]],
-                                 [("A", "start"), ("A", "decision"), ("B", "end")])
-                self.assertEqual([(e.source, e.target, e.label, e.kind) for e in diagram.edges],
-                                 onward + branches)
+                diagram = build_flowchart(
+                    MainRouteView("story", (), "", (step, RouteStep("B")), "")
+                )
+                self.assertEqual(
+                    [(n.label, n.kind) for n in diagram.nodes[:3]],
+                    [("A", "start"), ("A", "decision"), ("B", "end")],
+                )
+                self.assertEqual(
+                    [(e.source, e.target, e.label, e.kind) for e in diagram.edges],
+                    onward + branches,
+                )
                 panel = render_flowchart_panel(diagram)
                 self.check_panel(panel)
-                self.assertIn("<polygon", panel[:panel.index('<div class="legend-bar">')])
+                self.assertIn("<polygon", panel[: panel.index('<div class="legend-bar">')])
                 for label in ("Continue", *(branch[2] for branch in branches)):
                     self.assertIn(f">{label}</text>", panel)
 
     def test_a_step_that_repeats_has_a_loop(self):
-        diagram = build_flowchart(MainRouteView("story", (), "", (
-            RouteStep("A"), RouteStep("B", loop_to="B"), RouteStep("C", loop_to="C")), ""))
+        diagram = build_flowchart(
+            MainRouteView(
+                "story",
+                (),
+                "",
+                (RouteStep("A"), RouteStep("B", loop_to="B"), RouteStep("C", loop_to="C")),
+                "",
+            )
+        )
         loops = [edge for edge in diagram.edges if edge.kind == "loop"]
-        self.assertEqual(loops, [FlowEdge("step-2", "step-2", "Loop", "loop"),
-                                 FlowEdge("step-3", "step-3", "Loop", "loop")])
+        self.assertEqual(
+            loops,
+            [
+                FlowEdge("step-2", "step-2", "Loop", "loop"),
+                FlowEdge("step-3", "step-3", "Loop", "loop"),
+            ],
+        )
         self.assertEqual(diagram.note, "")
         panel = render_flowchart_panel(diagram)
         self.check_panel(panel)
@@ -541,10 +685,12 @@ class FlowchartTests(PanelTestCase):
         route = build_atlas_views(graph, build_map(graph)).main_route
         diagram = build_flowchart(route)
         self.assertEqual(diagram.source, "automatic")
-        self.assertEqual([node.label for node in diagram.nodes],
-                         [step.label for step in route.steps])
-        self.assertEqual([node.area for node in diagram.nodes],
-                         [step.label for step in route.steps])
+        self.assertEqual(
+            [node.label for node in diagram.nodes], [step.label for step in route.steps]
+        )
+        self.assertEqual(
+            [node.area for node in diagram.nodes], [step.label for step in route.steps]
+        )
 
     def test_nothing_is_made_up(self):
         empty = build_flowchart(MainRouteView("automatic", (), "", (), "No entrypoint."))
@@ -552,12 +698,14 @@ class FlowchartTests(PanelTestCase):
         panel = render_flowchart_panel(empty)
         self.check_panel(panel)
         self.assertIn("No entrypoint.", panel)
-        lost = build_flowchart(MainRouteView("story", (), "", (
-            RouteStep("A", loop_to="Gone"), RouteStep("B")), ""))
+        lost = build_flowchart(
+            MainRouteView("story", (), "", (RouteStep("A", loop_to="Gone"), RouteStep("B")), "")
+        )
         self.assertEqual([edge.kind for edge in lost.edges], ["happy"])
         self.assertEqual(lost.note, "“A” can go back to “Gone”, which is not one of the steps.")
-        told = {text for step in ROUTE.steps for text in (step.label, step.detail,
-                                                          step.stop_reason)}
+        told = {
+            text for step in ROUTE.steps for text in (step.label, step.detail, step.stop_reason)
+        }
         self.assertLessEqual({node.label for node in build_flowchart(ROUTE).nodes}, told)
 
     def test_blueprint(self):
@@ -570,11 +718,19 @@ class FlowchartTests(PanelTestCase):
 
     def test_refuses_invalid_blueprints(self):
         node = {"id": "a", "label": "A"}
-        for flow in ([], {"nodes": []}, {"nodes": [{"id": "a"}]}, {"nodes": [node, node]},
-                     {"nodes": [{**node, "kind": "oval"}]}, {"nodes": [{**node, "kind": []}]},
-                     {"nodes": [node], "edges": [{"source": "a", "target": "b"}]},
-                     {"nodes": [node, {**node, "id": "b"}],
-                      "edges": [{"source": "a", "target": "b", "kind": "primary"}]}):
+        for flow in (
+            [],
+            {"nodes": []},
+            {"nodes": [{"id": "a"}]},
+            {"nodes": [node, node]},
+            {"nodes": [{**node, "kind": "oval"}]},
+            {"nodes": [{**node, "kind": []}]},
+            {"nodes": [node], "edges": [{"source": "a", "target": "b"}]},
+            {
+                "nodes": [node, {**node, "id": "b"}],
+                "edges": [{"source": "a", "target": "b", "kind": "primary"}],
+            },
+        ):
             with self.subTest(flow), self.assertRaises(ValueError):
                 build_flowchart(ROUTE, arch_spec=blueprint(flow=flow))
 
@@ -582,7 +738,7 @@ class FlowchartTests(PanelTestCase):
         panel = render_flowchart_panel(build_flowchart(ROUTE, arch_spec=BLUEPRINT))
         parsed = self.check_panel(panel)
         self.assertIn("Legend · Shape carries type", panel)
-        drawing = _Tags(panel[panel.index("<svg"):panel.index('<p class="f-note">')])
+        drawing = _Tags(panel[panel.index("<svg") : panel.index('<p class="f-note">')])
         boxes = [(tag, a) for tag, a in drawing.tags if a.get("class") == "d-box"]
         self.assertEqual([tag for tag, _ in boxes], ["rect", "polygon", "rect", "rect", "rect"])
         ovals = [a for tag, a in boxes if "rx" in a]
@@ -595,20 +751,26 @@ class FlowchartTests(PanelTestCase):
         self.assertEqual([a["data-area"] for a in parsed.having("data-area")], ["core"])
         automatic = render_flowchart_panel(build_flowchart(ROUTE))
         self.check_panel(automatic)
-        drawing = _Tags(automatic[automatic.index("<svg"):automatic.index('<p class="f-note">')])
-        self.assertEqual([tag for tag, a in drawing.tags if a.get("class") == "d-box"],
-                         ["rect", "polygon", "rect", "polygon", "rect", "rect"])
+        drawing = _Tags(automatic[automatic.index("<svg") : automatic.index('<p class="f-note">')])
+        self.assertEqual(
+            [tag for tag, a in drawing.tags if a.get("class") == "d-box"],
+            ["rect", "polygon", "rect", "polygon", "rect", "rect"],
+        )
         for label in ("Continue", "Stop", "Loop"):
             self.assertIn(f">{label}</text>", automatic)
 
     def test_subtitles_of_thirty_six_characters_are_whole(self):
-        for subtitle in ("tests · docs · diff guard", "rw merge preview -> base branch",
-                         "abcdefghi " * 3 + "abcdef"):
+        for subtitle in (
+            "tests · docs · diff guard",
+            "rw merge preview -> base branch",
+            "abcdefghi " * 3 + "abcdef",
+        ):
             for label in ("Checks pass?", "Do the independent checks pass?"):
                 for kind in flow_view.NODE_KINDS:
                     with self.subTest(subtitle=subtitle, label=label, kind=kind):
-                        panel = render_flowchart_panel(FlowchartDiagram(
-                            (FlowNode("a", label, subtitle, kind),), ()))
+                        panel = render_flowchart_panel(
+                            FlowchartDiagram((FlowNode("a", label, subtitle, kind),), ())
+                        )
                         self.check_panel(panel)
                         self.assertNotIn("…", panel)
                         if label == "Checks pass?":
@@ -632,14 +794,19 @@ class FlowchartTests(PanelTestCase):
                         if subtitle == name:
                             self.assertEqual(shown, [name])
                         if len(label) < 40:
-                            self.assertEqual(" ".join(
-                                line for style, _, line in lines if style == "d-title"), label)
+                            self.assertEqual(
+                                " ".join(line for style, _, line in lines if style == "d-title"),
+                                label,
+                            )
 
     def test_a_long_word_goes_on_after_a_separator(self):
-        self.assertEqual(flow_view._wrap("check_workspace_permissions.py", 120, 12, 2),
-                         (["check_workspace_", "permissions.py"], True))
-        self.assertEqual(flow_view._wrap("in " + "x" * 12, 60, 12, 2),
-                         (["in xxxxxx", "xxxxxx"], True))
+        self.assertEqual(
+            flow_view._wrap("check_workspace_permissions.py", 120, 12, 2),
+            (["check_workspace_", "permissions.py"], True),
+        )
+        self.assertEqual(
+            flow_view._wrap("in " + "x" * 12, 60, 12, 2), (["in xxxxxx", "xxxxxx"], True)
+        )
         self.assertEqual(flow_view._wrap("abc", 1, 12, 2), (["…"], False))
 
     def test_text_stays_inside_the_shapes(self):
@@ -655,10 +822,15 @@ class FlowchartTests(PanelTestCase):
                     self.assertLess(_text_width(line, size) / 2, shape.reach(corner))
 
     def test_untrusted_text_is_escaped(self):
-        nodes = tuple(FlowNode(str(i), EVIL, EVIL, kind, EVIL)
-                      for i, kind in enumerate((*flow_view.NODE_KINDS, EVIL)))
-        panel = render_flowchart_panel(FlowchartDiagram(
-            nodes, (FlowEdge("0", "1", EVIL, EVIL), FlowEdge("0", "gone")), EVIL, EVIL))
+        nodes = tuple(
+            FlowNode(str(i), EVIL, EVIL, kind, EVIL)
+            for i, kind in enumerate((*flow_view.NODE_KINDS, EVIL))
+        )
+        panel = render_flowchart_panel(
+            FlowchartDiagram(
+                nodes, (FlowEdge("0", "1", EVIL, EVIL), FlowEdge("0", "gone")), EVIL, EVIL
+            )
+        )
         parsed = self.check_panel(panel)
         self.assertEqual({a["data-area"] for a in parsed.having("data-area")}, {EVIL})
 
@@ -667,16 +839,22 @@ class FlowchartTests(PanelTestCase):
             rng = random.Random(seed)
             names = [str(i) for i in range(rng.randint(2, 9))]
             nodes = tuple(FlowNode(n, n) for n in names)
-            edges = tuple(FlowEdge(*rng.sample(names, 2), "label",
-                                   rng.choice(flow_view.EDGE_KINDS)) for _ in range(5))
+            edges = tuple(
+                FlowEdge(*rng.sample(names, 2), "label", rng.choice(flow_view.EDGE_KINDS))
+                for _ in range(5)
+            )
             if seed % 2:
                 edges += (FlowEdge(names[0], names[0], "again", "loop"),)
             with self.subTest(seed):
                 diagram = FlowchartDiagram(nodes, edges)
                 self.check_panel(render_flowchart_panel(diagram))
                 _, _, shapes, routes = flow_view._place(diagram)
-                sides = [n for r in routes if r.way == "around"
-                         for n in ((r.source.row, r.leaves), (r.target.row, r.arrives))]
+                sides = [
+                    n
+                    for r in routes
+                    if r.way == "around"
+                    for n in ((r.source.row, r.leaves), (r.target.row, r.arrives))
+                ]
                 if any(sides.count(side) > 4 for side in sides):
                     continue  # more lines than there is room for at one node
                 boxes = [(s.x - 160, s.y - 40, s.x + 160, s.y + 40) for s in shapes]

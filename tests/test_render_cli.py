@@ -60,8 +60,15 @@ def sample_graph():
             Dependency("app_end", "app.api"),
         ),
         cycles=(("app.api", "app.end"),),
-        flows=(Flow("http_route", "GET /u/<id>", "app.api", "app.api:get",
-                    ("app.api:get", "app.end:load")),),
+        flows=(
+            Flow(
+                "http_route",
+                "GET /u/<id>",
+                "app.api",
+                "app.api:get",
+                ("app.api:get", "app.end:load"),
+            ),
+        ),
         parse_errors=(ParseError("bad.py", "SyntaxError: <oops>"),),
     )
 
@@ -99,8 +106,11 @@ def tab_names(document):
 
 
 def panel(document, key):
-    return re.search(rf'<section role="tabpanel" id="panel-{key}".*?'
-                     r'(?=<section role="tabpanel"|</main>)', document, re.DOTALL)[0]
+    return re.search(
+        rf'<section role="tabpanel" id="panel-{key}".*?' r'(?=<section role="tabpanel"|</main>)',
+        document,
+        re.DOTALL,
+    )[0]
 
 
 def title_of(document):
@@ -124,8 +134,11 @@ class TestMermaid(unittest.TestCase):
 
     def test_ids_are_sanitized_and_distinct(self):
         for graph in (sample_graph(), hostile_graph()):
-            for render in (render_architecture_mermaid, render_flow_mermaid,
-                           render_dependency_mermaid):
+            for render in (
+                render_architecture_mermaid,
+                render_flow_mermaid,
+                render_dependency_mermaid,
+            ):
                 ids = node_ids(render(graph))
                 self.assertTrue(ids)
                 self.assertEqual(len(ids), len(set(ids)))
@@ -141,8 +154,7 @@ class TestMermaid(unittest.TestCase):
         self.assertIn("linkStyle 0,1 ", source)
 
     def test_labels_cannot_break_out(self):
-        for render in (render_architecture_mermaid, render_flow_mermaid,
-                       render_dependency_mermaid):
+        for render in (render_architecture_mermaid, render_flow_mermaid, render_dependency_mermaid):
             source = render(hostile_graph())
             for forbidden in ("<script", "`", "%%", 'alert("'):
                 self.assertNotIn(forbidden, source)
@@ -157,8 +169,13 @@ class TestMermaid(unittest.TestCase):
 class TestReports(unittest.TestCase):
     def test_markdown_metrics_and_blocks(self):
         text = render_markdown(sample_graph())
-        for row in ("| modules | 3 |", "| deps | 3 |", "| cycles | 1 |",
-                    "| entrypoints | 1 |", "| parse_errors | 1 |"):
+        for row in (
+            "| modules | 3 |",
+            "| deps | 3 |",
+            "| cycles | 1 |",
+            "| entrypoints | 1 |",
+            "| parse_errors | 1 |",
+        ):
             self.assertIn(row, text)
         self.assertEqual(text.count("```mermaid\n"), 3)
 
@@ -181,9 +198,13 @@ class TestReports(unittest.TestCase):
         document = render_html(sample_graph())
         self.assertEqual(tab_names(document), ALL_TABS)
         tabs = [a for _, a in Tags(document).tags if a.get("role") == "tab"]
-        self.assertEqual([(a["id"], a["aria-controls"]) for a in tabs], [
-            (f"tab-{key}", f"panel-{key}")
-            for key in ("arch", "route", "map", "areas", "health", "index")])
+        self.assertEqual(
+            [(a["id"], a["aria-controls"]) for a in tabs],
+            [
+                (f"tab-{key}", f"panel-{key}")
+                for key in ("arch", "route", "map", "areas", "health", "index")
+            ],
+        )
         self.assertEqual([a["aria-selected"] for a in tabs], ["true"] + ["false"] * 5)
         self.assertIn('data-start="tab-arch"', document)
         # The separator stands between the overview and the pages for developers.
@@ -210,23 +231,28 @@ class TestStandalone(unittest.TestCase):
 
 def dense_graph():
     names = [f"pkg{i % 3}.module_{i}" for i in range(12)]
-    pairs = [(s, t) for i, s in enumerate(names) for j, t in enumerate(names)
-             if (i * 5 + j * 3) % 7 == 0]
+    pairs = [
+        (s, t) for i, s in enumerate(names) for j, t in enumerate(names) if (i * 5 + j * 3) % 7 == 0
+    ]
     return RepoGraph(
         repo_root="/tmp/dense",
-        modules=tuple(Module(n, f"{n}.py", n[:4], ("service", "model")[i % 2])
-                      for i, n in enumerate(names)),
+        modules=tuple(
+            Module(n, f"{n}.py", n[:4], ("service", "model")[i % 2]) for i, n in enumerate(names)
+        ),
         dependencies=tuple(Dependency(s, t) for s, t in pairs),
         cycles=(tuple(names[:4]),),
-        flows=tuple(Flow("http_route", "GET /" + "x" * i, n, n, (n, n))
-                    for i, n in enumerate(names)))
+        flows=tuple(
+            Flow("http_route", "GET /" + "x" * i, n, n, (n, n)) for i, n in enumerate(names)
+        ),
+    )
 
 
 DEMO = {
     "pkg/__init__.py": "",
     "pkg/cli.py": (
         '"""Command line."""\nfrom pkg.core import run\n'
-        "def main():\n    run.go()\nif __name__ == '__main__':\n    main()\n"),
+        "def main():\n    run.go()\nif __name__ == '__main__':\n    main()\n"
+    ),
     "pkg/core/__init__.py": '"""Does the <b>work</b>."""\n',
     "pkg/core/run.py": "from pkg.store import disk\ndef go():\n    disk.save()\n",
     "pkg/core/extra.py": "VALUE = 1\n",
@@ -237,12 +263,18 @@ DEMO = {
 
 
 BLUEPRINT = {
-    "nodes": [{"id": "a", "title": "Front door", "area": "core"},
-              {"id": "b", "title": "Cellar", "area": "nowhere"}],
+    "nodes": [
+        {"id": "a", "title": "Front door", "area": "core"},
+        {"id": "b", "title": "Cellar", "area": "nowhere"},
+    ],
     "edges": [{"source": "a", "target": "b"}],
-    "flow": {"nodes": [{"id": "x", "label": "Knock", "kind": "start", "area": "core"},
-                       {"id": "y", "label": "Enter", "kind": "end", "area": "nowhere"}],
-             "edges": [{"source": "x", "target": "y", "kind": "happy"}]},
+    "flow": {
+        "nodes": [
+            {"id": "x", "label": "Knock", "kind": "start", "area": "core"},
+            {"id": "y", "label": "Enter", "kind": "end", "area": "nowhere"},
+        ],
+        "edges": [{"source": "x", "target": "y", "kind": "happy"}],
+    },
 }
 
 
@@ -251,7 +283,8 @@ def make_layers():
     return RepoGraph(
         "/tmp/layers",
         modules=tuple(Module(name, f"{name}.py", "", "other") for name in "abc"),
-        dependencies=(Dependency("a", "b"), Dependency("a", "c"), Dependency("b", "c")))
+        dependencies=(Dependency("a", "b"), Dependency("a", "c"), Dependency("b", "c")),
+    )
 
 
 class DemoCase(unittest.TestCase):
@@ -274,8 +307,9 @@ class DemoCase(unittest.TestCase):
         return build_atlas(self.repo, **options)["report.html"]
 
     def session(self, brief=None, **overrides):
-        return AtlasSession("s", str(self.repo), brief or AtlasBrief(),
-                            SessionOverrides(**overrides))
+        return AtlasSession(
+            "s", str(self.repo), brief or AtlasBrief(), SessionOverrides(**overrides)
+        )
 
 
 class TestViewer(DemoCase):
@@ -292,8 +326,9 @@ class TestViewer(DemoCase):
 
     def test_title_and_subtitle(self):
         self.assertEqual(title_of(self.html()), "pkg")  # of the map
-        (self.repo / "pyproject.toml").write_text('[project]\nname = "my <tool>"\n',
-                                                  encoding="utf-8")
+        (self.repo / "pyproject.toml").write_text(
+            '[project]\nname = "my <tool>"\n', encoding="utf-8"
+        )
         self.write(".atlas-story.json", {"subject": "Told", "sentence": "What it is for."})
         document = self.html()
         self.assertEqual(title_of(document), "my &lt;tool&gt;")
@@ -306,31 +341,44 @@ class TestViewer(DemoCase):
         self.assertIn(">Makes things</p>", document)
 
     def test_an_unusable_pyproject_gives_no_title(self):
-        for content in (b"[project", b"\xff", b"project = 1", b"[project]\nname = 1",
-                        b"[project]\nname = ' '", b"[tool.x]\ny = 1", b"#" * 300_000):
+        for content in (
+            b"[project",
+            b"\xff",
+            b"project = 1",
+            b"[project]\nname = 1",
+            b"[project]\nname = ' '",
+            b"[tool.x]\ny = 1",
+            b"#" * 300_000,
+        ):
             with self.subTest(content[:20]):
                 (self.repo / "pyproject.toml").write_bytes(content)
                 self.assertEqual(title_of(self.html()), "pkg")
 
     def test_a_source_folder_is_not_the_title(self):
-        graph = RepoGraph("/tmp/no-such-repo", modules=(
-            Module("src.a", "src/a.py", "src", "other"),))
+        graph = RepoGraph(
+            "/tmp/no-such-repo", modules=(Module("src.a", "src/a.py", "src", "other"),)
+        )
         self.assertEqual(build_map(graph).title, "src")
         self.assertEqual(title_of(render_html(graph)), "no-such-repo")
 
     def test_facts_and_scope(self):
         document = self.html()
-        self.assertEqual(re.findall(r'<p class="facts"[^>]*>(.*?)</p>', document), [
-            "3 areas · 6 files · 415 lines · 0 tangles"])
+        self.assertEqual(
+            re.findall(r'<p class="facts"[^>]*>(.*?)</p>', document),
+            ["3 areas · 6 files · 415 lines · 0 tangles"],
+        )
         self.assertIn('id="facts"', panel(document, "map"))
         self.assertIn("scope: package<", panel(document, "health"))
-        self.assertIn("scope: full-repo · 2 more files outside the map",
-                      panel(self.html(brief=AtlasBrief(scope="full-repo")), "health"))
+        self.assertIn(
+            "scope: full-repo · 2 more files outside the map",
+            panel(self.html(brief=AtlasBrief(scope="full-repo")), "health"),
+        )
 
     def test_diagrams_fit_the_viewport(self):
         document = self.html()
-        self.assertIn(".stage .diagram-svg { width: 100%; height: auto; max-height: 74vh; }",
-                      document)
+        self.assertIn(
+            ".stage .diagram-svg { width: 100%; height: auto; max-height: 74vh; }", document
+        )
         for key in ("arch", "route"):
             tags = [a.get("class") for _, a in Tags(panel(document, key)).tags]
             self.assertEqual((tags.count("canvas-card"), tags.count("diagram-svg")), (1, 1))
@@ -342,12 +390,17 @@ class TestViewer(DemoCase):
     def test_the_map_shrinks_with_its_frame(self):
         text = panel(self.html(), "map")
         self.assertIn("container-type: inline-size", text)
-        steps = [(int(width), float(zoom)) for width, zoom in re.findall(
-            r"@container \(max-width: (\d+)px\) \{ \.map-frame \.canvas \{ zoom: ([\d.]+);", text)]
+        steps = [
+            (int(width), float(zoom))
+            for width, zoom in re.findall(
+                r"@container \(max-width: (\d+)px\) \{ \.map-frame \.canvas \{ zoom: ([\d.]+);",
+                text,
+            )
+        ]
         self.assertEqual(steps, sorted(steps, reverse=True))
         self.assertEqual(steps[0][0], 1439)
         # Each step fits down to where the next one takes over.
-        for (_, zoom), (narrower, _) in zip(steps, steps[1:]):
+        for (_, zoom), (narrower, _) in zip(steps, steps[1:], strict=False):
             self.assertLessEqual(round(1440 * zoom), narrower + 1)
 
     def test_the_map_has_a_short_legend(self):
@@ -357,12 +410,18 @@ class TestViewer(DemoCase):
             self.assertRegex(text, rf"\.map-frame \.{name}\b[^{{}}]*\{{ display: none; \}}")
         self.assertRegex(text, r"\.map-frame \.system-map \.legend \{ display: none; \}")
         legend = re.search(r'<div class="map-legend">.*?</div>', text)[0]
-        self.assertEqual(re.sub(r"<[^>]*>", " ", legend).split(),
-                         "Legend Depends on More imports Tangled".split())
-        self.assertIn("<summary>Not drawn</summary>\n"
-                      "<ul><li>Outside the map: 1 file</li></ul>", text)
-        everything = RepoGraph("/tmp/two", modules=make_layers().modules[:2],
-                               dependencies=make_layers().dependencies[:1])
+        self.assertEqual(
+            re.sub(r"<[^>]*>", " ", legend).split(),
+            "Legend Depends on More imports Tangled".split(),
+        )
+        self.assertIn(
+            "<summary>Not drawn</summary>\n" "<ul><li>Outside the map: 1 file</li></ul>", text
+        )
+        everything = RepoGraph(
+            "/tmp/two",
+            modules=make_layers().modules[:2],
+            dependencies=make_layers().dependencies[:1],
+        )
         self.assertNotIn('<details class="undrawn">', panel(render_html(everything), "map"))
         text = panel(render_html(make_layers()), "map")
         self.assertIn('<details class="undrawn"><summary>Not drawn: 1 connection</summary>', text)
@@ -389,27 +448,38 @@ class TestViewer(DemoCase):
 
     def test_hints_only_for_areas_without_a_role(self):
         cards = panel(self.html(), "map")
-        self.assertEqual(re.findall(r'<p class="role hint" title="([^"]*)"', cards), [
-            "Command line.", "Does the &lt;b&gt;work&lt;/b&gt;.", "disk.py: Writes files."])
+        self.assertEqual(
+            re.findall(r'<p class="role hint" title="([^"]*)"', cards),
+            ["Command line.", "Does the &lt;b&gt;work&lt;/b&gt;.", "disk.py: Writes files."],
+        )
         self.write(".atlas-story.json", {"areas": [{"name": "core", "role": "Thinks"}]})
         cards = panel(self.html(), "map")
         self.assertIn('<p class="role" title="Thinks">', cards)
         self.assertNotIn("Does the", cards)
 
     def test_hints_are_short_and_plain(self):
-        for doc, hint in (("Draws a :class:`Map` with ``ast``.", "Draws a Map with ast."),
-                          ("word " * 20, "word " * 13 + "word…")):
+        for doc, hint in (
+            ("Draws a :class:`Map` with ``ast``.", "Draws a Map with ast."),
+            ("word " * 20, "word " * 13 + "word…"),
+        ):
             graph = RepoGraph("/tmp/x", modules=(Module("a", "a.py", "", "other", doc=doc),))
             self.assertIn(f'<p class="role hint" title="{hint}">{hint}</p>', render_html(graph))
 
     def test_main_route(self):
         route = panel(self.html(), "route")
-        self.assertEqual(re.findall(r'data-area="([^"]*)"', route),
-                         ["Entry points", "core", "store"])
+        self.assertEqual(
+            re.findall(r'data-area="([^"]*)"', route), ["Entry points", "core", "store"]
+        )
         self.assertIn("Does the &lt;b&gt;work&lt;/b&gt;.", route)  # a hint says what it is
-        self.write(".atlas-story.json", {"main_route": [
-            {"label": "Check <it>", "detail": "Valid?", "stop": "Refused"},
-            {"label": "Build", "loop": "Check"}]})
+        self.write(
+            ".atlas-story.json",
+            {
+                "main_route": [
+                    {"label": "Check <it>", "detail": "Valid?", "stop": "Refused"},
+                    {"label": "Build", "loop": "Check"},
+                ]
+            },
+        )
         route = panel(self.html(), "route")
         for text in ("Check &lt;it&gt;", "Valid?", ">Refused<", "can go back to “Check”"):
             self.assertIn(text, route)
@@ -417,23 +487,43 @@ class TestViewer(DemoCase):
 
     def test_all_entrypoints_are_listed(self):
         (self.repo / "pkg/web.py").write_text(
-            "@app.get('/x')\ndef x():\n    pass\n", encoding="utf-8")
+            "@app.get('/x')\ndef x():\n    pass\n", encoding="utf-8"
+        )
         for audience, opened in (("architect", ""), ("maintainer", " open")):
             route = panel(self.html(brief=AtlasBrief(audience=audience)), "route")
             self.assertIn(f'<details class="card-box"{opened}><summary>All entrypoints (2)<', route)
 
     def test_a_story_route_is_the_main_route(self):
-        self.write(".atlas-story.json", {"routes": [{"title": "A run", "steps": [
-            {"name": "Check", "role": "Valid?", "evidence": ["x"], "can_end_as": "Refused"},
-            {"name": "Build"}], "goes_back": [{"from": "Build", "to": "Check"}]}]})
+        self.write(
+            ".atlas-story.json",
+            {
+                "routes": [
+                    {
+                        "title": "A run",
+                        "steps": [
+                            {
+                                "name": "Check",
+                                "role": "Valid?",
+                                "evidence": ["x"],
+                                "can_end_as": "Refused",
+                            },
+                            {"name": "Build"},
+                        ],
+                        "goes_back": [{"from": "Build", "to": "Check"}],
+                    }
+                ]
+            },
+        )
         route = panel(self.html(), "route")
         for text in ("Valid?", ">Refused<", "From Build to Check: Loop"):
             self.assertIn(text, route)
 
     def test_region(self):
         region = re.search(r'<article data-region="core">.*?</article>', self.html(), re.DOTALL)[0]
-        uses, files, needs = (region.partition(f"<h3>{name}</h3>")[2].partition("</div>")[0]
-                              for name in ("Who uses it", "Files", "What it needs"))
+        uses, files, needs = (
+            region.partition(f"<h3>{name}</h3>")[2].partition("</div>")[0]
+            for name in ("Who uses it", "Files", "What it needs")
+        )
         self.assertIn('data-goto="Entry points"', uses)
         self.assertIn("pkg/core/run.py", files)
         self.assertIn("3 lines", files)
@@ -443,16 +533,25 @@ class TestViewer(DemoCase):
 
     def test_health(self):
         health = panel(self.html(), "health")
-        self.assertEqual(re.findall(r"<h2>([^<]*)</h2>", health), [
-            "Tangles (0)", "Unreadable files (1)", "Large files (1)", "Apparently unused (3)"])
+        self.assertEqual(
+            re.findall(r"<h2>([^<]*)</h2>", health),
+            ["Tangles (0)", "Unreadable files (1)", "Large files (1)", "Apparently unused (3)"],
+        )
         for path in ("pkg/store/broken.py", "pkg/store/disk.py", "pkg/core/extra.py"):
             self.assertIn(path, health)
+
         def chips(text):
             return re.findall(r'<li class="(chip[^"]*)"><strong>(\d+)</strong>([^<]*)</li>', text)
 
-        self.assertEqual(chips(health), [
-            ("chip", "0", "Tangles"), ("chip alert", "1", "Unreadable"),
-            ("chip", "1", "Large files"), ("chip", "3", "Apparently unused")])
+        self.assertEqual(
+            chips(health),
+            [
+                ("chip", "0", "Tangles"),
+                ("chip alert", "1", "Unreadable"),
+                ("chip", "1", "Large files"),
+                ("chip", "3", "Apparently unused"),
+            ],
+        )
         self.assertEqual(health.count('<section class="card-box">'), 4)
         self.assertIn('<td class="num">403</td>', health)
         health = panel(render_html(sample_graph()), "health")
@@ -463,11 +562,12 @@ class TestViewer(DemoCase):
         for scope, checked in (("package", False), ("area:core", False), ("full-repo", True)):
             document = self.html(brief=AtlasBrief(scope=scope))
             tags = Tags(panel(document, "index")).tags
-            box, = (a for _, a in tags if a.get("type") == "checkbox")
+            (box,) = (a for _, a in tags if a.get("type") == "checkbox")
             self.assertEqual("checked" in box, checked)
             self.assertEqual(sum(a.get("type") == "search" for _, a in tags), 1)
-            rows = {a["data-search"].split()[0]: "data-test" in a
-                    for _, a in tags if "data-search" in a}
+            rows = {
+                a["data-search"].split()[0]: "data-test" in a for _, a in tags if "data-search" in a
+            }
             self.assertEqual(rows, {path: path.startswith("tests/") for path in DEMO})
             index = panel(document, "index")
             self.assertRegex(index, r'^<section[^>]*>\n<div class="card-box">')
@@ -478,16 +578,19 @@ class TestViewer(DemoCase):
         self.assertIn("font-variant-numeric: tabular-nums", document)
 
     def test_audiences(self):
-        pages = {name: self.html(brief=AtlasBrief(audience=name))
-                 for name in ("executive", "architect", "maintainer")}
+        pages = {
+            name: self.html(brief=AtlasBrief(audience=name))
+            for name in ("executive", "architect", "maintainer")
+        }
         self.assertEqual(pages["architect"], self.html())
         self.assertEqual(tab_names(pages["executive"]), EXECUTIVE_TABS)
         for key in ("map", "areas", "index"):
             self.assertNotIn(f'id="tab-{key}"', pages["executive"])
             self.assertNotIn(f'id="panel-{key}"', pages["executive"])
         # Nothing looks as if it led to a tab that is not there.
-        self.assertFalse(any({"data-area", "data-goto"} & set(a)
-                             for _, a in Tags(pages["executive"]).tags))
+        self.assertFalse(
+            any({"data-area", "data-goto"} & set(a) for _, a in Tags(pages["executive"]).tags)
+        )
         for name in ("architect", "maintainer"):
             self.assertEqual(tab_names(pages[name]), ALL_TABS)
         listed = '<span class="path">pkg/core/run.py</span> <span class="count">3 lines</span>'
@@ -498,8 +601,10 @@ class TestViewer(DemoCase):
 
     def test_the_scope_can_be_an_area(self):
         self.assertIn('data-start="tab-arch"', self.html())
-        self.assertIn('data-start="tab-arch"', self.html(
-            brief=AtlasBrief(audience="executive", scope="area:store")))
+        self.assertIn(
+            'data-start="tab-arch"',
+            self.html(brief=AtlasBrief(audience="executive", scope="area:store")),
+        )
         document = self.html(brief=AtlasBrief(scope="area:store"))
         self.assertIn('data-start="tab-areas"', document)
         self.assertIn('<option value="store" selected>', document)
@@ -508,25 +613,34 @@ class TestViewer(DemoCase):
 
     def test_no_style_violations(self):
         base = load_profile()
-        custom = replace(base, name="custom", light=replace(base.light, accent="#123456"),
-                         brand=replace(base.brand, label="Acme", subtitle="#abc", footer="x"))
-        self.assertEqual(set(BUILTIN_PRESETS), {
-            "yggdrasil", "parchment", "claude-editorial", "cool-editorial"})
+        custom = replace(
+            base,
+            name="custom",
+            light=replace(base.light, accent="#123456"),
+            brand=replace(base.brand, label="Acme", subtitle="#abc", footer="x"),
+        )
+        self.assertEqual(
+            set(BUILTIN_PRESETS), {"yggdrasil", "parchment", "claude-editorial", "cool-editorial"}
+        )
         self.write(".atlas-arch.json", BLUEPRINT)
         for profile in (*BUILTIN_PRESETS.values(), custom):
             for audience in ("executive", "architect", "maintainer"):
                 document = self.html(profile=profile, brief=AtlasBrief(audience=audience))
                 self.assertEqual(lint_artifact(document, profile), [])
-                hostile = render_html(hostile_graph(), profile=profile,
-                                      brief=AtlasBrief(audience=audience))
+                hostile = render_html(
+                    hostile_graph(), profile=profile, brief=AtlasBrief(audience=audience)
+                )
                 self.assertEqual(lint_artifact(hostile, profile), [])
 
 
 class TestBuildAtlas(DemoCase):
     def test_returns_the_files_and_touches_nothing(self):
         before = {p: p.stat().st_mtime_ns for p in self.root.rglob("*")}
-        with mock.patch("builtins.print") as printed, mock.patch("builtins.input") as asked, \
-                mock.patch("sys.exit") as left:
+        with (
+            mock.patch("builtins.print") as printed,
+            mock.patch("builtins.input") as asked,
+            mock.patch("sys.exit") as left,
+        ):
             files = build_atlas(self.repo)
         self.assertFalse(printed.called or asked.called or left.called)
         self.assertEqual({p: p.stat().st_mtime_ns for p in self.root.rglob("*")}, before)
@@ -571,25 +685,41 @@ class TestBuildAtlas(DemoCase):
         document = self.html(brief=AtlasBrief(design="cool-editorial"))
         self.assertEqual(tab_names(document), ALL_TABS)
         self.assertIn("--accent: #bf4520;", document)
-        self.assertIn("--accent: #123456;", self.html(profile=load_profile(
-            self.repo / "looks/brand.json"), brief=AtlasBrief(design="cool-editorial")))
+        self.assertIn(
+            "--accent: #123456;",
+            self.html(
+                profile=load_profile(self.repo / "looks/brand.json"),
+                brief=AtlasBrief(design="cool-editorial"),
+            ),
+        )
 
     def test_invalid_input(self):
         with self.assertRaises(OSError):
             build_atlas(self.root / "missing")
-        for options in ({"detail": "x"}, {"expand": ["x"]}, {"max_depth": -1},
-                        {"session": self.session(focus_area="x")},
-                        {"session": self.session(rename_areas={"x": "y"})},
-                        {"session": self.session(rename_areas={"core": "store"})},
-                        {"session": self.session(exclude_paths=("x",))}):
+        for options in (
+            {"detail": "x"},
+            {"expand": ["x"]},
+            {"max_depth": -1},
+            {"session": self.session(focus_area="x")},
+            {"session": self.session(rename_areas={"x": "y"})},
+            {"session": self.session(rename_areas={"core": "store"})},
+            {"session": self.session(exclude_paths=("x",))},
+        ):
             with self.subTest(options), self.assertRaises(ValueError):
                 build_atlas(self.repo, **options)
 
     def test_session_overrides(self):
-        document = self.html(expand=["Brain"], session=self.session(
-            AtlasBrief(scope="area:Brain"),
-            rename_areas={"core": "Brain"}, focus_area="core", title="My title",
-            sentence="It works.", main_route_steps=({"name": "Go", "can_end_as": "Done"},)))
+        document = self.html(
+            expand=["Brain"],
+            session=self.session(
+                AtlasBrief(scope="area:Brain"),
+                rename_areas={"core": "Brain"},
+                focus_area="core",
+                title="My title",
+                sentence="It works.",
+                main_route_steps=({"name": "Go", "can_end_as": "Done"},),
+            ),
+        )
         self.assertRegex(document, 'class="at card focus" data-area="Brain"')
         self.assertNotIn('data-area="core"', document)
         self.assertIn('<option value="Brain" selected>', document)
@@ -598,14 +728,27 @@ class TestBuildAtlas(DemoCase):
             self.assertIn(text, document)
 
     def test_excluded_paths_leave_no_trace(self):
-        self.write(".atlas-areas.json", {"scope": "pkg", "areas": [
-            {"name": "Start", "paths": ["cli.py"]}, {"name": "Work", "paths": ["core/"]},
-            {"name": "Keep", "paths": ["store/"]}]})
-        self.write(".atlas-story.json", {"focus": "Keep", "show": ["store/disk.py"],
-                                         "areas": [{"name": "Keep", "role": "Stores"}]})
+        self.write(
+            ".atlas-areas.json",
+            {
+                "scope": "pkg",
+                "areas": [
+                    {"name": "Start", "paths": ["cli.py"]},
+                    {"name": "Work", "paths": ["core/"]},
+                    {"name": "Keep", "paths": ["store/"]},
+                ],
+            },
+        )
+        self.write(
+            ".atlas-story.json",
+            {
+                "focus": "Keep",
+                "show": ["store/disk.py"],
+                "areas": [{"name": "Keep", "role": "Stores"}],
+            },
+        )
         self.assertIn("store/", self.html())
-        files = build_atlas(self.repo, session=self.session(
-            exclude_paths=("pkg/store/", "tests")))
+        files = build_atlas(self.repo, session=self.session(exclude_paths=("pkg/store/", "tests")))
         for name, content in files.items():
             self.assertNotIn("pkg.store", content, name)
             self.assertNotIn("test_run", content, name)
@@ -622,9 +765,20 @@ class TestDesign(unittest.TestCase):
             self.assertIn(tokens, css)
             css = css.replace(tokens, "")
             self.assertNotRegex(css, r"#[0-9a-fA-F]{3}|rgba?\(|hsla?\(")
-            for name in ("paper", "paper-alt", "ink", "muted", "rule", "accent",
-                         "accent-tint", "danger", "danger-tint", "font-display",
-                         "font-body", "font-mono"):
+            for name in (
+                "paper",
+                "paper-alt",
+                "ink",
+                "muted",
+                "rule",
+                "accent",
+                "accent-tint",
+                "danger",
+                "danger-tint",
+                "font-display",
+                "font-body",
+                "font-mono",
+            ):
                 self.assertIn(f"var(--{name})", css)
             for name in re.findall(r"var\((--[\w-]+)\)", css):
                 self.assertIn(f"{name}: ", tokens)
@@ -642,16 +796,18 @@ class TestDesign(unittest.TestCase):
 
     def test_brand_text_is_escaped(self):
         base = load_profile()
-        profile = replace(base, brand=replace(
-            base.brand, label='A & B "x"', footer="&copy 'me'"))
+        profile = replace(base, brand=replace(base.brand, label='A & B "x"', footer="&copy 'me'"))
         document = render_html(sample_graph(), profile=profile)
         for text in ("A &amp; B &quot;x&quot;", "&amp;copy &#x27;me&#x27;"):
             self.assertIn(text, document)
 
     def test_mermaid_has_no_directives(self):
         for graph in (sample_graph(), hostile_graph(), dense_graph()):
-            for render in (render_architecture_mermaid, render_flow_mermaid,
-                           render_dependency_mermaid):
+            for render in (
+                render_architecture_mermaid,
+                render_flow_mermaid,
+                render_dependency_mermaid,
+            ):
                 source = render(graph)
                 self.assertTrue(source.startswith("flowchart "))
                 self.assertNotIn("%%", source)
@@ -666,7 +822,8 @@ class TestCli(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         (self.repo / "main.py").write_text(
-            "def work():\n    pass\n\ndef main():\n    work()\n", encoding="utf-8")
+            "def work():\n    pass\n\ndef main():\n    work()\n", encoding="utf-8"
+        )
         self.out = self.root / "out" / "nested"
 
     def run_main(self, *argv):
@@ -681,8 +838,7 @@ class TestCli(unittest.TestCase):
         graph = json.loads((self.out / "graph.json").read_text(encoding="utf-8"))
         self.assertEqual(graph["flows"][0]["steps"], ["main:main", "main:work"])
         self.assertIn("```mermaid", (self.out / "report.md").read_text(encoding="utf-8"))
-        self.assertIn("<!DOCTYPE html>",
-                      (self.out / "report.html").read_text(encoding="utf-8"))
+        self.assertIn("<!DOCTYPE html>", (self.out / "report.html").read_text(encoding="utf-8"))
 
     def test_max_depth(self):
         status, _ = self.run_main(str(self.repo), "--out", str(self.out), "--max-depth", "0")
@@ -692,7 +848,8 @@ class TestCli(unittest.TestCase):
 
     def test_surrogate_in_route_does_not_crash(self):
         (self.repo / "web.py").write_text(
-            '@app.get("/\\ud800")\ndef handler():\n    pass\n', encoding="utf-8")
+            '@app.get("/\\ud800")\ndef handler():\n    pass\n', encoding="utf-8"
+        )
         status, _ = self.run_main(str(self.repo), "--out", str(self.out))
         self.assertEqual(status, 0)
 
@@ -715,15 +872,23 @@ class TestCli(unittest.TestCase):
     def test_unwritable_output(self):
         status, errors = self.run_main(str(self.repo), "--out", str(self.repo / "main.py"))
         self.assertEqual(status, 1)
-        self.assertIn("repo-atlas: error:", errors)
+        self.assertIn("atlas: error:", errors)
 
     def write_map_files(self):
         (self.repo / "other.py").write_text("import main\n", encoding="utf-8")
         for name, data in (
-                (".atlas-areas.json", {"scope": ".", "areas": [
-                    {"name": "Start here", "paths": ["main.py"]},
-                    {"name": "The rest", "paths": ["other.py"]}]}),
-                (".atlas-story.json", {"subject": "My system"})):
+            (
+                ".atlas-areas.json",
+                {
+                    "scope": ".",
+                    "areas": [
+                        {"name": "Start here", "paths": ["main.py"]},
+                        {"name": "The rest", "paths": ["other.py"]},
+                    ],
+                },
+            ),
+            (".atlas-story.json", {"subject": "My system"}),
+        ):
             (self.repo / name).write_text(json.dumps(data), encoding="utf-8")
 
     def test_map_files_and_options(self):
@@ -745,17 +910,20 @@ class TestCli(unittest.TestCase):
         self.assertEqual(self.report(), overview)
         self.assertEqual(listed("--detail", "standard"), ["main.py"])
         self.assertEqual(listed("--expand", "The rest"), ["other.py"])
-        self.assertEqual(listed("--expand", "The rest", "--expand", "Start here"),
-                         ["other.py", "main.py"])  # from the top of the map
+        self.assertEqual(
+            listed("--expand", "The rest", "--expand", "Start here"), ["other.py", "main.py"]
+        )  # from the top of the map
 
     def test_invalid_map_input_fails_without_output(self):
         base = [str(self.repo), "--out", str(self.out)]
         self.write_map_files()
-        for options, message in ((["--detail", "full"], "'full'.*overview, standard"),
-                                 (["--expand", "Nope"], "'Nope'.*Start here, The rest")):
+        for options, message in (
+            (["--detail", "full"], "'full'.*overview, standard"),
+            (["--expand", "Nope"], "'Nope'.*Start here, The rest"),
+        ):
             status, errors = self.run_main(*base, *options)
             self.assertEqual(status, 1)
-            self.assertRegex(errors, f"repo-atlas: error: .*{message}")
+            self.assertRegex(errors, f"atlas: error: .*{message}")
         for name in (".atlas-areas.json", ".atlas-story.json"):
             for content in ("{", '{"x": 1}'):
                 with self.subTest(name=name, content=content):
@@ -793,13 +961,17 @@ class TestCli(unittest.TestCase):
         self.write_profile(discovered, "#eeeeee")
         analyze = [str(self.repo), "--out", str(self.out)]
         export = ["export-style", "--out", str(self.out)]
-        for argv in (analyze, [*analyze, "--design", str(discovered)],
-                     [*export, "--design", str(discovered)]):
+        for argv in (
+            analyze,
+            [*analyze, "--design", str(discovered)],
+            [*export, "--design", str(discovered)],
+        ):
             with self.subTest(argv=argv):
                 status, errors = self.run_main(*argv)
                 self.assertEqual(status, 0)
-                self.assertIn("repo-atlas: warning: light theme: accent (#eeeeee) on paper "
-                              "(#f2f0e8)", errors)
+                self.assertIn(
+                    "atlas: warning: light theme: accent (#eeeeee) on paper " "(#f2f0e8)", errors
+                )
                 self.assertNotIn("dark theme", errors)
         # A preset is used as it is, even one with a faint accent.
         for argv in (analyze, export):
@@ -812,16 +984,19 @@ class TestCli(unittest.TestCase):
             for argv in (base, ["export-style", "--out", str(self.out)]):
                 status, errors = self.run_main(*argv, "--design", design)
                 self.assertEqual(status, 1)
-                self.assertIn("repo-atlas: error:", errors)
+                self.assertIn("atlas: error:", errors)
         self.write_profile(self.repo / ".atlas-design.json", "red;}")
         self.assertEqual(self.run_main(*base)[0], 1)
         self.assertFalse(self.out.exists())
 
     def test_init_profile(self):
         path = self.root / "new" / "brand.json"
-        self.assertEqual(self.run_main(
-            "init-profile", str(path), "--name", "Acme", "--extends", "cool-editorial"),
-            (0, ""))
+        self.assertEqual(
+            self.run_main(
+                "init-profile", str(path), "--name", "Acme", "--extends", "cool-editorial"
+            ),
+            (0, ""),
+        )
         profile = load_profile(path)
         self.assertEqual((profile.name, profile.extends), ("Acme", "cool-editorial"))
         plain = self.root / "plain.json"
@@ -834,8 +1009,7 @@ class TestCli(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         # A parent path is relative to the new file.
         child = path.with_name("child.json")
-        self.assertEqual(self.run_main(
-            "init-profile", str(child), "--extends", "brand.json")[0], 0)
+        self.assertEqual(self.run_main("init-profile", str(child), "--extends", "brand.json")[0], 0)
         self.assertEqual(load_profile(child).light, profile.light)
 
     def test_init_profile_in_a_directory_is_discovered(self):
@@ -845,8 +1019,13 @@ class TestCli(unittest.TestCase):
 
     def test_init_profile_rejects_invalid_input(self):
         path = self.root / "bad" / "p.json"
-        for argv in ([""], [str(path), "--name", "<b>"], [str(path), "--extends", "typo"],
-                     [str(path), "--extends", ""], []):
+        for argv in (
+            [""],
+            [str(path), "--name", "<b>"],
+            [str(path), "--extends", "typo"],
+            [str(path), "--extends", ""],
+            [],
+        ):
             status, errors = self.run_main("init-profile", *argv)
             self.assertNotEqual(status, 0)
             self.assertIn("error", errors)
@@ -859,22 +1038,28 @@ class TestCli(unittest.TestCase):
         for spec in (*BUILTIN_PRESETS, str(parent), str(child)):
             with self.subTest(spec=spec):
                 status, errors = self.run_main(
-                    "export-style", "--out", str(self.out), "--design", spec)
+                    "export-style", "--out", str(self.out), "--design", spec
+                )
                 self.assertEqual((status, errors), (0, ""))
                 profile = load_profile(spec)
-                self.assertEqual((self.out / "tokens.css").read_text(encoding="utf-8"),
-                                 render_tokens_css(profile))
-                self.assertIn("# Design Contract",
-                              (self.out / "STYLE-GUIDE.md").read_text(encoding="utf-8"))
+                self.assertEqual(
+                    (self.out / "tokens.css").read_text(encoding="utf-8"),
+                    render_tokens_css(profile),
+                )
+                self.assertIn(
+                    "# Design Contract", (self.out / "STYLE-GUIDE.md").read_text(encoding="utf-8")
+                )
                 # The export stands alone, without the profile's parents.
                 exported = load_profile(self.out / "profile.json")
-                self.assertEqual(replace(exported, extends=None),
-                                 replace(profile.filled(), extends=None))
+                self.assertEqual(
+                    replace(exported, extends=None), replace(profile.filled(), extends=None)
+                )
                 self.assertEqual(render_tokens_css(exported), render_tokens_css(profile))
                 data = json.loads((self.out / "profile.json").read_text(encoding="utf-8"))
                 for theme in ("light", "dark"):
-                    self.assertEqual(set(data[theme]),
-                                     {field.name for field in fields(ColorTokens)})
+                    self.assertEqual(
+                        set(data[theme]), {field.name for field in fields(ColorTokens)}
+                    )
         self.assertEqual(self.run_main("export-style")[0], 2)
 
     def test_python_dash_m(self):
@@ -883,7 +1068,11 @@ class TestCli(unittest.TestCase):
         def run(target):
             return subprocess.run(
                 [sys.executable, "-m", "repo_atlas", str(target), "--out", str(self.out)],
-                capture_output=True, text=True, env=env, cwd=self.root)
+                capture_output=True,
+                text=True,
+                env=env,
+                cwd=self.root,
+            )
 
         missing = run(self.root / "missing")
         self.assertNotEqual(missing.returncode, 0)
@@ -912,17 +1101,28 @@ class TestSessionCli(DemoCase):
         return (self.out / "report.html").read_text(encoding="utf-8")
 
     def start(self, *options):
-        return self.run_main("session", "start", self.repo, "--out", self.out,
-                             "--session-file", self.file, *options)
+        return self.run_main(
+            "session", "start", self.repo, "--out", self.out, "--session-file", self.file, *options
+        )
 
     def refine(self, *options, **expected):
-        return self.run_main("session", "refine", self.file, "--feedback", "Better",
-                             "--out", self.out, *options, **expected)
+        return self.run_main(
+            "session",
+            "refine",
+            self.file,
+            "--feedback",
+            "Better",
+            "--out",
+            self.out,
+            *options,
+            **expected,
+        )
 
     def test_brief_options_of_the_main_command(self):
         base = [self.repo, "--out", self.out]
-        self.run_main(*base, "--audience", "executive", "--target", "slides",
-                      "--scope", "area:core")
+        self.run_main(
+            *base, "--audience", "executive", "--target", "slides", "--scope", "area:core"
+        )
         self.assertEqual(tab_names(self.report()), EXECUTIVE_TABS)
         self.assertIn("scope: area:core", self.report())
         brief = self.root / "brief.json"
@@ -931,8 +1131,13 @@ class TestSessionCli(DemoCase):
         self.assertIn("scope: package", self.report())
         self.assertIn("1: <span", panel(self.report(), "index"))
         before = self.report()
-        for options in (["--audience", "x"], ["--target", "x"], ["--scope", "x"],
-                        ["--scope", "area:x"], ["--brief", self.root / "none.json"]):
+        for options in (
+            ["--audience", "x"],
+            ["--target", "x"],
+            ["--scope", "x"],
+            ["--scope", "area:x"],
+            ["--brief", self.root / "none.json"],
+        ):
             self.assertIn("error", self.run_main(*base, *options, status=1))
         self.assertEqual(self.report(), before)
 
@@ -949,26 +1154,53 @@ class TestSessionCli(DemoCase):
     def test_start_keeps_an_existing_session(self):
         self.start()
         before = self.file.read_bytes()
-        self.assertIn("already exists", self.run_main(
-            "session", "start", self.repo, "--out", self.out, "--session-file", self.file,
-            status=1))
+        self.assertIn(
+            "already exists",
+            self.run_main(
+                "session",
+                "start",
+                self.repo,
+                "--out",
+                self.out,
+                "--session-file",
+                self.file,
+                status=1,
+            ),
+        )
         self.assertEqual(self.file.read_bytes(), before)
 
     def test_refine(self):
         self.start()
         self.refine("--rename", "core=Brain", "--focus", "Brain", "--exclude", "tests")
         self.assertIn('class="at card focus" data-area="Brain"', self.report())
-        self.refine("--rename", "Brain=Mind", "--exclude", "pkg/core/extra.py",
-                    "--audience", "executive", "--focus", "store")
+        self.refine(
+            "--rename",
+            "Brain=Mind",
+            "--exclude",
+            "pkg/core/extra.py",
+            "--audience",
+            "executive",
+            "--focus",
+            "store",
+        )
         session = load_session(self.file)
-        self.assertEqual(session.overrides, SessionOverrides(
-            exclude_paths=("tests", "pkg/core/extra.py"), rename_areas={"core": "Mind"},
-            focus_area="store"))
+        self.assertEqual(
+            session.overrides,
+            SessionOverrides(
+                exclude_paths=("tests", "pkg/core/extra.py"),
+                rename_areas={"core": "Mind"},
+                focus_area="store",
+            ),
+        )
         self.assertEqual(session.brief.audience, "executive")
         self.assertEqual([r.feedback for r in session.revisions], ["Better", "Better"])
-        self.assertEqual(session.revisions[-1].artifact_hashes, {
-            name: hashlib.sha256((self.out / name).read_bytes()).hexdigest()
-            for name in ("graph.json", "report.md", "report.html")})
+        self.assertEqual(
+            session.revisions[-1].artifact_hashes,
+            {
+                name: hashlib.sha256((self.out / name).read_bytes()).hexdigest()
+                for name in ("graph.json", "report.md", "report.html")
+            },
+        )
 
     def test_figures(self):
         figures = {"architecture.svg", "flowchart.svg"}
@@ -986,8 +1218,14 @@ class TestSessionCli(DemoCase):
     def test_a_failed_refinement_changes_nothing(self):
         self.start()
         before = self.file.read_bytes(), self.report()
-        for options in (["--focus", "x"], ["--rename", "x=y"], ["--exclude", "x"],
-                        ["--audience", "x"], ["--design", "x"], ["--design", ""]):
+        for options in (
+            ["--focus", "x"],
+            ["--rename", "x=y"],
+            ["--exclude", "x"],
+            ["--audience", "x"],
+            ["--design", "x"],
+            ["--design", ""],
+        ):
             with self.subTest(options):
                 self.assertIn("error", self.refine(*options, status=1))
         self.assertIn("OLD=NEW", self.refine("--rename", "x", status=2))
@@ -1015,10 +1253,12 @@ class TestSessionCli(DemoCase):
     def test_usage_errors(self):
         for argv in ([], ["start"], ["refine", self.file], ["export", self.file], ["stop"]):
             self.assertIn("usage", self.run_main("session", *argv, status=2))
-        for argv in (["start", self.root / "none", "--out", self.out],
-                     ["refine", self.file, "--feedback", "x", "--out", self.out],
-                     ["export", self.file, "--repo", self.repo],
-                     ["export", self.file, "--repo", self.root / "none"]):
+        for argv in (
+            ["start", self.root / "none", "--out", self.out],
+            ["refine", self.file, "--feedback", "x", "--out", self.out],
+            ["export", self.file, "--repo", self.repo],
+            ["export", self.file, "--repo", self.root / "none"],
+        ):
             self.assertIn("error", self.run_main("session", *argv, status=1))
         self.assertFalse(self.out.exists())
 

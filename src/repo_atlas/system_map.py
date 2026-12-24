@@ -4,6 +4,7 @@ This module decides what the map says and never how it looks. Every number comes
 from the graph. The areas and story files only group files and add words, and
 they are untrusted: whatever the graph does not back up raises ``ValueError``.
 """
+
 from __future__ import annotations
 
 import json
@@ -44,6 +45,7 @@ _ENTRY_POINTS, _SHARED_FILES, _OTHER = "Entry points", "Shared files", "Other"
 @dataclass(frozen=True)
 class _Level:
     """Which files of an area are listed."""
+
     key_files_only: bool
     at_most: int | None  # None for no limit, 0 to list no files at all
 
@@ -115,25 +117,33 @@ class SystemMap:
             "detail": self.detail,
             "focus": self.focus,
             "tangles": [list(tangle) for tangle in self.tangles],
-            "bands": [{"name": band.name, "note": band.note, "areas": list(band.areas)}
-                      for band in self.bands],
+            "bands": [
+                {"name": band.name, "note": band.note, "areas": list(band.areas)}
+                for band in self.bands
+            ],
             "foundations": list(self.foundations),
-            "areas": [{
-                "name": area.name,
-                "role": area.role,
-                "paths": list(area.paths),
-                "file_count": area.file_count,
-                "line_count": area.line_count,
-                "files": [{"path": file.path, "lines": file.lines} for file in area.files],
-                "more": area.more,
-                "used_by": area.used_by,
-            } for area in self.areas],
-            "connections": [{
-                "source": connection.source,
-                "target": connection.target,
-                "imports": connection.imports,
-                "drawn": connection.drawn,
-            } for connection in self.connections],
+            "areas": [
+                {
+                    "name": area.name,
+                    "role": area.role,
+                    "paths": list(area.paths),
+                    "file_count": area.file_count,
+                    "line_count": area.line_count,
+                    "files": [{"path": file.path, "lines": file.lines} for file in area.files],
+                    "more": area.more,
+                    "used_by": area.used_by,
+                }
+                for area in self.areas
+            ],
+            "connections": [
+                {
+                    "source": connection.source,
+                    "target": connection.target,
+                    "imports": connection.imports,
+                    "drawn": connection.drawn,
+                }
+                for connection in self.connections
+            ],
             "left_out": {"files": self.left_out_files},
         }
 
@@ -151,6 +161,7 @@ class _File:
 @dataclass
 class _Group:
     """An area while the map is being worked out."""
+
     name: str
     paths: list[str]
     files: list[_File] = field(default_factory=list)
@@ -187,8 +198,14 @@ def load_map_files(repo_root: Path | str) -> tuple[dict | None, dict | None]:
     return _load(root, AREAS_FILENAME), _load(root, STORY_FILENAME)
 
 
-def build_map(graph: RepoGraph, *, areas: dict | None = None, story: dict | None = None,
-              detail: str = "overview", expand: Iterable[str] = ()) -> SystemMap:
+def build_map(
+    graph: RepoGraph,
+    *,
+    areas: dict | None = None,
+    story: dict | None = None,
+    detail: str = "overview",
+    expand: Iterable[str] = (),
+) -> SystemMap:
     """Work out what the map of ``graph`` says.
 
     ``areas`` and ``story`` are the parsed files, see ``load_map_files``.
@@ -234,9 +251,14 @@ def build_map(graph: RepoGraph, *, areas: dict | None = None, story: dict | None
         bands=bands,
         foundations=tuple(foundations),
         areas=tuple(
-            _area(group, told.roles.get(group.name, ""), len(users[group.name]),
-                  _EXPANDED if group.name in expanded else _LEVELS[detail])
-            for group in groups),
+            _area(
+                group,
+                told.roles.get(group.name, ""),
+                len(users[group.name]),
+                _EXPANDED if group.name in expanded else _LEVELS[detail],
+            )
+            for group in groups
+        ),
         connections=_connections(names, imports, bands, foundations),
         left_out_files=len(graph.modules) - sum(len(group.files) for group in groups),
     )
@@ -266,9 +288,12 @@ def _load(root: Path, filename: str) -> dict | None:
 def _is_link(path: Path) -> bool:
     """Whether ``path`` is a symbolic link, a junction or a hard link."""
     info = path.lstat()
-    return (stat.S_ISLNK(info.st_mode)
-            or bool(getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
-            or stat.S_ISREG(info.st_mode) and info.st_nlink > 1)
+    return (
+        stat.S_ISLNK(info.st_mode)
+        or bool(getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
+        or stat.S_ISREG(info.st_mode)
+        and info.st_nlink > 1
+    )
 
 
 def _object(value: object, where: str, allowed: Iterable[str] | None = None) -> dict:
@@ -314,13 +339,15 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     """Check a story against the areas, and mark the files that it shows."""
     where = STORY_FILENAME
     # "routes" is accepted, but nothing uses it yet.
-    data = _object(data, where,
-                   ("subject", "sentence", "focus", "bands", "areas", "show", "routes"))
+    data = _object(
+        data, where, ("subject", "sentence", "focus", "bands", "areas", "show", "routes")
+    )
 
     def known_area(value: object, what: str) -> str:
         if not isinstance(value, str) or value not in names:
-            raise ValueError(f"{what} is an unknown area: {value!r}; "
-                             f"valid: {', '.join(names) or 'none'}")
+            raise ValueError(
+                f"{what} is an unknown area: {value!r}; " f"valid: {', '.join(names) or 'none'}"
+            )
         return value
 
     bands: dict[str, _StoryBand] = {}
@@ -331,8 +358,10 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
         if band_id in bands:
             raise ValueError(f"{where} has two bands with the id {band_id!r}")
         bands[band_id] = _StoryBand(
-            band_id, _name(item.get("name"), f"name of {label}", _BAND_NAME_CHARS),
-            _optional_text(item, "note", label, _NOTE_CHARS))
+            band_id,
+            _name(item.get("name"), f"name of {label}", _BAND_NAME_CHARS),
+            _optional_text(item, "note", label, _NOTE_CHARS),
+        )
 
     roles: dict[str, str] = {}
     band_of: dict[str, str] = {}
@@ -346,8 +375,9 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
         if "band" in item:
             band = item["band"]
             if not isinstance(band, str) or band not in bands:
-                raise ValueError(f"{label} has an unknown band {band!r}; "
-                                 f"valid: {', '.join(bands) or 'none'}")
+                raise ValueError(
+                    f"{label} has an unknown band {band!r}; " f"valid: {', '.join(bands) or 'none'}"
+                )
             band_of[name] = band
 
     by_path = {file.path: file for file in files}
@@ -358,8 +388,11 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
 
     focus = data.get("focus")
     return _Story(
-        subject=(_text(data["subject"], f"subject of {where}", _SUBJECT_CHARS)
-                 if "subject" in data else None),
+        subject=(
+            _text(data["subject"], f"subject of {where}", _SUBJECT_CHARS)
+            if "subject" in data
+            else None
+        ),
         sentence=_optional_text(data, "sentence", where, _SENTENCE_CHARS),
         focus=None if focus is None else known_area(focus, f"focus of {where}"),
         bands=tuple(bands.values()),
@@ -379,8 +412,11 @@ def _package_folders(graph: RepoGraph) -> list[tuple[str, str]]:
         if not module.package:
             continue
         parts = module.path.split("/")[:-1]
-        folders = ["/".join(parts[:index + 1])
-                   for index, part in enumerate(parts) if part == module.package]
+        folders = [
+            "/".join(parts[: index + 1])
+            for index, part in enumerate(parts)
+            if part == module.package
+        ]
         if folders:
             regular = (f for f in folders if f"{f}/__init__.py" in paths)
             found.append((module.package, next(regular, folders[0])))
@@ -391,9 +427,16 @@ def _files_in(graph: RepoGraph, folder: str) -> list[_File]:
     """The files below ``folder``, or all files for ""."""
     starts = {flow.module for flow in graph.flows}
     prefix = f"{folder}/" if folder else ""
-    files = [_File(module.name, module.path.removeprefix(prefix), module.lines,
-                   starts_flow=module.name in starts)
-             for module in graph.modules if module.path.startswith(prefix)]
+    files = [
+        _File(
+            module.name,
+            module.path.removeprefix(prefix),
+            module.lines,
+            starts_flow=module.name in starts,
+        )
+        for module in graph.modules
+        if module.path.startswith(prefix)
+    ]
     return sorted(files, key=lambda file: file.path)
 
 
@@ -403,15 +446,22 @@ def _repo_name(graph: RepoGraph) -> str:
 
 def _is_test(path: str) -> bool:
     *folders, filename = path.split("/")
-    return (not _TEST_FOLDERS.isdisjoint(folders) or filename == "conftest.py"
-            or filename.startswith("test_") or filename.endswith("_test.py"))
+    return (
+        not _TEST_FOLDERS.isdisjoint(folders)
+        or filename == "conftest.py"
+        or filename.startswith("test_")
+        or filename.endswith("_test.py")
+    )
 
 
 def _automatic_scope(graph: RepoGraph) -> tuple[str, list[_File]]:
     """The largest package that is not tests, or else all files that are not."""
     # Two packages of the same name in different folders are different packages.
-    counts = Counter((package, folder) for package, folder in _package_folders(graph)
-                     if _TEST_FOLDERS.isdisjoint(folder.split("/")))
+    counts = Counter(
+        (package, folder)
+        for package, folder in _package_folders(graph)
+        if _TEST_FOLDERS.isdisjoint(folder.split("/"))
+    )
     if counts:
         package, folder = min(counts, key=lambda key: (-counts[key], key))
         return package, _files_in(graph, folder)
@@ -419,8 +469,7 @@ def _automatic_scope(graph: RepoGraph) -> tuple[str, list[_File]]:
     paths = [module.path for module in graph.modules if not _is_test(module.path)]
     # A folder that holds everything, such as src, would be the only area.
     folder = "/".join(os.path.commonprefix([path.split("/")[:-1] for path in paths]))
-    return _repo_name(graph), [
-        file for file in _files_in(graph, folder) if not _is_test(file.path)]
+    return _repo_name(graph), [file for file in _files_in(graph, folder) if not _is_test(file.path)]
 
 
 def _named_scope(graph: RepoGraph, scope: str) -> tuple[str, list[_File]]:
@@ -428,17 +477,19 @@ def _named_scope(graph: RepoGraph, scope: str) -> tuple[str, list[_File]]:
     if scope in (".", "./"):
         return _repo_name(graph), _files_in(graph, "")
     folder = scope.removesuffix("/")
-    packages = sorted({where for package, where in _package_folders(graph)
-                       if package == scope})
+    packages = sorted({where for package, where in _package_folders(graph) if package == scope})
     if packages and folder not in packages:
         if len(packages) > 1:
-            raise ValueError(f"scope {scope!r} in {AREAS_FILENAME} is the name of several "
-                             f"packages; use one of the folders: {', '.join(packages)}")
+            raise ValueError(
+                f"scope {scope!r} in {AREAS_FILENAME} is the name of several "
+                f"packages; use one of the folders: {', '.join(packages)}"
+            )
         folder = packages[0]
     files = _files_in(graph, folder) if folder else []
     if not files:
-        raise ValueError(f"scope {scope!r} in {AREAS_FILENAME} matches no package or folder "
-                         "with Python files")
+        raise ValueError(
+            f"scope {scope!r} in {AREAS_FILENAME} matches no package or folder " "with Python files"
+        )
     return folder.rpartition("/")[2], files
 
 
@@ -481,15 +532,18 @@ def _automatic_groups(files: list[_File]) -> list[_Group]:
     if len(groups) <= _LIMITS["areas"]:
         return groups
     by_lines = sorted(groups, key=lambda g: (g.name != _ENTRY_POINTS, -g.lines, g.name))
-    kept = {group.name for group in by_lines[:_LIMITS["areas"] - 1]}
+    kept = {group.name for group in by_lines[: _LIMITS["areas"] - 1]}
     rest = [group for group in groups if group.name not in kept]
-    return [group for group in groups if group.name in kept] + [_Group(
-        _OTHER, [path for group in rest for path in group.paths],
-        [file for group in rest for file in group.files])]
+    return [group for group in groups if group.name in kept] + [
+        _Group(
+            _OTHER,
+            [path for group in rest for path in group.paths],
+            [file for group in rest for file in group.files],
+        )
+    ]
 
 
-def _groups_from_file(graph: RepoGraph,
-                      data: object) -> tuple[str, list[_File], list[_Group]]:
+def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File], list[_Group]]:
     where = AREAS_FILENAME
     data = _object(data, where, ("scope", "limits", "areas"))
     scope_name, files = _named_scope(graph, _text(data.get("scope"), f"scope in {where}"))
@@ -498,14 +552,17 @@ def _groups_from_file(graph: RepoGraph,
     given = _object(data.get("limits", {}), f"limits in {where}", _LIMITS)
     for key, value in given.items():
         if type(value) is not int or not 1 <= value <= _LIMITS[key]:
-            raise ValueError(f"limit {key!r} in {where} must be a whole number "
-                             f"from 1 to {_LIMITS[key]}: {value!r}")
+            raise ValueError(
+                f"limit {key!r} in {where} must be a whole number "
+                f"from 1 to {_LIMITS[key]}: {value!r}"
+            )
         limits[key] = value
 
     items = _list(data.get("areas"), f"areas in {where}")
     if len(items) > limits["areas"]:
-        raise ValueError(f"{where} has {len(items)} areas, more than the limit "
-                         f"of {limits['areas']}")
+        raise ValueError(
+            f"{where} has {len(items)} areas, more than the limit " f"of {limits['areas']}"
+        )
     groups: dict[str, _Group] = {}
     owners: dict[str, _Group] = {}
     for index, item in enumerate(items, 1):
@@ -521,11 +578,15 @@ def _groups_from_file(graph: RepoGraph,
         for path in _list(item.get("paths"), f"paths of {label}"):
             path = _text(path, f"a path of {label}")
             if path in owners:
-                raise ValueError(f"path {path!r} in {where} is listed twice: in area "
-                                 f"{owners[path].name!r} and in area {name!r}")
+                raise ValueError(
+                    f"path {path!r} in {where} is listed twice: in area "
+                    f"{owners[path].name!r} and in area {name!r}"
+                )
             if not any(_matches(path, file.path) for file in files):
-                raise ValueError(f"path {path!r} of {label} matches no file in the scope "
-                                 "(a folder ends in '/')")
+                raise ValueError(
+                    f"path {path!r} of {label} matches no file in the scope "
+                    "(a folder ends in '/')"
+                )
             owners[path] = group
             group.paths.append(path)
 
@@ -561,8 +622,9 @@ def _count_imports(graph: RepoGraph, groups: list[_Group]) -> dict[tuple[str, st
     return dict(imports)
 
 
-def _automatic_foundations(groups: list[_Group], imports: Collection[tuple[str, str]],
-                           users: dict[str, set[str]]) -> list[str]:
+def _automatic_foundations(
+    groups: list[_Group], imports: Collection[tuple[str, str]], users: dict[str, set[str]]
+) -> list[str]:
     """The few areas that most others use and that use few others themselves.
 
     Where everything imports everything, wide use alone would make nearly every area a
@@ -573,10 +635,13 @@ def _automatic_foundations(groups: list[_Group], imports: Collection[tuple[str, 
     uses = Counter(source for source, _ in imports)
     # The area that brings the others together, the one that is used least on a tie.
     lead = max(names, key=lambda name: (uses[name], -len(users[name])))
-    found = [name for name in names if name != lead
-             and 3 * len(users[name]) >= 2 * others and 2 * uses[name] <= others]
+    found = [
+        name
+        for name in names
+        if name != lead and 3 * len(users[name]) >= 2 * others and 2 * uses[name] <= others
+    ]
     found.sort(key=lambda name: (uses[name] - len(users[name]), uses[name], name))
-    return found[:min(_MAX_FOUNDATIONS, len(names) // 3)]
+    return found[: min(_MAX_FOUNDATIONS, len(names) // 3)]
 
 
 def _clusters(names: list[str], imports: Collection[tuple[str, str]]) -> list[list[str]]:
@@ -605,12 +670,14 @@ def _clusters(names: list[str], imports: Collection[tuple[str, str]]) -> list[li
 
 def _rows(names: Collection[str], clusters: list[list[str]]) -> tuple[tuple[str, ...], ...]:
     """Lay ``names`` out in rows, with the members of a tangle side by side."""
-    blocks = []
+    blocks: list[list[str]] = []
     for cluster in clusters:
         members = [name for name in cluster if name in names]
         # Only a tangle that is too long for any row is split.
-        blocks.extend(members[start:start + _AREAS_PER_ROW]
-                      for start in range(0, len(members), _AREAS_PER_ROW))
+        blocks.extend(
+            members[start : start + _AREAS_PER_ROW]
+            for start in range(0, len(members), _AREAS_PER_ROW)
+        )
     rows: list[list[str]] = []
     for block in blocks:
         for row in rows:
@@ -622,8 +689,9 @@ def _rows(names: Collection[str], clusters: list[list[str]]) -> tuple[tuple[str,
     return tuple(tuple(row) for row in rows)
 
 
-def _computed_bands(clusters: list[list[str]],
-                    imports: Collection[tuple[str, str]]) -> tuple[Band, ...]:
+def _computed_bands(
+    clusters: list[list[str]], imports: Collection[tuple[str, str]]
+) -> tuple[Band, ...]:
     """Bands by use alone. A foundation has no band, so its own imports do not count."""
     cluster_of = {name: index for index, cluster in enumerate(clusters) for name in cluster}
     users: dict[int, set[int]] = {index: set() for index in range(len(clusters))}
@@ -642,13 +710,15 @@ def _computed_bands(clusters: list[list[str]],
     bands = []
     for depth in range(max(depths.values(), default=-1) + 1):
         names = [name for name, index in cluster_of.items() if depths[index] == depth]
-        bands.append(Band("Entry" if depth == 0 else f"Level {depth + 1}", "",
-                          _rows(names, clusters)))
+        bands.append(
+            Band("Entry" if depth == 0 else f"Level {depth + 1}", "", _rows(names, clusters))
+        )
     return tuple(bands)
 
 
-def _story_bands(story: _Story, ranked: list[str], foundations: list[str],
-                 clusters: list[list[str]]) -> tuple[Band, ...]:
+def _story_bands(
+    story: _Story, ranked: list[str], foundations: list[str], clusters: list[list[str]]
+) -> tuple[Band, ...]:
     """The bands of the story that have areas.
 
     Foundations stand at the bottom, whichever band the story gives them. A band
@@ -670,22 +740,32 @@ def _story_bands(story: _Story, ranked: list[str], foundations: list[str],
     return (*upper, *bottom)
 
 
-def _connections(names: list[str], imports: dict[tuple[str, str], int],
-                 bands: Iterable[Band], foundations: list[str]) -> tuple[Connection, ...]:
+def _connections(
+    names: list[str],
+    imports: dict[tuple[str, str], int],
+    bands: Iterable[Band],
+    foundations: list[str],
+) -> tuple[Connection, ...]:
     rows = [row for band in bands for row in band.rows]
-    place = {name: (index, column) for index, row in enumerate(rows)
-             for column, name in enumerate(row) if name not in foundations}
+    place = {
+        name: (index, column)
+        for index, row in enumerate(rows)
+        for column, name in enumerate(row)
+        if name not in foundations
+    }
 
     def drawn(source: str, target: str) -> bool:
         if source not in place or target not in place:
             return False
         (row, column), (target_row, target_column) = place[source], place[target]
-        return target_row == row + 1 or (
-            target_row == row and abs(target_column - column) == 1)
+        return target_row == row + 1 or (target_row == row and abs(target_column - column) == 1)
 
     return tuple(
         Connection(source, target, imports[source, target], drawn(source, target))
-        for source in names for target in names if (source, target) in imports)
+        for source in names
+        for target in names
+        if (source, target) in imports
+    )
 
 
 # -- detail ----------------------------------------------------------------
@@ -709,9 +789,13 @@ def _expanded_areas(expand: object, names: list[str]) -> set[str]:
 def _area(group: _Group, role: str, used_by: int, level: _Level) -> Area:
     listable = sorted(
         (file for file in group.files if file.path.rpartition("/")[2] != "__init__.py"),
-        key=lambda file: (-len(file.importers), file.path))
-    listed = [file for file in listable if not level.key_files_only
-              or file.importers or file.starts_flow or file.shown]
+        key=lambda file: (-len(file.importers), file.path),
+    )
+    listed = [
+        file
+        for file in listable
+        if not level.key_files_only or file.importers or file.starts_flow or file.shown
+    ]
     if level.at_most is not None:
         # Files that the story shows are never cut, so they take their places first.
         room = max(level.at_most - sum(file.shown for file in listed), 0)

@@ -2,6 +2,7 @@
 
 A hosted wrapper can bring its own, which gets the same names and contents.
 """
+
 from __future__ import annotations
 
 import os
@@ -87,8 +88,7 @@ class LocalDirPublisher:
             path = root
             for index, part in enumerate(asked.parts, 1):
                 path /= part
-                _check_replaceable(path, f"artifact {name!r}",
-                                   is_file=index == len(asked.parts))
+                _check_replaceable(path, f"artifact {name!r}", is_file=index == len(asked.parts))
             paths[name] = path
         if len({path_key(path) for path in paths.values()}) < len(paths):
             raise ValueError("two artifacts have names of the same file")
@@ -109,5 +109,7 @@ def _check_replaceable(path: Path, what: str, *, is_file: bool) -> None:
     if linked:
         raise ValueError(f"refused {what}: {str(path)!r} is a link or has hard links")
     if not (stat.S_ISREG(mode) if is_file else stat.S_ISDIR(mode)):
-        raise ValueError(f"refused {what}: {str(path)!r} is not a "
-                         f"{'regular file' if is_file else 'directory'}")
+        raise ValueError(
+            f"refused {what}: {str(path)!r} is not a "
+            f"{'regular file' if is_file else 'directory'}"
+        )

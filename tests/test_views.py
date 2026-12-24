@@ -21,20 +21,24 @@ DEMO = {
     "src/pkg/__init__.py": '"""The demo."""\n',
     "src/pkg/cli.py": (
         '"""Command line."""\nfrom pkg.core import run\nfrom pkg.store import disk\n'
-        "def main():\n    run.go()\n    disk.save()\n"),
+        "def main():\n    run.go()\n    disk.save()\n"
+    ),
     "src/pkg/core/__init__.py": "",
     "src/pkg/core/run.py": (
         '"""Runs things."""\nfrom pkg.store import disk\nfrom pkg.core import plan\n'
-        "def go():\n    disk.save()\n    plan.make()\n"),
+        "def go():\n    disk.save()\n    plan.make()\n"
+    ),
     "src/pkg/core/plan.py": "from pkg.core import run\ndef make(): pass\n",
     "src/pkg/core/plugin.py": "VALUE = 1\n",
     "src/pkg/store/__init__.py": "",
     "src/pkg/store/disk.py": (
-        "def save():\n    from pkg.core import plan\n    plan.make()\n" + "\n" * 397),
+        "def save():\n    from pkg.core import plan\n    plan.make()\n" + "\n" * 397
+    ),
     "src/pkg/store/broken.py": "def oops(:\n",
     "tests/test_run.py": (
         "from pkg import cli\nfrom pkg.core import run, plan\nfrom pkg.store import disk\n"
-        "if __name__ == '__main__':\n    cli.main()\n"),
+        "if __name__ == '__main__':\n    cli.main()\n"
+    ),
     "tests/bad.py": "def oops(:\n",
     "tests/a.py": "import b\n",
     "tests/b.py": "import a\n",
@@ -71,10 +75,14 @@ class TestModuleDoc(unittest.TestCase):
             "broken": ('"""Text."""\ndef (', ""),
         }
         graph = analyze(self, {f"{name}.py": text for name, (text, _) in cases.items()})
-        self.assertEqual({module.name: module.doc for module in graph.modules},
-                         {name: doc for name, (_, doc) in cases.items()})
-        self.assertEqual({m["name"]: m["doc"] for m in graph.to_dict()["modules"]},
-                         {name: doc for name, (_, doc) in cases.items()})
+        self.assertEqual(
+            {module.name: module.doc for module in graph.modules},
+            {name: doc for name, (_, doc) in cases.items()},
+        )
+        self.assertEqual(
+            {m["name"]: m["doc"] for m in graph.to_dict()["modules"]},
+            {name: doc for name, (_, doc) in cases.items()},
+        )
 
     def test_default(self):
         self.assertEqual(Module("a", "a.py", "", "other").doc, "")
@@ -117,21 +125,32 @@ class TestMainRoute(ViewsTestCase):
         self.assertEqual(route.source, "automatic")
         self.assertEqual(route.entrypoints, ("main() (pkg.cli)",))
         self.assertEqual(route.selected, "main() (pkg.cli)")
-        self.assertEqual(route.steps, tuple(
-            RouteStep(name) for name in ("Entry points", "core", "store")))
+        self.assertEqual(
+            route.steps, tuple(RouteStep(name) for name in ("Entry points", "core", "store"))
+        )
 
     def test_tests_and_docs_only_in_the_full_repo(self):
         for scope in ("package", "area:core"):
             with self.subTest(scope):
-                self.assertEqual(len(self.views(
-                    brief=AtlasBrief(scope=scope)).main_route.entrypoints), 1)
-        self.assertCountEqual(self.views(brief=FULL).main_route.entrypoints, [
-            "main() (pkg.cli)", "__main__ (docs.build)", "__main__ (tests.test_run)"])
+                self.assertEqual(
+                    len(self.views(brief=AtlasBrief(scope=scope)).main_route.entrypoints), 1
+                )
+        self.assertCountEqual(
+            self.views(brief=FULL).main_route.entrypoints,
+            ["main() (pkg.cli)", "__main__ (docs.build)", "__main__ (tests.test_run)"],
+        )
 
     def test_selects_the_entrypoint_that_reaches_most_areas(self):
-        flows = (Flow("http_route", "GET /", "pkg.core.run", "pkg.core.run:a"),
-                 Flow("http_route", "GET /", "pkg.core.run", "pkg.core.run:b",
-                      ("pkg.core.run:b", "other:x", "pkg.store.disk:save", "pkg.core.plan:c")))
+        flows = (
+            Flow("http_route", "GET /", "pkg.core.run", "pkg.core.run:a"),
+            Flow(
+                "http_route",
+                "GET /",
+                "pkg.core.run",
+                "pkg.core.run:b",
+                ("pkg.core.run:b", "other:x", "pkg.store.disk:save", "pkg.core.plan:c"),
+            ),
+        )
         self.graph = replace(self.graph, flows=flows)
         route = self.views().main_route
         self.assertEqual(route.entrypoints, ("GET / (pkg.core.run:a)", "GET / (pkg.core.run:b)"))
@@ -139,24 +158,31 @@ class TestMainRoute(ViewsTestCase):
         self.assertEqual([step.label for step in route.steps], ["core", "store"])
 
     def test_no_entrypoint(self):
-        self.graph = replace(self.graph, flows=tuple(
-            flow for flow in self.graph.flows if flow.module == "tests.test_run"))
+        self.graph = replace(
+            self.graph,
+            flows=tuple(flow for flow in self.graph.flows if flow.module == "tests.test_run"),
+        )
         route = self.views().main_route
         self.assertEqual((route.entrypoints, route.selected, route.steps), ((), "", ()))
         self.assertIn("No entrypoint", route.note)
 
     def test_story_steps(self):
-        steps = [{"label": "Check", "detail": "Is it valid?", "stop": "Refused"},
-                 {"label": "Build", "loop": "Check"}]
+        steps = [
+            {"label": "Check", "detail": "Is it valid?", "stop": "Refused"},
+            {"label": "Build", "loop": "Check"},
+        ]
         route = self.views(story={"subject": "Demo", "main_route": steps}).main_route
         self.assertEqual((route.source, route.selected), ("story", ""))
-        self.assertEqual(route.steps, (
-            RouteStep("Check", "Is it valid?", "Refused"), RouteStep("Build", loop_to="Check")))
+        self.assertEqual(
+            route.steps,
+            (RouteStep("Check", "Is it valid?", "Refused"), RouteStep("Build", loop_to="Check")),
+        )
 
     def test_story_is_capped_at_eight_steps(self):
         for count in (8, 9):
-            route = self.views(story={"main_route": [
-                {"label": f"Step {n}"} for n in range(count)]}).main_route
+            route = self.views(
+                story={"main_route": [{"label": f"Step {n}"} for n in range(count)]}
+            ).main_route
             self.assertEqual([s.label for s in route.steps], [f"Step {n}" for n in range(8)])
             self.assertEqual("first 8 of 9" in route.note, count == 9)
 
@@ -166,8 +192,16 @@ class TestMainRoute(ViewsTestCase):
                 self.assertEqual(self.views(story=story), self.views())
 
     def test_invalid_story(self):
-        for route in ("Go", {"label": "Go"}, ["Go"], [{}], [{"label": " "}], [{"label": 1}],
-                      [{"label": "Go", "stop": 1}], [{"label": "Go", "other": "x"}]):
+        for route in (
+            "Go",
+            {"label": "Go"},
+            ["Go"],
+            [{}],
+            [{"label": " "}],
+            [{"label": 1}],
+            [{"label": "Go", "stop": 1}],
+            [{"label": "Go", "other": "x"}],
+        ):
             with self.subTest(route), self.assertRaisesRegex(ValueError, "main_route"):
                 self.views(story={"main_route": route})
 
@@ -180,17 +214,27 @@ class TestAreas(ViewsTestCase):
         self.assertEqual(core.callers, (("Entry points", 1), ("store", 1)))
         self.assertEqual(core.dependencies, (("store", 1),))
         self.assertEqual(areas["Entry points"].callers, ())
-        self.assertEqual(areas["Entry points"].files, (
-            {"path": "src/pkg/cli.py", "lines": 6, "doc": "Command line."},))
+        self.assertEqual(
+            areas["Entry points"].files,
+            ({"path": "src/pkg/cli.py", "lines": 6, "doc": "Command line."},),
+        )
         for area in areas.values():
             self.assertEqual(len(area.files), area.file_count)
             self.assertEqual(sum(file["lines"] for file in area.files), area.line_count)
 
     def test_areas_and_roles_from_files(self):
         story = {"subject": "Any title", "areas": [{"name": "Work", "role": "Does it"}]}
-        self.map = build_map(self.graph, story=story, areas={"scope": "pkg", "areas": [
-            {"name": "Rest", "paths": ["cli.py", "store/", "core/"]},
-            {"name": "Work", "paths": ["core/run.py"]}]})
+        self.map = build_map(
+            self.graph,
+            story=story,
+            areas={
+                "scope": "pkg",
+                "areas": [
+                    {"name": "Rest", "paths": ["cli.py", "store/", "core/"]},
+                    {"name": "Work", "paths": ["core/run.py"]},
+                ],
+            },
+        )
         views = self.views()
         rest, work = views.areas
         self.assertEqual((work.role, paths(work.files)), ("Does it", ["src/pkg/core/run.py"]))
@@ -206,8 +250,9 @@ class TestScope(ViewsTestCase):
         for scope, where in (("tests", "tests/"), ("src/pkg/core", "src/pkg/core/"), (".", "")):
             with self.subTest(scope):
                 files = [p.removeprefix(where) for p in DEMO if p.startswith(where)]
-                self.map = build_map(self.graph, areas={"scope": scope, "areas": [
-                    {"name": "All", "paths": files}]})
+                self.map = build_map(
+                    self.graph, areas={"scope": scope, "areas": [{"name": "All", "paths": files}]}
+                )
                 self.assertEqual(self.located(), {where + file for file in files})
 
     def test_files_without_a_package(self):
@@ -216,12 +261,23 @@ class TestScope(ViewsTestCase):
         self.assertEqual(self.located(), {"a.py", "b.py"})
 
     def test_twins_are_told_apart_by_their_imports(self):
-        self.graph = analyze(self, {
-            "one/a.py": "import os", "one/b.py": "import os",
-            "two/a.py": "import os", "two/b.py": "from two import a"})
-        self.map = build_map(self.graph, story={"subject": "X"}, areas={
-            "scope": "two", "areas": [{"name": "A", "paths": ["a.py"]},
-                                      {"name": "B", "paths": ["b.py"]}]})
+        self.graph = analyze(
+            self,
+            {
+                "one/a.py": "import os",
+                "one/b.py": "import os",
+                "two/a.py": "import os",
+                "two/b.py": "from two import a",
+            },
+        )
+        self.map = build_map(
+            self.graph,
+            story={"subject": "X"},
+            areas={
+                "scope": "two",
+                "areas": [{"name": "A", "paths": ["a.py"]}, {"name": "B", "paths": ["b.py"]}],
+            },
+        )
         self.assertEqual(self.located(), {"two/a.py", "two/b.py"})
 
     def test_empty_graph(self):
@@ -248,37 +304,63 @@ class TestHealth(ViewsTestCase):
         unreadable = self.views().health.unreadable
         self.assertEqual(paths(unreadable), ["src/pkg/store/broken.py"])
         self.assertIn("SyntaxError", unreadable[0]["error"])
-        self.assertEqual(paths(self.views(brief=FULL).health.unreadable),
-                         ["src/pkg/store/broken.py", "tests/bad.py"])
+        self.assertEqual(
+            paths(self.views(brief=FULL).health.unreadable),
+            ["src/pkg/store/broken.py", "tests/bad.py"],
+        )
 
     def test_large_files(self):
-        self.assertEqual(self.views().health.large_files, (
-            {"path": "src/pkg/store/disk.py", "area": "store", "lines": 400},))
+        self.assertEqual(
+            self.views().health.large_files,
+            ({"path": "src/pkg/store/disk.py", "area": "store", "lines": 400},),
+        )
         self.assertEqual(self.views(large_file_threshold=401).health.large_files, ())
-        self.assertEqual(paths(self.views(large_file_threshold=6).health.large_files), [
-            "src/pkg/store/disk.py", "src/pkg/cli.py", "src/pkg/core/run.py"])
+        self.assertEqual(
+            paths(self.views(large_file_threshold=6).health.large_files),
+            ["src/pkg/store/disk.py", "src/pkg/cli.py", "src/pkg/core/run.py"],
+        )
 
     def test_apparently_unused(self):
         health = self.views().health
-        self.assertEqual(paths(health.apparently_unused), [
-            "src/pkg/core/__init__.py", "src/pkg/core/plugin.py",
-            "src/pkg/store/__init__.py", "src/pkg/store/broken.py"])
+        self.assertEqual(
+            paths(health.apparently_unused),
+            [
+                "src/pkg/core/__init__.py",
+                "src/pkg/core/plugin.py",
+                "src/pkg/store/__init__.py",
+                "src/pkg/store/broken.py",
+            ],
+        )
         self.assertIn("dynamic import", health.unused_note)
         self.assertIn("__init__.py", health.unused_note)
 
     def test_an_imported_initializer_is_not_unused(self):
-        self.graph = analyze(self, {
-            "pkg/__init__.py": "", "pkg/cli.py": "import pkg.core\nimport pkg.store.disk\n",
-            "pkg/core/__init__.py": "", "pkg/store/__init__.py": "", "pkg/store/disk.py": ""})
+        self.graph = analyze(
+            self,
+            {
+                "pkg/__init__.py": "",
+                "pkg/cli.py": "import pkg.core\nimport pkg.store.disk\n",
+                "pkg/core/__init__.py": "",
+                "pkg/store/__init__.py": "",
+                "pkg/store/disk.py": "",
+            },
+        )
         self.map = build_map(self.graph)
         unused = paths(self.views().health.apparently_unused)
         self.assertNotIn("pkg/core/__init__.py", unused)
         self.assertIn("pkg/store/__init__.py", unused)
 
     def test_files_that_run_without_an_import_are_not_unused(self):
-        self.graph = analyze(self, {
-            "pkg/__init__.py": "", "pkg/__main__.py": "", "pkg/wsgi.py": "",
-            "pkg/tests/test_x.py": "", "pkg/x.py": ""})
+        self.graph = analyze(
+            self,
+            {
+                "pkg/__init__.py": "",
+                "pkg/__main__.py": "",
+                "pkg/wsgi.py": "",
+                "pkg/tests/test_x.py": "",
+                "pkg/x.py": "",
+            },
+        )
         self.map = build_map(self.graph)
         self.assertEqual(paths(self.views().health.apparently_unused), ["pkg/x.py"])
 
@@ -288,19 +370,24 @@ class TestIndex(ViewsTestCase):
         rows = {row.path: row for row in self.views().index}
         self.assertEqual(sorted(rows), sorted(DEMO))
         run = rows["src/pkg/core/run.py"]
-        self.assertEqual((run.name, run.area, run.lines, run.doc),
-                         ("pkg.core.run", "core", 6, "Runs things."))
+        self.assertEqual(
+            (run.name, run.area, run.lines, run.doc), ("pkg.core.run", "core", 6, "Runs things.")
+        )
         self.assertEqual(run.imports, ("pkg.core.plan", "pkg.store.disk"))
         self.assertEqual(run.imported_by, ("pkg.cli", "pkg.core.plan", "tests.test_run"))
-        self.assertEqual({path for path, row in rows.items() if row.is_test_or_doc},
-                         {path for path in DEMO if path.startswith(("tests/", "docs/"))})
+        self.assertEqual(
+            {path for path, row in rows.items() if row.is_test_or_doc},
+            {path for path in DEMO if path.startswith(("tests/", "docs/"))},
+        )
         self.assertEqual(rows["docs/build.py"].area, "")
 
     def test_tests_and_docs_are_marked(self):
         marked = {"a/tests.py", "conftest.py", "a/b_test.py", "Docs/conf.py", "test/x.py"}
         plain = {"a/docs.py", "a/latest.py", "contest.py", "a/testing.py", "documents/x.py"}
-        self.graph = RepoGraph("C:/work/demo", tuple(
-            Module(path, path, "", "other") for path in sorted(marked | plain)))
+        self.graph = RepoGraph(
+            "C:/work/demo",
+            tuple(Module(path, path, "", "other") for path in sorted(marked | plain)),
+        )
         self.map = build_map(self.graph)
         self.assertEqual({row.path for row in self.views().index if row.is_test_or_doc}, marked)
 

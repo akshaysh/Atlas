@@ -25,26 +25,34 @@ HOSTILE = '<img src=x onerror="alert(1)">&\''
 
 
 def runewright_map(**kwargs):
-    return build_map(runewright(), areas=example("areas.json"), story=example("story.json"),
-                     **kwargs)
+    return build_map(
+        runewright(), areas=example("areas.json"), story=example("story.json"), **kwargs
+    )
 
 
 def nine_areas(seed=0, *, story=False, foundations=0):
     """A map of 9 areas with 5 listed files each and random connections."""
     rng = random.Random(seed)
     names = [f"area_{i}" for i in range(9)]
-    files = {f"{name}/file_{j}.py": [
-        f"{other}/file_{rng.randrange(5)}.py" for other in names
-        if other != name and rng.random() < 0.15 + 0.5 * (other > name)]
-        for name in names for j in range(5)}
-    areas = spec(*((name, [f"{name}/"], i >= 9 - foundations)
-                   for i, name in enumerate(names)))
-    told = {"focus": names[4], "sentence": "What it is for.",
-            "bands": [{"id": c, "name": f"Band {c}", "note": "note " * 20} for c in "abc"],
-            "areas": [{"name": name, "band": "abc"[rng.randrange(3)], "role": "role " * 10}
-                      for name in names]}
-    return build_map(make_graph(files), areas=areas, story=told if story else None,
-                     expand=names)
+    files = {
+        f"{name}/file_{j}.py": [
+            f"{other}/file_{rng.randrange(5)}.py"
+            for other in names
+            if other != name and rng.random() < 0.15 + 0.5 * (other > name)
+        ]
+        for name in names
+        for j in range(5)
+    }
+    areas = spec(*((name, [f"{name}/"], i >= 9 - foundations) for i, name in enumerate(names)))
+    told = {
+        "focus": names[4],
+        "sentence": "What it is for.",
+        "bands": [{"id": c, "name": f"Band {c}", "note": "note " * 20} for c in "abc"],
+        "areas": [
+            {"name": name, "band": "abc"[rng.randrange(3)], "role": "role " * 10} for name in names
+        ],
+    }
+    return build_map(make_graph(files), areas=areas, story=told if story else None, expand=names)
 
 
 def cards_of(layout):
@@ -52,7 +60,7 @@ def cards_of(layout):
 
 
 def segments(line):
-    return list(zip(line["points"], line["points"][1:]))
+    return list(zip(line["points"], line["points"][1:], strict=False))
 
 
 def footer(text):
@@ -87,8 +95,7 @@ class TestLayout(unittest.TestCase):
         result = layout_map(system_map)
         layout = result.to_dict()
         cards, width, height = layout["cards"], layout["width"], layout["height"]
-        self.assertEqual(sorted(c["area"] for c in cards),
-                         sorted(a.name for a in system_map.areas))
+        self.assertEqual(sorted(c["area"] for c in cards), sorted(a.name for a in system_map.areas))
         self.assertEqual(width, 1440)
         for card in cards:
             for key in ("x", "y", "width", "height"):
@@ -97,10 +104,14 @@ class TestLayout(unittest.TestCase):
             self.assertLessEqual(card["x"] + card["width"], width)
             self.assertLessEqual(card["y"] + card["height"], height)
         for i, a in enumerate(cards):
-            for b in cards[i + 1:]:
+            for b in cards[i + 1 :]:
                 self.assertFalse(
-                    a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"]
-                    and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"], (a, b))
+                    a["x"] < b["x"] + b["width"]
+                    and b["x"] < a["x"] + a["width"]
+                    and a["y"] < b["y"] + b["height"]
+                    and b["y"] < a["y"] + a["height"],
+                    (a, b),
+                )
                 if a["y"] == b["y"]:
                     self.assertEqual(a["height"], b["height"])
 
@@ -109,8 +120,7 @@ class TestLayout(unittest.TestCase):
         for index, line in enumerate(layout["lines"]):
             for (x1, y1), (x2, y2) in segments(line):
                 self.assertTrue((x1 == x2) != (y1 == y2), line)
-                parts.append((index, x1 == x2, min(x1, x2), min(y1, y2),
-                              max(x1, x2), max(y1, y2)))
+                parts.append((index, x1 == x2, min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)))
         labels = []
         for index, line in enumerate(result.lines):
             x, y = line.label
@@ -122,26 +132,39 @@ class TestLayout(unittest.TestCase):
             self.assertTrue(0 <= left and right <= width and 0 <= top and bottom <= height)
             for card in cards:
                 self.assertFalse(
-                    left < card["x"] + card["width"] and right > card["x"]
-                    and top < card["y"] + card["height"] and bottom > card["y"], card)
+                    left < card["x"] + card["width"]
+                    and right > card["x"]
+                    and top < card["y"] + card["height"]
+                    and bottom > card["y"],
+                    card,
+                )
             for other, x1, y1, x2, y2 in labels:
                 if other != index:
-                    self.assertFalse(left - 2.5 < x2 and right + 2.5 > x1
-                                     and top - 2.5 < y2 and bottom + 2.5 > y1, (index, other))
+                    self.assertFalse(
+                        left - 2.5 < x2
+                        and right + 2.5 > x1
+                        and top - 2.5 < y2
+                        and bottom + 2.5 > y1,
+                        (index, other),
+                    )
         for i, (index, vertical, *a) in enumerate(parts):
-            for other, also_vertical, *b in parts[i + 1:]:
+            for other, also_vertical, *b in parts[i + 1 :]:
                 if index != other and vertical == also_vertical:
                     along, across = (1, 0) if vertical else (0, 1)
                     self.assertFalse(
                         abs(a[across] - b[across]) < 5
-                        and a[along] <= b[along + 2] and b[along] <= a[along + 2], (a, b))
+                        and a[along] <= b[along + 2]
+                        and b[along] <= a[along + 2],
+                        (a, b),
+                    )
         for i, (_, *a) in enumerate(labels):
-            for _, *b in labels[i + 1:]:
+            for _, *b in labels[i + 1 :]:
                 self.assertFalse(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
 
         drawn = {(c.source, c.target): c.imports for c in system_map.connections if c.drawn}
-        shown = {(s, t) for line in layout["lines"] for s in line["sources"]
-                 for t in line["targets"]}
+        shown = {
+            (s, t) for line in layout["lines"] for s in line["sources"] for t in line["targets"]
+        }
         self.assertLessEqual(set(drawn), shown)
         self.assertEqual(sum(drawn.values()), sum(line["imports"] for line in layout["lines"]))
         self.assertEqual(json.loads(json.dumps(layout)), layout)
@@ -163,8 +186,10 @@ class TestLayout(unittest.TestCase):
     def test_lines_end_one_pixel_short_of_a_card(self):
         graph = make_graph({"a.py": ["b.py"], "b.py": ()})
         layout = self.check(build_map(graph))
-        self.assertEqual([(line["sources"], line["targets"], line["imports"])
-                          for line in layout["lines"]], [(["a.py"], ["b.py"], 1)])
+        self.assertEqual(
+            [(line["sources"], line["targets"], line["imports"]) for line in layout["lines"]],
+            [(["a.py"], ["b.py"], 1)],
+        )
         cards = cards_of(layout)
         (_, start), (_, tip) = layout["lines"][0]["points"]
         self.assertEqual(start, cards["a.py"]["y"] + cards["a.py"]["height"])
@@ -172,15 +197,24 @@ class TestLayout(unittest.TestCase):
 
     def test_a_tangle_in_one_row_has_a_frame_that_joins_its_lines(self):
         layout = self.check(runewright_map())
-        lines = {(tuple(line["sources"]), tuple(line["targets"])): line["imports"]
-                 for line in layout["lines"]}
+        lines = {
+            (tuple(line["sources"]), tuple(line["targets"])): line["imports"]
+            for line in layout["lines"]
+        }
         pair = ("Run loop", "Vendor review")
-        self.assertEqual(lines, {
-            (("Command line",), pair): 4, (pair, ("Work contract",)): 5,
-            (pair, ("AI vendor adapters",)): 10, (pair, ("Independent checks",)): 2,
-            (pair[:1], pair[1:]): 1, (pair[1:], pair[:1]): 2,
-            (("AI vendor adapters",), ("Independent checks",)): 1})
-        frame, = layout_map(runewright_map()).frames
+        self.assertEqual(
+            lines,
+            {
+                (("Command line",), pair): 4,
+                (pair, ("Work contract",)): 5,
+                (pair, ("AI vendor adapters",)): 10,
+                (pair, ("Independent checks",)): 2,
+                (pair[:1], pair[1:]): 1,
+                (pair[1:], pair[:1]): 2,
+                (("AI vendor adapters",), ("Independent checks",)): 1,
+            },
+        )
+        (frame,) = layout_map(runewright_map()).frames
         for name in pair:
             card = cards_of(layout)[name]
             self.assertTrue(frame.x < card["x"] and frame.y < card["y"])
@@ -191,16 +225,21 @@ class TestLayout(unittest.TestCase):
 
     def test_a_tangle_in_two_rows_marks_each_card(self):
         graph = make_graph({"a.py": ["b.py"], "b.py": ["a.py"], "c.py": ()})
-        story = {"bands": [{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}],
-                 "areas": [{"name": n, "band": b} for n, b in (("a", "x"), ("b", "y"), ("c", "y"))]}
+        story = {
+            "bands": [{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}],
+            "areas": [{"name": n, "band": b} for n, b in (("a", "x"), ("b", "y"), ("c", "y"))],
+        }
         system_map = build_map(graph, areas=spec(*((n, [f"{n}.py"]) for n in "abc")), story=story)
         self.check(system_map)
         self.assertEqual(layout_map(system_map).frames, ())
         self.assertEqual(render_map(system_map).count("</svg>Tangled"), 2)
 
     def test_foundations_stand_last(self):
-        for system_map in (runewright_map(), build_map(runewright()),
-                           nine_areas(1, story=True, foundations=5)):
+        for system_map in (
+            runewright_map(),
+            build_map(runewright()),
+            nine_areas(1, story=True, foundations=5),
+        ):
             layout = self.check(system_map)
             self.assertTrue(system_map.foundations)
             tops = {name: card["y"] for name, card in cards_of(layout).items()}
@@ -226,8 +265,12 @@ class TestLayout(unittest.TestCase):
 
 class TestContent(unittest.TestCase):
     def test_everything_is_shown_or_stated(self):
-        for system_map in (runewright_map(detail="standard"), nine_areas(2, story=True),
-                           nine_areas(3, foundations=2), build_map(runewright())):
+        for system_map in (
+            runewright_map(detail="standard"),
+            nine_areas(2, story=True),
+            nine_areas(3, foundations=2),
+            build_map(runewright()),
+        ):
             text = render_map(system_map)
             page = Page(text)
             self.assertEqual(page.open, [])
@@ -250,19 +293,29 @@ class TestContent(unittest.TestCase):
 
     def test_words_of_the_example(self):
         text = render_map(runewright_map())
-        for label in ("From Command line to Run loop and Vendor review, 4 imports",
-                      "From Run loop to Vendor review, 1 import",
-                      "From AI vendor adapters to Independent checks, 1 import"):
+        for label in (
+            "From Command line to Run loop and Vendor review, 4 imports",
+            "From Run loop to Vendor review, 1 import",
+            "From AI vendor adapters to Independent checks, 1 import",
+        ):
             self.assertIn(f'aria-label="{label}"', text)
-        for words in ("controller/ · 5 files · 1,680 lines", "2 paths · 2 files · 439 lines",
-                      "used by 5 of 7", "used by 6 of 7", "Where a run starts",
-                      "8 areas, 37 files, 7,819 lines", "Command line to Work contract (2)"):
+        for words in (
+            "controller/ · 5 files · 1,680 lines",
+            "2 paths · 2 files · 439 lines",
+            "used by 5 of 7",
+            "used by 6 of 7",
+            "Where a run starts",
+            "8 areas, 37 files, 7,819 lines",
+            "Command line to Work contract (2)",
+        ):
             self.assertIn(words, text)
         self.assertEqual(text.count('class="at card focus"'), 1)
         self.assertEqual(text.count("<li>"), 0)
         weights = re.findall(r'class="line (w\d)[^>]*, (\d+) imports?"', text)
-        self.assertEqual({(w, int(n)) for w, n in weights},
-                         {("w1", 1), ("w1", 2), ("w2", 4), ("w2", 5), ("w3", 10)})
+        self.assertEqual(
+            {(w, int(n)) for w, n in weights},
+            {("w1", 1), ("w1", 2), ("w2", 4), ("w2", 5), ("w3", 10)},
+        )
 
     def test_long_text_is_shortened_in_the_middle(self):
         long = "first" + "x" * 80 + "last"
@@ -278,17 +331,18 @@ class TestContent(unittest.TestCase):
         words = set(re.findall(r"\w+", text))
         for start in (0.5, 1):
             for width in range(5, len(text)):
-                short = _shorten(text, lambda t: len(t) <= width, start)
+                short = _shorten(text, lambda t, width=width: len(t) <= width, start)
                 with self.subTest(short):
                     self.assertLessEqual(len(short), width)
                     self.assertEqual(short.count("…"), 1)
                     self.assertLessEqual(set(re.findall(r"\w+", short)), words)
-        self.assertEqual(_shorten(text, lambda t: len(t) <= 30, 1),
-                         "Runs deterministic checks, in…")
-        self.assertEqual(_shorten(text, lambda t: len(t) <= 28, 1),
-                         "Runs deterministic checks…")
-        self.assertEqual(_shorten(text, lambda t: len(t) <= 40),
-                         "Runs deterministic checks, … and reports")
+        self.assertEqual(
+            _shorten(text, lambda t: len(t) <= 30, 1), "Runs deterministic checks, in…"
+        )
+        self.assertEqual(_shorten(text, lambda t: len(t) <= 28, 1), "Runs deterministic checks…")
+        self.assertEqual(
+            _shorten(text, lambda t: len(t) <= 40), "Runs deterministic checks, … and reports"
+        )
         # A first word that just fits is whole, without room for an ellipsis.
         for start in (0.5, 1):
             self.assertEqual(_shorten("Runs checks", lambda t: len(t) <= 4, start), "Runs")
@@ -301,8 +355,10 @@ class TestContent(unittest.TestCase):
         self.assertTrue(_shorten_path("my files/" + "a" * 30 + " b.py", 144).endswith("a b.py"))
 
     def test_the_hint_of_a_card_ends_at_a_word(self):
-        doc = ("Coordinates deterministic verification throughout independent worktree "
-               "checkouts and afterwards summarizes everything")
+        doc = (
+            "Coordinates deterministic verification throughout independent worktree "
+            "checkouts and afterwards summarizes everything"
+        )
         system_map = build_map(make_graph({"a.py": (), "b.py": ()}))
         for start in range(len(doc.split())):
             hint = " ".join(doc.split()[start:] + doc.split()[:start])
@@ -312,15 +368,25 @@ class TestContent(unittest.TestCase):
             self.assertTrue(f"{hint} ".startswith(f"{shown[:-1]} "), shown)
 
     def test_hostile_names_are_escaped(self):
-        graph = RepoGraph(f"/tmp/{HOSTILE}", modules=tuple(
-            Module(f"{HOSTILE}{i}", f"{folder}/{HOSTILE}{i}.py", "", "other")
-            for i, folder in enumerate((HOSTILE.replace("/", ""), "b"))))
-        story = {"subject": HOSTILE, "sentence": HOSTILE, "focus": HOSTILE,
-                 "bands": [{"id": "x", "name": "<b>'\"", "note": HOSTILE}],
-                 "areas": [{"name": HOSTILE, "role": HOSTILE, "band": "x"}]}
+        graph = RepoGraph(
+            f"/tmp/{HOSTILE}",
+            modules=tuple(
+                Module(f"{HOSTILE}{i}", f"{folder}/{HOSTILE}{i}.py", "", "other")
+                for i, folder in enumerate((HOSTILE.replace("/", ""), "b"))
+            ),
+        )
+        story = {
+            "subject": HOSTILE,
+            "sentence": HOSTILE,
+            "focus": HOSTILE,
+            "bands": [{"id": "x", "name": "<b>'\"", "note": HOSTILE}],
+            "areas": [{"name": HOSTILE, "role": HOSTILE, "band": "x"}],
+        }
         areas = {"scope": ".", "areas": [{"name": HOSTILE, "paths": [f"{HOSTILE}/", "b/"]}]}
-        for system_map in (build_map(graph, expand=[HOSTILE]),
-                           build_map(graph, areas=areas, story=story, expand=HOSTILE)):
+        for system_map in (
+            build_map(graph, expand=[HOSTILE]),
+            build_map(graph, areas=areas, story=story, expand=HOSTILE),
+        ):
             page = Page(render_map(system_map))
             self.assertEqual(page.open, [])
             self.assertNotIn("img", {tag for tag, _ in page.tags})
@@ -338,8 +404,9 @@ class TestProfiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             partial = Path(tmp, "accent.json")
             partial.write_text(json.dumps({"light": {"accent": "#123456"}}), encoding="utf-8")
-            profiles = [load_profile(spec) for spec in
-                        ("yggdrasil", "parchment", "cool-editorial", partial)]
+            profiles = [
+                load_profile(spec) for spec in ("yggdrasil", "parchment", "cool-editorial", partial)
+            ]
         for profile in profiles:
             report = render_html(runewright(), profile=profile, system_map=system_map)
             self.assertIn(fragment, report)
@@ -353,8 +420,10 @@ class TestProfiles(unittest.TestCase):
         for name in re.findall(r"var\(([^)]*)\)", text):
             self.assertIn(f"  {name}: ", tokens)
         for prop, value in re.findall(
-                r"[\s{](color|background|fill|stroke|stroke-width|border|border-top"
-                r"|border-color|border-radius|font-family):\s*([^;}]+)", css):
+            r"[\s{](color|background|fill|stroke|stroke-width|border|border-top"
+            r"|border-color|border-radius|font-family):\s*([^;}]+)",
+            css,
+        ):
             rest = re.sub(r"var\([^)]*\)", "", value).split()
             self.assertLessEqual(set(rest), {"none", "solid", "dashed"}, (prop, value))
         for value in re.findall(r"[\s{]font:\s*([^;}]+)", css):
@@ -362,8 +431,10 @@ class TestProfiles(unittest.TestCase):
 
     def test_the_legend_names_no_color(self):
         words = " ".join(Page(render_map(runewright_map(detail="standard"))).text).lower()
-        self.assertNotRegex(words.partition("how to read it")[2],
-                            r"\b(green|gold|amber|red|blue|gr[ae]y|teal|terracotta)\b")
+        self.assertNotRegex(
+            words.partition("how to read it")[2],
+            r"\b(green|gold|amber|red|blue|gr[ae]y|teal|terracotta)\b",
+        )
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ A blueprint knows less than Mermaid in some places. Zones do not nest, so a node
 innermost of its subgraphs, and a subgraph without nodes of its own is left out. A flow has
 no zones at all. An edge cannot lead to a zone, so a link to a subgraph is an error.
 """
+
 from __future__ import annotations
 
 import html
@@ -51,7 +52,8 @@ _HEADER = re.compile(r"(?:flowchart|graph)(?:[ \t]+(TB|TD|BT|LR|RL))?(?=[ \t]*(?
 _IGNORED = re.compile(
     r"(?:classDef|class|style|linkStyle|click)[ \t]+(?=[\w\"])(?:\"[^\"\n]*\"|[^;\n\"])*"
     r"|direction[ \t]+(?:TB|TD|BT|LR|RL)\b"
-    r"|accTitle[ \t]*:[^\n]*|accDescr[ \t]*:[^\n]*|accDescr\s*\{[^}]*\}")
+    r"|accTitle[ \t]*:[^\n]*|accDescr[ \t]*:[^\n]*|accDescr\s*\{[^}]*\}"
+)
 _SUBGRAPH = re.compile(r"subgraph(?=[\s;]|\Z)[ \t]*")
 _END = re.compile(r"end(?=[ \t]*(?:%%|[;\n]|\Z))")
 
@@ -81,8 +83,10 @@ _TEXT_LINKS = (
 _PIPE_LABEL = re.compile(rf'\|(?:{_QUOTED}|(?P<plain>[^|"\n]*))\|\s*')
 
 _BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
-_MARKUP = re.compile(r"</?(?:b|i|u|em|strong|small|sub|sup|code|span|div|p|center|font)"
-                     r"(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_MARKUP = re.compile(
+    r"</?(?:b|i|u|em|strong|small|sub|sup|code|span|div|p|center|font)" r"(?:\s[^<>]*)?/?>",
+    re.IGNORECASE,
+)
 _ICON = re.compile(r"\bfa[bklrs]?:fa-[\w-]+")
 _ENTITY = re.compile(r"#(\w+);")
 
@@ -143,26 +147,38 @@ def import_mermaid(text: str, *, mode: str = "auto") -> dict:
 
 # -- Blueprints ------------------------------------------------------------
 
+
 def _filled(**values: str) -> dict[str, str]:
     """``values`` without the empty ones, which a blueprint can leave out."""
     return {key: value for key, value in values.items() if value}
 
 
 def _edges(chart: _Chart, kinds: dict[str, str]) -> list[dict]:
-    return [_filled(source=edge.source, target=edge.target, label=edge.label,
-                    kind=kinds[edge.line]) for edge in chart.edges]
+    return [
+        _filled(source=edge.source, target=edge.target, label=edge.label, kind=kinds[edge.line])
+        for edge in chart.edges
+    ]
 
 
 def _architecture(chart: _Chart) -> dict:
     nodes = []
     for node in chart.nodes.values():
         kind, badge = _ARCH_KINDS.get(node.shape, _SERVICE)
-        nodes.append(_filled(id=node.id, title=node.title, subtitle=node.subtitle, badge=badge,
-                             kind=kind, zone=chart.zone_of.get(node.id, "")))
+        nodes.append(
+            _filled(
+                id=node.id,
+                title=node.title,
+                subtitle=node.subtitle,
+                badge=badge,
+                kind=kind,
+                zone=chart.zone_of.get(node.id, ""),
+            )
+        )
     used = {node.get("zone") for node in nodes}
     return {
-        "zones": [{"id": name, "label": label} for name, label in chart.zones.items()
-                  if name in used],
+        "zones": [
+            {"id": name, "label": label} for name, label in chart.zones.items() if name in used
+        ],
         "nodes": nodes,
         "edges": _edges(chart, _ARCH_EDGES),
     }
@@ -170,13 +186,20 @@ def _architecture(chart: _Chart) -> dict:
 
 def _flow(chart: _Chart) -> dict:
     ovals = _oval_kinds(chart)
-    return {"flow": {
-        "nodes": [_filled(id=node.id, label=node.title, subtitle=node.subtitle,
-                          kind=ovals.get(node.id, "decision" if node.shape == "diamond"
-                                         else "step"))
-                  for node in chart.nodes.values()],
-        "edges": _edges(chart, _FLOW_EDGES),
-    }}
+    return {
+        "flow": {
+            "nodes": [
+                _filled(
+                    id=node.id,
+                    label=node.title,
+                    subtitle=node.subtitle,
+                    kind=ovals.get(node.id, "decision" if node.shape == "diamond" else "step"),
+                )
+                for node in chart.nodes.values()
+            ],
+            "edges": _edges(chart, _FLOW_EDGES),
+        }
+    }
 
 
 def _oval_kinds(chart: _Chart) -> dict[str, str]:
@@ -198,11 +221,13 @@ def _oval_kinds(chart: _Chart) -> dict[str, str]:
 
 # -- Labels ----------------------------------------------------------------
 
+
 def _decode(text: str) -> str:
     text = _ICON.sub("", _MARKUP.sub("", text))
     # Mermaid writes entities as #quot; or #35; instead of &quot; or &#35;.
-    text = _ENTITY.sub(lambda match: f"&#{match[1]};" if match[1].isdecimal()
-                       else f"&{match[1]};", text)
+    text = _ENTITY.sub(
+        lambda match: f"&#{match[1]};" if match[1].isdecimal() else f"&{match[1]};", text
+    )
     return _clean(html.unescape(text))
 
 
@@ -222,6 +247,7 @@ def _one_line(match: re.Match) -> str:
 
 
 # -- Syntax ----------------------------------------------------------------
+
 
 def _blank_lines(match: re.Match) -> str:
     return "\n" * match[0].count("\n")  # so that errors still name the right line
@@ -244,8 +270,9 @@ class _Parser:
             raise ValueError("the Mermaid text is empty")
         header = self._take(_HEADER)
         if header is None:
-            raise self._error("expected 'flowchart' or 'graph' with a direction "
-                              "(LR, RL, TD, TB or BT), not")
+            raise self._error(
+                "expected 'flowchart' or 'graph' with a direction " "(LR, RL, TD, TB or BT), not"
+            )
         self.chart.direction = header[1] or "TB"
         self._end_statement()
         while self._take(_BLANK) and self.position < len(self.text):
@@ -269,7 +296,7 @@ class _Parser:
         return self.text.count("\n", 0, position) + 1
 
     def _error(self, problem: str) -> ValueError:
-        rest = self.text[self.position:].partition("\n")[0].strip()
+        rest = self.text[self.position :].partition("\n")[0].strip()
         if len(rest) > 60:
             rest = rest[:59] + "…"
         rest = repr(rest) if rest else "the end of the line"
@@ -342,17 +369,15 @@ class _Parser:
             if match is not None:
                 piped = self._take(_PIPE_LABEL)
                 label = _one_line(piped) if piped else ""
-                break
-        else:
-            for line, pattern in _TEXT_LINKS:
-                match = self._take(pattern)
-                if match is not None:
-                    label = _one_line(match)
-                    break
-            else:
-                return None
-        ends = match.groupdict()
-        return line, label, ends.get("tail") == "<" and ends.get("head") == ">"
+                ends = match.groupdict()
+                return line, label, ends.get("tail") == "<" and ends.get("head") == ">"
+        for line, pattern in _TEXT_LINKS:
+            match = self._take(pattern)
+            if match is not None:
+                label = _one_line(match)
+                ends = match.groupdict()
+                return line, label, ends.get("tail") == "<" and ends.get("head") == ">"
+        return None
 
     def _node(self) -> str:
         match = self._take(_NODE_ID)
@@ -376,8 +401,10 @@ class _Parser:
             rf'{re.escape(opening)}(?:{_QUOTED}|(?P<plain>[^"\[\]{{}}]*?))(?:{closing})'
         ).match(self.text, self.position)
         if match is None:
-            raise self._error(f"expected a label that ends with {' or '.join(closings)} "
-                              "and has quotes around any brackets in it, not")
+            raise self._error(
+                f"expected a label that ends with {' or '.join(closings)} "
+                "and has quotes around any brackets in it, not"
+            )
         self.position = match.end()
         return match["plain"] if match["quoted"] is None else match["quoted"]
 
@@ -387,8 +414,10 @@ class _Parser:
         for edge in self.chart.edges:
             for name in (edge.source, edge.target):
                 if name in zones:
-                    raise ValueError(f"the link {edge.source!r} -> {edge.target!r} connects the "
-                                     f"subgraph {name!r}, but a blueprint can only connect nodes; "
-                                     "link one of the nodes in it instead")
+                    raise ValueError(
+                        f"the link {edge.source!r} -> {edge.target!r} connects the "
+                        f"subgraph {name!r}, but a blueprint can only connect nodes; "
+                        "link one of the nodes in it instead"
+                    )
         for name in zones:
             self.chart.nodes.pop(name, None)
