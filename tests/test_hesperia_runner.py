@@ -301,7 +301,7 @@ class RunnerTests(RepoCase):
         result = self.run_agent(SPEC)
         self.assertEqual((result.rev_id, result.backend, result.valid, result.validation_rounds,
                           result.style_violations),
-                         ("rev-1", "ScriptedBackend", True, 1, ()))
+                         ("rev-1", "ScriptedBackend", True, 1, 0))
         self.assertEqual(set(result.artifacts), REPORTS)
         self.assertIn("Order desk", result.artifacts["report.html"])
         self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
@@ -321,6 +321,7 @@ class RunnerTests(RepoCase):
         data = self.run_agent(SPEC, brief=AtlasBrief(target="slides")).to_dict()
         self.assertEqual(json.loads(json.dumps(data)), data)
         self.assertEqual(data["artifacts"], sorted(REPORTS | SVG_NAMES))
+        self.assertEqual(data["style_violations"], 0)
         self.assertEqual(data["publish_result"], {"kind": "memory", "files": data["artifacts"]})
 
     def test_repairs(self):

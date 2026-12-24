@@ -56,7 +56,7 @@ class AgentRunResult:
     backend: str
     valid: bool  # the blueprint has no errors; warnings that remain are in the summary
     validation_rounds: int  # how many blueprints were checked
-    style_violations: tuple[dict, ...]
+    style_violations: int  # how many were found; a run with any fails, so this is 0
     artifacts: dict[str, str | bytes]
     publish_result: dict
     summary: dict  # "project", "brief", "warnings" of the blueprint and "notices"
@@ -69,7 +69,7 @@ class AgentRunResult:
             "backend": self.backend,
             "valid": self.valid,
             "validation_rounds": self.validation_rounds,
-            "style_violations": [dict(violation) for violation in self.style_violations],
+            "style_violations": self.style_violations,
             "artifacts": sorted(self.artifacts),
             "publish_result": {key: value for key, value in self.publish_result.items()
                                if key != "artifacts"},
@@ -141,7 +141,7 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
         backend=getattr(backend, "provider", type(backend).__name__),
         valid=True,
         validation_rounds=rounds,
-        style_violations=tuple(violations),
+        style_violations=len(violations),
         artifacts=artifacts,
         publish_result=published,
         summary={"project": context["project"]["name"], "brief": chosen,
