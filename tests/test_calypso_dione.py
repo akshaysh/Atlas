@@ -330,8 +330,14 @@ class TestValidation(RepoCase):
         self.check("gate-without-verdict")
         self.spec["edges"].append({"source": "gate", "target": "db"})
         self.check("gate-without-verdict")
-        self.spec["edges"][-1]["label"] = "PASS"
-        self.check()
+        for label in ("SAVE", "PASSWORD", "NOTES"):  # says what is passed on, not a verdict
+            self.spec["edges"][-1]["label"] = label
+            self.check("gate-without-verdict")
+        self.spec["edges"][-1]["kind"] = "change"  # only a color
+        self.check("gate-without-verdict")
+        for label in ("PASS", "Approved: save", "NOT_OK"):
+            self.spec["edges"][-1] = {"source": "gate", "target": "db", "label": label}
+            self.check()
         self.spec["edges"][-1] = {**gate, "kind": "primary"}  # it goes back
         self.node("gate")["badge"] = "review"
         self.check()
@@ -370,7 +376,12 @@ class TestValidation(RepoCase):
         self.check("long-label", "long-subtitle", "long-label")
 
     def test_flow_only(self):
-        self.check(spec={"flow": self.spec["flow"]})
+        # The areas of a flow do not count: no node of the architecture refers to any.
+        result = self.check(*["unmapped-area"] * 3, spec={"flow": self.spec["flow"]})
+        for name, issue in zip(("Entry points", "core", "db"), result.warnings):
+            self.assertIn(repr(name), issue.message)
+        # An architecture that cannot be read is an error, and says nothing about areas.
+        self.check("schema", spec={"nodes": [], "flow": self.spec["flow"]})
 
     def test_invalid_areas_file(self):
         self.write(".atlas-areas.json", "{}")
@@ -402,6 +413,14 @@ class TestCommands(RepoCase):
                                status=1)
         self.assertEqual(json.loads(out), dione.validate_arch_spec(
             self.repo, self.spec, strict=True).to_dict())
+
+    def test_validate_flow_only(self):
+        self.write(ARCH_FILENAME, {"flow": self.spec["flow"]})
+        self.run_main("validate-arch", self.repo)
+        out, _ = self.run_main("validate-arch", self.repo, "--strict", "--json", status=1)
+        result = json.loads(out)
+        self.assertFalse(result["valid"])
+        self.assertEqual({issue["rule"] for issue in result["warnings"]}, {"unmapped-area"})
 
     def test_failures(self):
         for command in ("context", "validate-arch"):

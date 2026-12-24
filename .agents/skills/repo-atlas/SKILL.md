@@ -90,12 +90,13 @@ This prints one deterministic JSON object:
    - **`flow`**: `{"note": "...", "nodes": [...], "edges": [...]}`
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
+   - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
    - Keep edge labels to 18 characters (16 in the flow) and the subtitle of a decision to 36.
 3. Go through the **Architecture Completeness Checklist**. Add only what the code backs up:
    - [ ] **Actors + return paths** — every person, CLI caller, or outside service that starts work is an `external` node, and an edge shows what it gets back (report, response, exit status).
    - [ ] **Control flow** — the flow runs from a `start` to an `end`; every `decision` has at least two labeled outcomes, including the stop or failure path.
    - [ ] **Artifact/isolation handoffs** — what is passed between parts (files, commits, queues, records) and where work is isolated (clone, sandbox, subprocess, transaction) is a node or a labeled edge.
-   - [ ] **Feedback loops** — each `GATE`/`REVIEW` node has a verdict or return edge, and retries and rejections are `loop`, `branch`, or `stop` edges in the flow.
+   - [ ] **Feedback loops** — each `GATE`/`REVIEW` node has an edge back to an earlier node or one labeled with its verdict (`PASS`, `APPROVED`, `REJECTED`; not just what it passes on, like `SAVE`), and retries and rejections are `loop`, `branch`, or `stop` edges in the flow.
 
 ### 3c. Validate and self-repair (`atlas validate-arch --strict`)
 
