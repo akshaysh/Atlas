@@ -6,6 +6,7 @@ the reports in a file, so that they can be refined step by step. ``context`` pri
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
 ``import-mermaid`` makes a blueprint of a Mermaid flowchart.
 ``export-images`` writes the diagrams as figures for a document or for slides.
+``agent`` has Claude or Codex write the blueprint, and makes the reports of it.
 """
 from __future__ import annotations
 
@@ -40,6 +41,14 @@ from repo_atlas.export import (
     find_headless_browser,
 )
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
+from repo_atlas.hesperia import (
+    BACKENDS,
+    AgentRunError,
+    AgentRunResult,
+    LocalDirPublisher,
+    load_agent_config,
+    run_atlas_agent,
+)
 from repo_atlas.mermaid_import import MODES
 from repo_atlas.render import (
     AtlasContent,
@@ -101,6 +110,7 @@ def _parser() -> argparse.ArgumentParser:
                "'repo-atlas check-style' checks a file against a profile, "
                "'repo-atlas export-images' writes the diagrams as SVG or PNG figures, "
                "'repo-atlas session' refines the reports step by step, "
+               "'repo-atlas agent' has Claude or Codex write the blueprint, "
                "'repo-atlas context' prints the facts for a blueprint, "
                "'repo-atlas import-mermaid' makes one of a Mermaid flowchart and "
                "'repo-atlas validate-arch' checks one. "
@@ -282,6 +292,36 @@ def _session_parser() -> argparse.ArgumentParser:
     export.add_argument("--repo", required=True, metavar="DIR",
                         help=f"directory for {BRIEF_FILENAME} and {STORY_FILENAME}")
     export.set_defaults(run=_export_session)
+    return parser
+
+
+def _agent_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas agent",
+        description="Have an agent write the blueprint of a repository, check it, and write "
+                    "the reports. The local backends use the subscription that their command "
+                    "line is logged in to, and never an API key.")
+    parser.add_argument("target_repo", help="directory of the repository to analyze")
+    parser.add_argument("--out", required=True, metavar="DIR",
+                        help="directory for the reports, the blueprint and, for the targets "
+                             f"{' and '.join(TARGET_SIZES)}, the figures")
+    parser.add_argument("--backend", choices=BACKENDS,
+                        help="what runs the agent (default: that of the agent config, else "
+                             f"{BACKENDS[0]})")
+    parser.add_argument("--profile", metavar="DIR",
+                        help="configuration directory of the command line of the backend, for "
+                             "another login (default: that of the agent config, if any)")
+    default = f"that of the session, else of the repository's {BRIEF_FILENAME}, if any"
+    _add_brief(parser, default)
+    _add_design(parser, default)
+    parser.add_argument("--session-file", metavar="PATH",
+                        help="session file to continue, or to create if there is none; in the "
+                             "--out directory, the agent improves its last blueprint")
+    parser.add_argument("--feedback", metavar="TEXT", help="what the agent should change")
+    parser.add_argument("--write-blueprint", action="store_true",
+                        help=f"also save the blueprint as the repository's {ARCH_FILENAME}, "
+                             "which replaces an existing one")
+    parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
     return parser
 
 
@@ -655,6 +695,53 @@ def _export_session(args: argparse.Namespace) -> int:
     return _report(", ".join(path.name for path in written), Path(args.repo))
 
 
+def _agent(args: argparse.Namespace) -> int:
+    if not args.target_repo or not Path(args.target_repo).is_dir():
+        return _fail(f"target is not a directory: {args.target_repo!r}")
+    for option in ("out", "session_file"):
+        if getattr(args, option) == "":
+            return _fail(f"--{option.replace('_', '-')} must not be empty")
+    repo = Path(args.target_repo)
+    session_path = None if args.session_file is None else Path(args.session_file)
+    try:
+        config = replace(load_agent_config(), **{
+            key: getattr(args, key) for key in ("backend", "profile")
+            if getattr(args, key) is not None})
+        if session_path is not None and os.path.lexists(session_path):
+            brief = load_session(session_path).brief
+        else:
+            brief = load_brief(repo_root=repo)
+        changes = _brief_options(args)
+        if args.design is not None:
+            changes["design"] = _design_for(repo, args.design)
+        brief = replace(brief, **changes)
+        profile = atlas_profile(repo, brief)
+        _warn_contrast(profile)
+        result = run_atlas_agent(
+            repo, brief=brief, config=config, publisher=LocalDirPublisher(Path(args.out)),
+            session_path=session_path, feedback=args.feedback, profile=profile,
+            write_blueprint=args.write_blueprint)
+    except (ValueError, AgentRunError) as error:
+        return _fail(_printable(error))
+    if args.json:
+        print(_json(result.to_dict()), end="")
+        return 0
+    return _report_agent(result, Path(args.out), session_path)
+
+
+def _report_agent(result: AgentRunResult, out: Path, session_path: Path | None) -> int:
+    for issue in result.summary["warnings"]:
+        print(_printable(f"repo-atlas: warning: [{issue['rule']}] {issue['message']}"),
+              file=sys.stderr)
+    for notice in result.summary["notices"]:
+        print(f"repo-atlas: notice: {_printable(notice)}", file=sys.stderr)
+    print(f"{result.backend} wrote a valid blueprint in {result.validation_rounds} round(s)")
+    _report(", ".join(result.artifacts), out)
+    if session_path is not None:
+        _report(f"session {result.rev_id}", session_path)
+    return 0
+
+
 def _session(args: argparse.Namespace) -> int:
     return args.run(args)
 
@@ -668,6 +755,7 @@ _COMMANDS = {
     "context": (_context_parser, _context),
     "import-mermaid": (_import_parser, _import_mermaid),
     "validate-arch": (_validate_parser, _validate_arch),
+    "agent": (_agent_parser, _agent),
 }
 
 
