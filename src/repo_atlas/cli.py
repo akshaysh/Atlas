@@ -2,7 +2,8 @@
 
 ``init-profile`` and ``export-style`` manage the design profiles of the reports,
 and ``check-style`` checks an artifact against one. ``session`` keeps the choices behind
-the reports in a file, so that they can be refined step by step.
+the reports in a file, so that they can be refined step by step. ``context`` prints what
+the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from repo_atlas.arch_view import ARCH_FILENAME
 from repo_atlas.brief import AUDIENCES, BRIEF_FILENAME, SCOPES, TARGETS, load_brief
+from repo_atlas.calypso import build_llm_context
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
@@ -27,6 +29,7 @@ from repo_atlas.design import (
     render_tokens_css,
     weak_contrast,
 )
+from repo_atlas.dione import validate_arch_spec
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
 from repo_atlas.render import atlas_profile, render_atlas
 from repo_atlas.session import (
@@ -80,8 +83,10 @@ def _parser() -> argparse.ArgumentParser:
         description="Visualize a Python repository's architecture, flows and dependencies.",
         epilog="Other commands: 'repo-atlas init-profile' writes a starter design profile, "
                "'repo-atlas export-style' writes a profile's CSS and style guide, "
-               "'repo-atlas check-style' checks a file against a profile and "
-               "'repo-atlas session' refines the reports step by step. "
+               "'repo-atlas check-style' checks a file against a profile, "
+               "'repo-atlas session' refines the reports step by step, "
+               "'repo-atlas context' prints the facts for a blueprint and "
+               "'repo-atlas validate-arch' checks one. "
                "Use a path such as ./init-profile to analyze a directory of that name.")
     parser.add_argument("target_repo",
                         help="directory of the repository to analyze; its files "
@@ -144,6 +149,33 @@ def _check_parser() -> argparse.ArgumentParser:
     _add_design(parser, DEFAULT_PRESET)
     parser.add_argument("--json", action="store_true",
                         help="print the violations as a JSON list")
+    return parser
+
+
+def _context_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas context",
+        description=f"Print what the author of {ARCH_FILENAME} has to know: the project, its "
+                    "areas and their connections, entrypoints and external signals.")
+    parser.add_argument("target_repo", help="directory of the repository to analyze")
+    parser.add_argument("--json", action="store_true",
+                        help="print everything as a JSON object, with the schema of "
+                             f"{ARCH_FILENAME}")
+    return parser
+
+
+def _validate_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas validate-arch",
+        description="Check the blueprint of a repository's architecture and flow. "
+                    "The exit status is 1 if it is not valid.")
+    parser.add_argument("target_repo", help="directory of the repository to analyze")
+    parser.add_argument("--arch", metavar="FILE",
+                        help=f"blueprint to check (default: the repository's {ARCH_FILENAME})")
+    parser.add_argument("--strict", action="store_true",
+                        help="a blueprint with warnings is not valid either")
+    parser.add_argument("--json", action="store_true",
+                        help="print the result as a JSON object")
     return parser
 
 
@@ -331,6 +363,66 @@ def _check_style(args: argparse.Namespace) -> int:
     return 1 if violations else 0
 
 
+def _context(args: argparse.Namespace) -> int:
+    if not args.target_repo or not Path(args.target_repo).is_dir():
+        return _fail(f"target is not a directory: {args.target_repo!r}")
+    try:
+        context = build_llm_context(Path(args.target_repo))
+    except ValueError as error:
+        return _fail(_printable(error))
+    if args.json:
+        print(_json(context), end="")
+    else:
+        for line in _context_lines(context):
+            print(_printable(line))
+    return 0
+
+
+def _context_lines(context: dict) -> list[str]:
+    """``context`` for a reader at a terminal, without the schema."""
+    project = context["project"]
+    lines = [f"Project: {project['name']}"]
+    lines += [f"  {project[key]}" for key in ("description", "readme") if project[key]]
+    sections = {
+        "Areas": [
+            f"{area['name']}: {area['files']} file(s), {area['lines']} line(s)"
+            + (", foundation" if area["is_foundation"] else "")
+            + (f" - {area['doc']}" if area["doc"] else "") for area in context["areas"]],
+        "Top connections": [f"{c['source']} -> {c['target']}: {c['imports']} import(s)"
+                            for c in context["top_connections"]],
+        "Entrypoints": [f"{entry['label']} in {entry['path']}"
+                        for entry in context["entrypoints"]],
+        "External signals": [
+            f"{category}: " + ", ".join(
+                f"{signal['name']} ({signal['file_count']} file(s))" for signal in signals)
+            for category, signals in context["external_signals"].items() if signals],
+    }
+    for title, items in sections.items():
+        lines += ["", f"{title}:", *(f"  {item}" for item in items or ["none"])]
+    return [*lines, "", f"Use --json for everything, with the schema of {ARCH_FILENAME}."]
+
+
+def _validate_arch(args: argparse.Namespace) -> int:
+    if not args.target_repo or not Path(args.target_repo).is_dir():
+        return _fail(f"target is not a directory: {args.target_repo!r}")
+    if args.arch == "":
+        return _fail("--arch must not be empty")
+    try:
+        result = validate_arch_spec(
+            Path(args.target_repo), arch_path=None if args.arch is None else Path(args.arch),
+            strict=args.strict)
+    except ValueError as error:
+        return _fail(_printable(error))
+    if args.json:
+        print(_json(result.to_dict()), end="")
+    else:
+        for issue in (*result.errors, *result.warnings):
+            print(_printable(f"{issue.level}: [{issue.rule}] {issue.message}"))
+        print(f"The blueprint is {'valid' if result.valid else 'not valid'}: "
+              f"{len(result.errors)} error(s), {len(result.warnings)} warning(s)")
+    return 0 if result.valid else 1
+
+
 def _design_for(repo: Path, design: str) -> str:
     """``design`` as a brief has it: a path is relative to ``repo`` if it is inside."""
     if not design or design in BUILTIN_PRESETS:
@@ -450,6 +542,8 @@ _COMMANDS = {
     "export-style": (_export_parser, _export_style),
     "check-style": (_check_parser, _check_style),
     "session": (_session_parser, _session),
+    "context": (_context_parser, _context),
+    "validate-arch": (_validate_parser, _validate_arch),
 }
 
 

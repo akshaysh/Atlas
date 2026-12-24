@@ -51,6 +51,20 @@ _MAX_SUBSYSTEMS = 4
 _MAX_FOUNDATIONS = 3
 _MAX_EXTERNALS = 2
 
+# How many characters are sure to be drawn whole, for usual text. A longer text is valid,
+# but may be shortened in the drawing.
+LABEL_LIMITS = {
+    "node_title": 20,
+    "node_subtitle": 28,
+    "node_badge": 12,
+    "node_step": 6,
+    "zone_label": 22,
+    "edge_label": 18,
+    "flow_node_label": 28,
+    "flow_node_subtitle": 36,
+    "flow_edge_label": 16,
+}
+
 
 @dataclass(frozen=True)
 class ArchNode:
@@ -112,6 +126,87 @@ def load_arch_spec(repo_root: Path) -> dict | None:
         if flow:
             flow_from_blueprint(flow)
     return spec
+
+
+def arch_schema() -> dict:
+    """A fresh JSON Schema of ``.atlas-arch.json``, for whoever writes a blueprint.
+
+    It lists the kinds that have a style of their own. ``recommended_label_limits`` is an
+    annotation: see ``LABEL_LIMITS``. That ids are unique and that edges connect two
+    different known nodes cannot be said in a schema, so the descriptions tell it.
+    """
+    # As in load_arch_spec, flow_view can only be imported once this module is loaded.
+    from repo_atlas.flow_view import EDGE_KINDS, NODE_KINDS
+
+    def text(description: str = "", *, required: bool = False) -> dict:
+        schema: dict = {"type": "string", "maxLength": _SENTENCE_CHARS}
+        if required:
+            schema["pattern"] = r"\S"
+        return {**schema, "description": description} if description else schema
+
+    def label(limit: str, description: str = "", *, required: bool = False) -> dict:
+        advice = f"At most {LABEL_LIMITS[limit]} characters are recommended."
+        return text(f"{description} {advice}".strip(), required=required)
+
+    def kind(kinds: Iterable[str], default: str) -> dict:
+        return {"type": "string", "enum": list(kinds), "default": default}
+
+    def items(properties: dict, required: list[str], at_most: int, at_least: int = 0) -> dict:
+        return {"type": "array", "minItems": at_least, "maxItems": at_most, "items": {
+            "type": "object", "properties": properties, "required": required,
+            "additionalProperties": False}}
+
+    def edges(kinds: Iterable[str], default: str, limit: str) -> dict:
+        return items({
+            "source": text("The id of a node.", required=True),
+            "target": text("The id of another node.", required=True),
+            "label": label(limit),
+            "kind": kind(kinds, default),
+        }, ["source", "target"], _MAX_EDGES)
+
+    area = "The exact name of an area of the system map, which a click opens."
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": ARCH_FILENAME,
+        "type": "object",
+        "properties": {
+            "zones": items({
+                "id": text("Unique among the zones.", required=True),
+                "label": label("zone_label", required=True),
+            }, ["id", "label"], _MAX_NODES),
+            "nodes": items({
+                "id": text("Unique among the nodes.", required=True),
+                "title": label("node_title", required=True),
+                "subtitle": label("node_subtitle"),
+                "badge": {**label("node_badge", "Such as EXT, ENTRY, CORE, GATE, REVIEW, "
+                                                "STORE or SVC."), "default": "SVC"},
+                "kind": kind(_NODE_STYLES, "service"),
+                "zone": text("The id of a zone."),
+                "step": {**label("node_step", "Such as 01."), "type": ["string", "integer"]},
+                "area": text(f"{area} Leave it out for an external node."),
+                "column": {"type": ["integer", "null"], "minimum": 0, "maximum": _MAX_COLUMN,
+                           "description": "Leave it out to follow from the edges."},
+            }, ["id", "title"], _MAX_NODES, 1),
+            "edges": edges(_EDGE_STYLES, "primary", "edge_label"),
+            "flow": {
+                "type": "object",
+                "properties": {
+                    "note": text("Shown below the flowchart."),
+                    "nodes": items({
+                        "id": text("Unique among the nodes of the flow.", required=True),
+                        "label": label("flow_node_label", required=True),
+                        "subtitle": label("flow_node_subtitle"),
+                        "kind": kind(NODE_KINDS, "step"),
+                        "area": text(area),
+                    }, ["id", "label"], _MAX_NODES, 1),
+                    "edges": edges(EDGE_KINDS, "branch", "flow_edge_label"),
+                },
+            },
+        },
+        # Edges and zones mean nothing without nodes.
+        "dependentRequired": {"edges": ["nodes"], "zones": ["nodes"]},
+        "recommended_label_limits": dict(LABEL_LIMITS),
+    }
 
 
 def _is_reparse_point(root: Path, filename: str) -> bool:

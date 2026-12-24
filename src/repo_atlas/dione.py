@@ -1,0 +1,334 @@
+"""Dione: validation, linting and sessions.
+
+One place to import from for the brief, the sessions and the style linter, and
+``validate_arch_spec``, which checks whether a blueprint tells the whole story and not only
+whether it can be drawn. Nothing here prints, asks or exits.
+"""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from repo_atlas import arch_view, flow_view
+from repo_atlas.arch_view import (
+    ARCH_FILENAME,
+    LABEL_LIMITS,
+    ArchEdge,
+    ArchitectureDiagram,
+    ArchNode,
+)
+from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.calypso import _load_map
+from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
+from repo_atlas.session import (
+    AtlasSession,
+    create_session,
+    export_repo_config,
+    load_session,
+    refine_session,
+    save_session,
+)
+from repo_atlas.style_lint import StyleViolation, lint_artifact, lint_file
+from repo_atlas.system_map import SystemMap, _load, _object
+
+__all__ = [
+    "ArchValidationIssue",
+    "ArchValidationResult",
+    "AtlasBrief",
+    "AtlasSession",
+    "StyleViolation",
+    "create_session",
+    "export_repo_config",
+    "lint_artifact",
+    "lint_file",
+    "load_brief",
+    "load_session",
+    "refine_session",
+    "save_session",
+    "validate_arch_spec",
+]
+
+_LEVELS = ("error", "warning")
+_GATE_BADGES = {"GATE", "REVIEW"}
+# The words that make the label of an edge a verdict; any other label only says what is passed on.
+_VERDICT_WORDS = frozenset(
+    "abort aborted accept accepted accepts allow allowed allows approval approve approved approves "
+    "block blocked blocks decision denied denies deny fail failed fails failure invalid no ok pass "
+    "passed passes refuse refused refuses reject rejected rejection rejects retry revise rework "
+    "stop stopped valid verdict yes".split())
+_MAJOR_SHARE = 10  # a major area has more than one line in this many
+_FLOW = f"the flow in {ARCH_FILENAME}"
+
+_Edges = Sequence[ArchEdge] | Sequence[FlowEdge]
+
+
+@dataclass(frozen=True)
+class ArchValidationIssue:
+    level: str  # error | warning
+    rule: str
+    message: str
+
+    def __post_init__(self) -> None:
+        if self.level not in _LEVELS:
+            raise ValueError(f"unknown level {self.level!r}; valid: {', '.join(_LEVELS)}")
+
+    def to_dict(self) -> dict:
+        """Return a fresh, JSON-serializable dict."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class ArchValidationResult:
+    valid: bool
+    errors: tuple[ArchValidationIssue, ...]
+    warnings: tuple[ArchValidationIssue, ...]
+
+    def to_dict(self) -> dict:
+        """Return a fresh, JSON-serializable dict (tuples become lists)."""
+        return {"valid": self.valid,
+                "errors": [issue.to_dict() for issue in self.errors],
+                "warnings": [issue.to_dict() for issue in self.warnings]}
+
+
+def validate_arch_spec(repo_root: Path, spec: dict | None = None, *,
+                       arch_path: Path | None = None,
+                       strict: bool = False) -> ArchValidationResult:
+    """Check a blueprint against the repository that it describes.
+
+    The blueprint is ``spec``, else the file at ``arch_path``, else the repository's
+    ``.atlas-arch.json``. Whatever is wrong with it is an issue in the result; with
+    ``strict``, warnings make it invalid too. Without ``nodes`` or without a ``flow``, only
+    the other diagram is checked, but a blueprint without ``nodes`` leaves every major area
+    unmapped. Raises ``ValueError`` for an invalid areas or story file and ``OSError`` if
+    the repository cannot be read.
+    """
+    issues = list(_issues(Path(repo_root), spec, arch_path))
+    errors, warnings = (tuple(issue for issue in issues if issue.level == level)
+                        for level in _LEVELS)
+    return ArchValidationResult(not errors and not (strict and warnings), errors, warnings)
+
+
+def _error(rule: str, message: str) -> ArchValidationIssue:
+    return ArchValidationIssue("error", rule, message)
+
+
+def _warning(rule: str, message: str) -> ArchValidationIssue:
+    return ArchValidationIssue("warning", rule, message)
+
+
+def _issues(root: Path, spec: dict | None,
+            arch_path: Path | None) -> Iterator[ArchValidationIssue]:
+    system_map = _load_map(root)[1]
+    try:
+        if spec is None:
+            path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)
+            if arch_view._is_reparse_point(path.parent, path.name):
+                raise ValueError(f"cannot read {path.name}: it is a link or another "
+                                 "reparse point")
+            spec = _load(path.parent, path.name)
+            if spec is None:
+                yield _error("missing-blueprint", f"there is no blueprint at {path}")
+                return
+        spec = _object(spec, ARCH_FILENAME)
+    except ValueError as error:
+        yield _error("invalid-blueprint", str(error))
+        return
+    if not any(spec.get(key) for key in ("nodes", "edges", "zones", "flow")):
+        yield _error("missing-blueprint", f"{ARCH_FILENAME} has neither nodes nor a flow")
+        return
+
+    # Both diagrams are built first, so that a mistake in one does not hide the other's.
+    architecture = flow = None
+    has_architecture = any(key in spec for key in ("nodes", "edges", "zones"))
+    if has_architecture:
+        try:
+            architecture = arch_view._from_blueprint(spec)
+        except ValueError as error:
+            yield _error("schema", str(error))
+    if "flow" in spec:
+        try:
+            described = _object(spec["flow"], f"flow in {ARCH_FILENAME}")
+            flow = flow_view._from_blueprint(described) if described else None
+        except ValueError as error:
+            yield _error("schema", str(error))
+    if architecture is not None:
+        yield from _architecture_issues(architecture, system_map)
+        # Nothing can be said about the branches of a flow that could not be read.
+        if flow is not None or not spec.get("flow"):
+            yield from _gate_flow_issues(architecture, flow)
+    elif not has_architecture:
+        yield from _unmapped_issues((), system_map)
+    if flow is not None:
+        yield from _flow_issues(flow, system_map)
+
+
+# -- architecture ----------------------------------------------------------
+
+
+def _architecture_issues(diagram: ArchitectureDiagram,
+                         system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    nodes = {node.id: node for node in diagram.nodes}
+    for what, items, kinds in (("node", diagram.nodes, arch_view._NODE_STYLES),
+                               ("edge", diagram.edges, arch_view._EDGE_STYLES)):
+        for item in items:
+            if item.kind not in kinds:
+                name = repr(item.id) if what == "node" else _edge_name(item)
+                yield _error("schema", f"kind of {what} {name} is unknown: {item.kind!r}; "
+                                       f"valid: {', '.join(kinds)}")
+    yield from _area_issues("node", ((node.id, node.area) for node in diagram.nodes
+                                     if node.kind != "external"), system_map)
+    yield from _orphan_issues("node", list(nodes), diagram.edges)
+    focal = [node.id for node in diagram.nodes if node.kind == "focal"]
+    if len(focal) > 1:
+        yield _error("multiple-focal", "only one node may be focal, not "
+                                       f"{len(focal)}: {_names(focal)}")
+
+    outside = {node.id for node in diagram.nodes if node.kind == "external"}
+    for name in nodes:
+        enters = any(e.source == name and e.target not in outside for e in diagram.edges)
+        returns = any(e.target == name and e.source not in outside for e in diagram.edges)
+        if name in outside and enters and not returns:
+            yield _warning("missing-return-path",
+                           f"external node {name!r} leads into the system, but no edge returns "
+                           "to it; show what it gets back")
+    for node in diagram.nodes:
+        if _is_gate(node.badge) and not any(
+                _is_verdict(edge.label) or node.id in _reachable(edge.target, diagram.edges)
+                for edge in diagram.edges if edge.source == node.id):
+            yield _warning("gate-without-verdict",
+                           f"{node.badge.strip().upper()} node {node.id!r} has no outgoing edge "
+                           "with a verdict (a label such as PASS or REJECTED) or back to an "
+                           "earlier node")
+
+    yield from _unmapped_issues(diagram.nodes, system_map)
+    yield from _label_issues("edge", diagram.edges)
+
+
+def _unmapped_issues(nodes: Iterable[ArchNode],
+                     system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    """A warning for each major area that no node of the architecture refers to."""
+    referenced = {node.area for node in nodes}
+    mapped = sum(area.line_count for area in system_map.areas)
+    for area in system_map.areas:
+        if (area.line_count * _MAJOR_SHARE > mapped and area.name not in referenced
+                and area.name not in system_map.foundations):
+            yield _warning("unmapped-area",
+                           f"major area {area.name!r} ({area.line_count} of {mapped} mapped "
+                           "lines) is the area of no architecture node")
+
+
+def _is_gate(badge: str) -> bool:
+    return badge.strip().upper() in _GATE_BADGES
+
+
+def _is_verdict(label: str) -> bool:
+    return not _VERDICT_WORDS.isdisjoint(re.findall("[a-z]+", label.lower()))
+
+
+def _gate_flow_issues(architecture: ArchitectureDiagram,
+                      flow: FlowchartDiagram | None) -> Iterator[ArchValidationIssue]:
+    gates = [node.id for node in architecture.nodes if _is_gate(node.badge)]
+    # "branch" is the kind of every edge without one, so only the shape of the flow tells.
+    sources = [edge.source for edge in flow.edges] if flow else []
+    branches = len(set(sources)) < len(sources) or flow is not None and (
+        any(node.kind == "stop" for node in flow.nodes)
+        or any(edge.kind == "stop" for edge in flow.edges))
+    if gates and not branches:
+        yield _warning("gate-without-branch",
+                       f"the architecture has a gate or review ({_names(gates)}), but {_FLOW} "
+                       "has no branch or stop")
+
+
+# -- flow ------------------------------------------------------------------
+
+
+def _flow_issues(diagram: FlowchartDiagram,
+                 system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    yield from _area_issues("flow node", ((node.id, node.area) for node in diagram.nodes),
+                            system_map)
+    kinds = {node.kind for node in diagram.nodes}
+    for kind in ("start", "end"):
+        if kind not in kinds:
+            yield _error(f"flow-without-{kind}", f"{_FLOW} has no node of the kind {kind!r}")
+    starts = [node.id for node in diagram.nodes if node.kind == "start"]
+    yield from _orphan_issues("flow node", [node.id for node in diagram.nodes], diagram.edges,
+                              starts)
+    for node in diagram.nodes:
+        if node.kind != "decision":
+            continue
+        leaving = [edge for edge in diagram.edges if edge.source == node.id]
+        if len(leaving) < 2:
+            yield _error("incomplete-decision",
+                         f"decision {node.id!r} needs at least 2 outgoing edges, not "
+                         f"{len(leaving)}")
+        for edge in leaving:
+            if not edge.label:
+                yield _error("unlabeled-decision",
+                             f"edge {_edge_name(edge)} leaves a decision, so it needs a label")
+        limit = LABEL_LIMITS["flow_node_subtitle"]
+        if len(node.subtitle) > limit:
+            yield _warning("long-subtitle",
+                           f"subtitle of decision {node.id!r} has {len(node.subtitle)} "
+                           f"characters, more than {limit}: {node.subtitle!r}")
+    yield from _label_issues("flow edge", diagram.edges)
+
+
+# -- shared by both diagrams -----------------------------------------------
+
+
+def _names(names: Iterable[str]) -> str:
+    return ", ".join(map(repr, names))
+
+
+def _edge_name(edge: ArchEdge | FlowEdge) -> str:
+    return f"{edge.source!r} -> {edge.target!r}"
+
+
+def _area_issues(what: str, areas: Iterable[tuple[str, str]],
+                 system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    names = [area.name for area in system_map.areas]
+    for name, area in areas:
+        if area and area not in names:
+            yield _error("unknown-area", f"area of {what} {name!r} is unknown: {area!r}; "
+                                         f"valid: {', '.join(names) or 'none'}")
+
+
+def _orphan_issues(what: str, names: list[str], edges: _Edges,
+                   roots: Sequence[str] = ()) -> Iterator[ArchValidationIssue]:
+    """An error for each node that is not connected to the largest part of the diagram.
+
+    With ``roots``, the part of the first one counts instead. Directions do not matter.
+    """
+    both = [*edges, *(ArchEdge(edge.target, edge.source) for edge in edges)]
+    parts = [{name} | _reachable(name, both) for name in (roots[:1] or names)]
+    main = max(parts, key=len)
+    for name in names:
+        if name not in main:
+            yield _error("orphan-node",
+                         f"{what} {name!r} is not connected to the rest of the diagram")
+
+
+def _reachable(start: str, edges: _Edges) -> set[str]:
+    """The nodes that the edges lead to from ``start``, which is only one on a cycle."""
+    following = defaultdict(list)
+    for edge in edges:
+        following[edge.source].append(edge.target)
+    reached: set[str] = set()
+    pending = [start]
+    while pending:
+        new = set(following[pending.pop()]) - reached
+        reached |= new
+        pending.extend(new)
+    return reached
+
+
+def _label_issues(what: str, edges: _Edges) -> Iterator[ArchValidationIssue]:
+    limit = LABEL_LIMITS["edge_label"]
+    for edge in edges:
+        if len(edge.label) > limit:
+            yield _warning("long-label", f"label of {what} {_edge_name(edge)} has "
+                                         f"{len(edge.label)} characters, more than {limit}: "
+                                         f"{edge.label!r}")

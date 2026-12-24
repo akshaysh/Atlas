@@ -10,9 +10,12 @@ Use this skill when the user wants to understand, map, document, or iteratively 
 ## Core Rules
 
 1. **Closed deterministic intake only — never an open-ended interview.** Ask at most the 4 closed multiple-choice questions below (skipping any the user already specified, or using defaults if the user says "use defaults").
-2. **LLM evaluates code & writes structured JSON only — never HTML/CSS/SVG.** To produce accurate, architect-grade `Architecture` and `Flow` diagrams, inspect `graph.json` + key source files and author a concise, code-grounded `.atlas-arch.json` blueprint. Let `repo-atlas` render 100% of the HTML/SVG deterministically in the active `DesignProfile`.
+2. **LLM evaluates code & writes structured JSON only — never HTML/CSS/SVG.** To produce accurate, architect-grade `Architecture` and `Flow` diagrams, inspect `atlas context` + key source files and author a concise, code-grounded `.atlas-arch.json` blueprint. Let `repo-atlas` render 100% of the HTML/SVG deterministically in the active `DesignProfile`.
 3. **Never edit generated `report.html` or `report.md` directly.** All user feedback must be applied declaratively via `.atlas-arch.json` updates and `repo-atlas session refine` so the atlas stays grounded in live static AST analysis and survives code changes.
-4. **Verify style compliance.** Always run `repo-atlas check-style <out>/report.html` after generating or refining and report any violations.
+4. **Validate before rendering.** Never render a blueprint that `atlas validate-arch --strict` rejects; repair it first (Step 3).
+5. **Verify style compliance.** Always run `repo-atlas check-style <out>/report.html` after generating or refining and report any violations.
+
+`atlas` and `repo-atlas` are the same command. If neither is installed, use `python -B -m repo_atlas` instead.
 
 ---
 
@@ -59,19 +62,58 @@ python -B -m repo_atlas session start "<target_repo>" `
 
 Static AST alone only produces a package-import fallback diagram. To produce an accurate, leadership- and architect-ready `Architecture` + `Flow` diagram:
 
-1. Read `<out_dir>/graph.json`, `pyproject.toml`/`README.md`, and the main entrypoint/orchestrator modules.
+### 3a. Get the facts (`atlas context`)
+
+```powershell
+atlas context "<target_repo>" --json
+```
+
+This prints one deterministic JSON object:
+
+- `project` — name, description, and first README paragraph
+- `areas` — the **only** valid values for `"area"`, with `files`, `lines`, `doc`, `paths` (relative to the mapped package), and `is_foundation`
+- `top_connections` — the strongest imports between areas
+- `entrypoints` — production entrypoints and the areas that their calls reach
+- `external_signals` — what the code reaches outside itself (`cli`, `db`, `git`, `http`, `subprocess`, `other`); candidates for `external` nodes
+- `arch_schema` — the JSON Schema of `.atlas-arch.json`, with `recommended_label_limits`
+
+### 3b. Author the blueprint
+
+1. Read the context, then the main entrypoint/orchestrator modules it points to (`<out_dir>/graph.json` has every module). Imports do not show runtime order, verdicts, or retries; only the code does.
 2. Author `<target_repo>/.atlas-arch.json` (or confirm with the user before writing inside their repo) using **only** these validated fields:
    - **`zones`**: `[{"id": "exec", "label": "EXECUTION"}]`
-   - **`nodes`**: `[{"id": "...", "title": "...", "subtitle": "...", "badge": "EXT|ENTRY|CORE|BUILD|GATE|REVIEW|STORE|SVC", "kind": "external|entry|focal|service|store", "zone": "<zone_id>", "step": "01", "area": "<exact area name from Code Map>", "column": 0}]`
+   - **`nodes`**: `[{"id": "...", "title": "...", "subtitle": "...", "badge": "EXT|ENTRY|CORE|BUILD|GATE|REVIEW|STORE|SVC", "kind": "external|entry|focal|service|store", "zone": "<zone_id>", "step": "01", "area": "<exact area name from atlas context>", "column": 0}]`
      - Use **one** `kind: "focal"` node for the core orchestrator.
-     - Set `"area"` on every internal node to an exact area name present in the Code Map so clicking it opens `Areas`.
+     - Set `"area"` on every internal node to an exact area name from `atlas context` so clicking it opens `Areas`.
      - Omit `"area"` on `kind: "external"` actors.
    - **`edges`**: `[{"source": "<id>", "target": "<id>", "label": "SHORT UPPERCASE", "kind": "primary|secondary|async|change|danger"}]`
    - **`flow`**: `{"note": "...", "nodes": [...], "edges": [...]}`
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
-3. Re-render via `repo-atlas session refine` (or `repo-atlas <target_repo> --out <out_dir>`) so `repo-atlas` validates and renders the blueprint in the active `DesignProfile`.
-4. Verify style compliance:
+   - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
+   - Keep edge labels to 18 characters (16 in the flow) and the subtitle of a decision to 36.
+3. Go through the **Architecture Completeness Checklist**. Add only what the code backs up:
+   - [ ] **Actors + return paths** — every person, CLI caller, or outside service that starts work is an `external` node, and an edge shows what it gets back (report, response, exit status).
+   - [ ] **Control flow** — the flow runs from a `start` to an `end`; every `decision` has at least two labeled outcomes, including the stop or failure path.
+   - [ ] **Artifact/isolation handoffs** — what is passed between parts (files, commits, queues, records) and where work is isolated (clone, sandbox, subprocess, transaction) is a node or a labeled edge.
+   - [ ] **Feedback loops** — each `GATE`/`REVIEW` node has an edge back to an earlier node or one labeled with its verdict (`PASS`, `APPROVED`, `REJECTED`; not just what it passes on, like `SAVE`), and retries and rejections are `loop`, `branch`, or `stop` edges in the flow.
+
+### 3c. Validate and self-repair (`atlas validate-arch --strict`)
+
+```powershell
+atlas validate-arch "<target_repo>" --strict --json
+```
+
+Use `--arch <file>` to check a draft outside of the repository. The exit status is 0 when the blueprint is valid and 1 when it is not.
+
+1. Read `errors` and `warnings`; each has a `rule` and a `message` that names the node or edge.
+2. Go back to the code for the missing fact and fix the blueprint. Never invent an edge, a label, or an area just to silence a rule.
+3. Run the command again, and repeat until it exits 0. If an issue is still there after 3 rounds, or the code really has no such path, stop and tell the user which issues remain and why.
+
+### 3d. Render
+
+1. Re-render via `repo-atlas session refine` (or `repo-atlas <target_repo> --out <out_dir>`) so `repo-atlas` validates and renders the blueprint in the active `DesignProfile`.
+2. Verify style compliance:
 
 ```powershell
 python -B -m repo_atlas check-style "<out_dir>/report.html" [--design <preset_or_path>]
@@ -83,7 +125,7 @@ Present clickable links to `<out_dir>/report.html` and `<out_dir>/report.md`.
 
 ## Step 4 — Iterate on User Feedback (`session refine`)
 
-When the user gives feedback (e.g., *"make this executive"*, *"simplify the architecture"*, *"rename `Other` to `Core models`"*, *"add a retry loop on the review gate"*), update `.atlas-arch.json` (for architecture/flow semantics) and/or run `session refine` (for brief/scope/rename/focus changes) — never edit `report.html` directly:
+When the user gives feedback (e.g., *"make this executive"*, *"simplify the architecture"*, *"rename `Other` to `Core models`"*, *"add a retry loop on the review gate"*), update `.atlas-arch.json` (for architecture/flow semantics) and/or run `session refine` (for brief/scope/rename/focus changes) — never edit `report.html` directly. After any change to `.atlas-arch.json`, repeat the `atlas validate-arch --strict` loop of Step 3c before rendering:
 
 ```powershell
 python -B -m repo_atlas session refine "<out_dir>/atlas-session.json" `
