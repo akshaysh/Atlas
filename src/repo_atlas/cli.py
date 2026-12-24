@@ -1,7 +1,8 @@
 """Command-line interface: analyze a repository and write its reports.
 
 ``init-profile`` and ``export-style`` manage the design profiles of the reports,
-and ``check-style`` checks an artifact against one. ``session`` keeps the choices behind
+and ``check-style`` checks an artifact against one. ``check-layout`` checks the geometry of
+the diagrams in a report or a figure. ``session`` keeps the choices behind
 the reports in a file, so that they can be refined step by step. ``context`` prints what
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
 ``import-mermaid`` makes a blueprint of a Mermaid flowchart.
@@ -59,6 +60,7 @@ from repo_atlas.hesperia import (
     run_atlas_agent,
 )
 from repo_atlas.hesperia.publish import encode_artifact
+from repo_atlas.layout_check import check_layout
 from repo_atlas.mermaid_import import MODES
 from repo_atlas.render import (
     AtlasContent,
@@ -126,6 +128,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog="Other commands: 'atlas init-profile' writes a starter design profile, "
         "'atlas export-style' writes a profile's CSS and style guide, "
         "'atlas check-style' checks a file against a profile, "
+        "'atlas check-layout' checks the geometry of the diagrams in a file, "
         "'atlas export-images' writes the diagrams as SVG, PNG or JPEG figures, "
         "'atlas session' refines the reports step by step, "
         "'atlas agent' has Claude, Codex or Bedrock write the blueprint, "
@@ -232,6 +235,21 @@ def _check_parser() -> argparse.ArgumentParser:
     parser.add_argument("file", help="file to check")
     _add_design(parser, DEFAULT_PRESET)
     parser.add_argument("--json", action="store_true", help="print the violations as a JSON list")
+    return parser
+
+
+def _layout_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atlas check-layout",
+        description="Check the diagrams in a report.html or an SVG file for boxes, lines and "
+        "labels that overlap, do not fit or are cut off. The exit status is 1 if there are "
+        "errors.",
+    )
+    parser.add_argument("artifact_path", help="HTML or SVG file to check")
+    parser.add_argument(
+        "--strict", action="store_true", help="the exit status is 1 for warnings as well"
+    )
+    parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
     return parser
 
 
@@ -626,6 +644,30 @@ def _check_style(args: argparse.Namespace) -> int:
     return 1 if violations else 0
 
 
+def _check_layout(args: argparse.Namespace) -> int:
+    path = Path(args.artifact_path)
+    if not args.artifact_path or not path.is_file():
+        return _fail(f"not a file: {args.artifact_path!r}")
+    try:
+        report = check_layout(path)
+    except UnicodeDecodeError as error:
+        return _fail(f"{args.artifact_path!r} is not UTF-8 text: {error}")
+    if args.json:
+        print(_json(report.to_dict()), end="")
+    else:
+        for issue in report.issues:
+            print(_printable(f"{issue.severity}: {issue.diagram}: [{issue.rule}] {issue.message}"))
+            print(_printable(f"  fix: {issue.suggested_fix}"))
+        errors = sum(issue.severity == "error" for issue in report.issues)
+        print(
+            _printable(
+                f"{errors} error(s), {len(report.issues) - errors} warning(s) in "
+                f"{report.diagrams_checked} diagram(s) of {path}"
+            )
+        )
+    return 0 if (report.strict_valid if args.strict else report.valid) else 1
+
+
 def _context(args: argparse.Namespace) -> int:
     context = build_llm_context(_repository(args.target_repo))
     if args.json:
@@ -873,6 +915,7 @@ _COMMANDS = {
     "export-style": (_export_parser, _export_style),
     "export-images": (_images_parser, _export_images),
     "check-style": (_check_parser, _check_style),
+    "check-layout": (_layout_parser, _check_layout),
     "session": (_session_parser, _session),
     "context": (_context_parser, _context),
     "import-mermaid": (_import_parser, _import_mermaid),

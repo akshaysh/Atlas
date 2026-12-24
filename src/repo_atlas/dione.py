@@ -1,8 +1,8 @@
 """Dione: validation, linting and sessions.
 
-One place to import from for the brief, the sessions and the style linter, and
-``validate_arch_spec``, which checks whether a blueprint tells the whole story and not only
-whether it can be drawn. Nothing here prints, asks or exits.
+One place to import from for the brief, the sessions, the style linter and the layout
+checker, and ``validate_arch_spec``, which checks whether a blueprint tells the whole story
+and not only whether it can be drawn. Nothing here prints, asks or exits.
 """
 
 from __future__ import annotations
@@ -24,6 +24,9 @@ from repo_atlas.arch_view import (
 )
 from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
+from repo_atlas.layout_check import LayoutIssue as LayoutIssue
+from repo_atlas.layout_check import LayoutReport as LayoutReport
+from repo_atlas.layout_check import check_layout as check_layout
 from repo_atlas.models import RepoGraph
 from repo_atlas.render import _mapped, _original_names, _renamed_links
 from repo_atlas.session import (
