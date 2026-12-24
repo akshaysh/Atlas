@@ -96,6 +96,17 @@ class FakeRun:
         return subprocess.CompletedProcess(command, self.status, self.stdout, self.stderr)
 
 
+def link_folder(path, target):
+    """A symbolic link, or a junction where Windows does not allow one: that needs no right."""
+    try:
+        path.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(target), str(path))
+
+
 class RepoCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -285,37 +296,26 @@ class PublisherTests(unittest.TestCase):
         out, other = self.base / "out", self.base / "other"
         out.mkdir()
         other.mkdir()
-        try:
-            (out / "sub").symlink_to(other, target_is_directory=True)
-        except OSError:
-            if os.name != "nt":
-                raise
-            import _winapi
-            _winapi.CreateJunction(str(other), str(out / "sub"))
-        with self.assertRaisesRegex(ValueError, "link"):
-            LocalDirPublisher(out).publish({"good": "", "sub/x": ""})
+        link_folder(out / "sub", other)
+        for name in ("sub/x", "sub"):  # a link on the way, and one in place of the file
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "is a link"):
+                LocalDirPublisher(out).publish({"good": "", name: ""})
         self.assertEqual(list(other.iterdir()), [])
         self.assertFalse((out / "good").exists())
 
-    def test_refuses_links_to_files(self):
+    def test_refuses_hard_links(self):
         out = self.base / "out"
         out.mkdir()
-        for link in (os.link, os.symlink):
-            for target in (self.base / "other", out / "other"):
-                with self.subTest(link=link.__name__, target=target):
-                    target.write_text("keep", encoding="utf-8")
-                    try:
-                        link(target, out / "x")
-                    except OSError:
-                        if os.name != "nt" or link is os.link:
-                            raise
-                        self.skipTest("no right to make symbolic links")
-                    with self.assertRaisesRegex(ValueError, "link"):
-                        LocalDirPublisher(out).publish({"good": "", "x": "new"})
-                    self.assertEqual(target.read_text(encoding="utf-8"), "keep")
-                    self.assertFalse((out / "good").exists())
-                    (out / "x").unlink()
-                    target.unlink()
+        for target in (self.base / "other", out / "other"):
+            with self.subTest(target):
+                target.write_text("keep", encoding="utf-8")
+                os.link(target, out / "x")
+                with self.assertRaisesRegex(ValueError, "hard links"):
+                    LocalDirPublisher(out).publish({"good": "", "x": "new"})
+                self.assertEqual(target.read_text(encoding="utf-8"), "keep")
+                self.assertFalse((out / "good").exists())
+                (out / "x").unlink()
+                target.unlink()
 
     def test_refuses_what_is_no_file(self):
         (self.base / "folder").mkdir()
