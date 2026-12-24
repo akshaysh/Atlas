@@ -160,12 +160,13 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
 
 
 def _default_backend(config: AgentConfig) -> AgentBackend:
-    # local_cli needs the error of this module, so it can only be imported once this is loaded.
+    # Both need the error of this module, so they can only be imported once this is loaded.
+    if config.backend == "bedrock-strands":
+        from repo_atlas.hesperia.strands_backend import StrandsBedrockBackend
+
+        return StrandsBedrockBackend(config)
     from repo_atlas.hesperia.local_cli import LocalCLIBackend
 
-    if config.backend == "bedrock-strands":
-        raise AgentRunError("the backend bedrock-strands does not run locally; "
-                            "use claude-cli or codex-cli")
     return LocalCLIBackend(config.backend, config=config)
 
 

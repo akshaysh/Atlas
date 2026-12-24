@@ -9,6 +9,9 @@ description = "Atlas: deterministic Python repository architecture, request flow
 requires-python = ">=3.12"
 dependencies = []
 
+[project.optional-dependencies]
+strands = ["strands-agents>=0.1"]
+
 [project.scripts]
 atlas = "repo_atlas.cli:main"
 repo-atlas = "repo_atlas.cli:main"
