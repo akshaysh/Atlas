@@ -7,6 +7,8 @@ The first version.
 - **Analysis:** reads Python repositories without running them. Finds modules, imports, cycles, HTTP and command-line entrypoints, and respects `.gitignore`.
 - **Report:** one offline HTML file with the tabs Architecture, Flow, Code Map, Areas, Health and Index; also Mermaid and JSON.
 - **Blueprints:** `.atlas-arch.json` describes the architecture and the flow. `validate-arch` checks it against the code, and `import-mermaid` makes one from a flowchart.
+- **Declared omissions:** a blueprint can state what it leaves out (`omitted`), which rules hold (`guarantees`), how an approval can be skipped (`bypass`), who does a step (`actor`), whether it can fail (`can_fail`) and who wrote it (`written_by`). `validate-arch` warns if there is no `omitted` list. With one, it refuses steps that do not say how they fail and approvals that do not say how they can be skipped. It also warns about a box for over 30% of the code. Blueprints without the new fields still load and render as before, but can get these two new warnings, which fail `--strict`.
+- **Advice:** `too-many-edges` no longer fails `--strict`. It is advice, for more than 1.5 edges per node.
 - **Architecture diff:** `atlas diff` compares two commits, or a commit and the working tree.
 - **Output folder:** commands that write a folder use `atlas-out` in the current directory, unless `--out` names another.
 - **Images:** SVG, PNG and JPEG for documents and slides.

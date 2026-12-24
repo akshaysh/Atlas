@@ -13,7 +13,8 @@
     {"id": "runner", "title": "Agent runner", "subtitle": "run_atlas_agent", "badge": "CORE", "kind": "focal", "zone": "core", "column": 2, "area": "Agent", "step": "02"},
     {"id": "analysis", "title": "Static analysis", "subtitle": "Graph, map and context", "badge": "SVC", "kind": "service", "zone": "core", "column": 2, "area": "Static analysis", "step": "03"},
     {"id": "backends", "title": "Agent backends", "subtitle": "Local CLI or Strands", "badge": "SVC", "kind": "service", "zone": "make", "column": 3, "area": "Agent", "step": "04"},
-    {"id": "checks", "title": "Checks", "subtitle": "Blueprint and style rules", "badge": "GATE", "kind": "service", "zone": "make", "column": 3, "area": "Checks and sessions", "step": "05"},
+    {"id": "checks", "title": "Checks", "subtitle": "Blueprint and style rules", "badge": "GATE", "kind": "service", "zone": "make", "column": 3, "area": "Checks and sessions", "step": "05",
+     "bypass": "Errors: none. Warnings alone do not stop atlas agent, and plain atlas draws the blueprint of the repository without these checks."},
     {"id": "render", "title": "Rendering", "subtitle": "HTML, SVG and PNG", "badge": "SVC", "kind": "service", "zone": "make", "column": 3, "area": "Rendering", "step": "06"},
     {"id": "models", "title": "Model services", "subtitle": "Claude, Codex or Bedrock", "badge": "EXT", "kind": "external", "zone": "out", "column": 4},
     {"id": "session", "title": "Session file", "subtitle": "Choices and feedback", "badge": "STORE", "kind": "store", "zone": "out", "column": 4, "area": "Checks and sessions", "step": "07"},
@@ -45,7 +46,6 @@
       {"id": "start", "label": "atlas agent", "subtitle": "Target repository and --out", "kind": "start", "area": "Command line"},
       {"id": "context", "label": "Build repository context", "subtitle": "Areas, entrypoints, signals, schema", "kind": "step", "area": "Static analysis"},
       {"id": "write", "label": "Model writes the blueprint", "subtitle": "Claude, Codex or Strands on Bedrock", "kind": "step", "area": "Agent"},
-      {"id": "failed", "label": "Backend failed?", "subtitle": "Not signed in, or out of time", "kind": "decision", "area": "Agent"},
       {"id": "stop1", "label": "Stop: backend failed", "subtitle": "Unless an earlier answer is usable", "kind": "stop"},
       {"id": "valid", "label": "Blueprint valid?", "subtitle": "Checked strictly against the code", "kind": "decision", "area": "Checks and sessions"},
       {"id": "left", "label": "Repair rounds left?", "subtitle": "Up to max_repair_rounds", "kind": "decision", "area": "Agent"},
@@ -60,9 +60,8 @@
     "edges": [
       {"source": "start", "target": "context", "kind": "happy"},
       {"source": "context", "target": "write", "kind": "happy"},
-      {"source": "write", "target": "failed", "kind": "happy"},
-      {"source": "failed", "target": "stop1", "label": "yes", "kind": "stop"},
-      {"source": "failed", "target": "valid", "label": "no", "kind": "happy"},
+      {"source": "write", "target": "valid", "kind": "happy"},
+      {"source": "write", "target": "stop1", "label": "backend error", "kind": "stop"},
       {"source": "valid", "target": "render", "label": "yes", "kind": "happy"},
       {"source": "valid", "target": "left", "label": "no", "kind": "branch"},
       {"source": "left", "target": "write", "label": "yes, repair", "kind": "loop"},
@@ -74,5 +73,25 @@
       {"source": "style", "target": "stop3", "label": "no", "kind": "stop"},
       {"source": "save", "target": "end", "kind": "happy"}
     ]
-  }
+  },
+  "omitted": [
+    {"kind": "failure", "what": "An invalid areas or story file, or a folder that cannot be read, ends the run with a message", "reason": "It happens before the model is asked, and nothing is written", "flow_node": "context", "where": "src/atlas/project/content.py"},
+    {"kind": "failure", "what": "Without Edge or Chrome, or if it fails, only the SVG figures are made, with a notice", "reason": "The run goes on, so it is no exit of the flow", "flow_node": "render", "where": "src/atlas/output/export.py"},
+    {"kind": "failure", "what": "A link in place of an output file, or a failure to write, ends the run", "reason": "A rare exit; the publisher checks all destinations first and writes temporary files before it replaces any", "flow_node": "save", "where": "src/atlas/hesperia/publish.py"},
+    {"kind": "failure", "what": "If the session cannot be saved, the artifacts are already published", "reason": "The session comes last, so that it never tells of artifacts that do not exist", "flow_node": "save", "where": "src/atlas/hesperia/runner.py"},
+    {"kind": "failure", "what": "If the backend fails in a repair round, an earlier blueprint without errors is used", "reason": "The flow shows the usual case, a failure in the first round", "flow_node": "write", "where": "src/atlas/hesperia/runner.py"},
+    {"kind": "step", "what": "Settings, session, design and output places are checked before the model is asked", "reason": "They only refuse wrong options", "flow_node": "start", "where": "src/atlas/hesperia/runner.py"},
+    {"kind": "step", "what": "An answer that is no blueprint goes to the next repair round, like an invalid one", "reason": "It takes the same way through the flow", "flow_node": "valid", "where": "src/atlas/hesperia/runner.py"},
+    {"what": "The parts of rendering: Code Map, HTML and Markdown reports, figures, design profiles", "reason": "They share one box, as they all draw the same content and none decides anything", "node": "render", "where": "src/atlas/output/reports.py"},
+    {"what": "The local Edge or Chrome that turns SVG figures into PNG or JPEG", "reason": "Only documents and slides need it", "node": "render", "where": "src/atlas/output/export.py"},
+    {"what": "The shared helpers for text, files and checks of input", "reason": "Nearly every part uses them, so their arrows would hide the others", "where": "src/atlas/common/files.py"},
+    {"what": "The other commands, such as diff, import-mermaid, validate-arch, check-style, check-layout and session", "reason": "Each is a short way through the same parts", "node": "cli", "where": "src/atlas/cli.py"}
+  ],
+  "guarantees": [
+    {"text": "The analyzed repository is parsed, and never imported or run", "where": "src/atlas/analysis/analyzer.py"},
+    {"text": "The agent publishes and saves nothing if the blueprint has errors or the style check fails", "where": "src/atlas/hesperia/runner.py"},
+    {"text": "Known formats of secrets are redacted from what Atlas gives to a model", "bypass": "The backends claude-cli (the default) and codex-cli read files themselves, which Atlas does not redact", "where": "src/atlas/hesperia/tools.py"},
+    {"text": "The local backends run without the API keys that are billed by use", "where": "src/atlas/hesperia/local_cli.py"}
+  ],
+  "written_by": "agent"
 }

@@ -56,7 +56,15 @@ The first three examples on this page belong together. They describe a small sho
       { "source": "pay", "target": "declined", "label": "no", "kind": "stop" },
       { "source": "save", "target": "done", "kind": "happy" }
     ]
-  }
+  },
+  "omitted": [
+    { "what": "The database is full or away", "reason": "The customer sees an error page", "kind": "failure", "flow_node": "save", "where": "src/shop/db/orders.py" },
+    { "what": "Coupons and shipping rates", "reason": "Details of the checkout", "node": "checkout" }
+  ],
+  "guarantees": [
+    { "text": "No order is saved before it is paid", "bypass": "TEST_MODE, off by default", "where": "src/shop/settings.py:12" }
+  ],
+  "written_by": "person"
 }
 ```
 
@@ -75,6 +83,7 @@ The first three examples on this page belong together. They describe a small sho
 | `column` | | Position from left to right, `0` to `7`. Use `0` to `4` for a readable diagram. |
 | `zone` | | The `id` of a zone, which draws a frame around its boxes |
 | `step` | | A small number in the corner, such as `01` |
+| `bypass` | with the badge `GATE` or `REVIEW` | How this approval can be skipped, such as the setting and its default, or `none` if it cannot be |
 
 **`edges`** are the arrows. Each has a `source`, a `target`, and optionally a `label` and a `kind`:
 
@@ -92,9 +101,37 @@ The first three examples on this page belong together. They describe a small sho
 
 **`flow`** is the flowchart. It has `nodes`, `edges`, and optionally a `note` that is shown below it.
 
-- Node keys: `id`, `label`, `subtitle`, `area` and `kind`, which is `start`, `step` *(default)*, `decision`, `end` or `stop`.
+- Node keys: `id`, `label`, `subtitle`, `area` and `kind`, which is `start`, `step` *(default)*, `decision`, `end` or `stop`. These are optional too:
+  - `actor`: `system` *(default)*, or `person` for a step that a person has to do.
+  - `bypass`: how this check can be skipped, or `none`. A `step` or `decision` of a `person` needs it.
+  - `can_fail`: `true` or `false`. Leave it out if it is not known.
 - Edge keys: `source`, `target`, `label` and `kind`, which is `happy` (the main path), `branch` *(default)*, `loop` or `stop`.
 - It needs a `start` and an `end`. Each `decision` needs at least two arrows out of it, all with a label.
+
+### What is left out
+
+A diagram cannot show everything. These lists at the top level say what it does not show. They are checked, but not drawn.
+
+**`omitted`** has at most 40 items. An empty list states that nothing is left out, which is not the same as no list.
+
+| Key | Needed | Meaning |
+| --- | :---: | --- |
+| `what` | yes | What is left out |
+| `reason` | yes | Why |
+| `kind` | | `bypass`, `failure`, `step`, `component` *(default)* or `rule` |
+| `node` | | The `id` of the box that it concerns |
+| `flow_node` | | The `id` of the node of the flow that it concerns |
+| `where` | | The file that shows it |
+
+**`guarantees`** has at most 12 rules that always hold, or hold by default. Each has a `text`, and optionally a `bypass` (what turns it off, such as a setting; leave it out if nothing does) and a `where`.
+
+**`where`** is a path relative to the repository with `/` between its parts, spelled as on the disk. A line number may follow, as in `src/app/config.py:41`.
+
+**`written_by`** is `agent` or `person`. Leave it out if it is not known.
+
+With an `omitted` list, each `step` of the flow has to say how it fails, in one of three ways: a second arrow out of it with one of the kinds `branch`, `loop` or `stop`; an omission of the kind `failure` that names it as `flow_node`; or `"can_fail": false`, if the code shows that it cannot.
+
+A text in these fields has at most 200 characters.
 
 ### Text lengths
 
@@ -109,7 +146,7 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 
 ### What the check reports
 
-`atlas validate-arch <repo>` exits with `1` for an error. With `--strict` it does so for a warning too.
+`atlas validate-arch <repo>` exits with `1` for an error. With `--strict` it does so for a warning too. Advice never makes a blueprint invalid.
 
 | Rule | Level | What to do |
 | --- | --- | --- |
@@ -125,8 +162,18 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `missing-return-path` | warning | Show what an outside caller gets back |
 | `gate-without-verdict` | warning | Give a `GATE` or `REVIEW` box an arrow such as `PASS` or one that leads back |
 | `gate-without-branch` | warning | Show in the flow what happens when a gate says no |
-| `too-many-nodes`, `too-many-edges`, `crowded-column` | warning | Stay within 12 boxes, 18 arrows and 4 boxes in a column |
+| `too-many-nodes`, `crowded-column` | warning | Stay within 12 boxes and 4 boxes in a column |
 | `long-label`, `long-subtitle` | warning | Shorten the text |
+| `undeclared-omissions` | warning | Add an [`omitted` list](#what-is-left-out). It is an error with `require_omissions=True` of `validate_arch_spec`. |
+| `unexplained-failure` * | error | Say how this step of the flow fails, or that it cannot |
+| `undeclared-bypass` * | error | Give the `GATE` or `REVIEW` box, or the step of a person, a `bypass` |
+| `unknown-omission-node` | error | Use the `id` of a box in `node`, and of a node of the flow in `flow_node` |
+| `unknown-location` | error | Name a file of the repository in `where`, and a line that it has. Links, absolute paths and `..` are refused. |
+| `catch-all-area` * | warning | The box has the automatic area `Other`. Use a more exact area, or explain it with an omission that names it in `node`. |
+| `oversized-box` | warning | One box stands for over 30% of the code. Split it, or explain it with an omission that names it in `node`. |
+| `too-many-edges` | advice | There are more than 1.5 arrows for each box. Never remove one that shows an approval, a bypass, a failure or a write. |
+
+\* Only for a blueprint with an `omitted` list.
 
 `atlas context <repo> --json` prints the full JSON Schema as `arch_schema`.
 

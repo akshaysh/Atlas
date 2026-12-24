@@ -59,15 +59,16 @@ Common errors and how to fix them. For any other message of `validate-arch`, see
 
 ---
 
-## `validate-arch --strict` fails with `too-many-nodes`, `too-many-edges`, or `crowded-column`
+## `validate-arch --strict` fails with `too-many-nodes` or `crowded-column`, or advises `too-many-edges`
 
 **Symptom:** `atlas validate-arch <repo> --strict` exits `1` reporting architecture density or column stacking warnings.
 
-**Cause:** Blueprints with more than 12 nodes, more than 18 edges, or more than 4 nodes stacked in one column shrink typography and tangle edges in landscape layouts.
+**Cause:** Blueprints with more than 12 nodes or more than 4 nodes stacked in one column shrink typography in landscape layouts. More than 1.5 edges per node can tangle, but `too-many-edges` is only advice: it never makes a blueprint invalid, not with `--strict` either.
 
 **Resolution:**
 - Group fine-grained classes into **7–11 logical subsystems** in `Architecture` and move step-by-step details into `flow`.
 - Assign explicit integer `"column"` values (`0` through `4`) left-to-right on every architecture node, with at most 4 nodes per column.
+- For `too-many-edges`, see whether two edges say the same. Never remove one that shows an approval, a bypass, a failure or a write; keep the advice instead.
 - When running `atlas agent`, the agent automatically receives these warnings and self-repairs on the next round.
 
 ---

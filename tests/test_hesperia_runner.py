@@ -50,7 +50,7 @@ FILES = {
     "shop/db/__init__.py": "",
     "shop/db/disk.py": "def save():\n    pass\n",
 }
-SPEC = {
+SPEC: dict = {
     "nodes": [
         {"id": "cli", "title": "Shop CLI", "kind": "entry", "area": "Entry points"},
         {"id": "core", "title": "Order desk", "kind": "focal", "area": "core"},
@@ -67,6 +67,10 @@ SPEC = {
         ],
         "edges": [{"source": "s", "target": "e", "kind": "happy"}],
     },
+    "omitted": [
+        {"what": "The parts of the CLI", "reason": "It is small", "node": "cli"},
+        {"what": "The parts of the desk", "reason": "It is small", "node": "core"},
+    ],
 }
 BROKEN = copy.deepcopy(SPEC)
 BROKEN["nodes"][1]["area"] = "nowhere"
@@ -899,7 +903,7 @@ class RunnerTests(RepoCase):
         self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
 
     def test_backend_does_not_see_excluded_paths(self):
-        spec = {"nodes": SPEC["nodes"][:2], "edges": SPEC["edges"][:1], "flow": SPEC["flow"]}
+        spec = {**SPEC, "nodes": SPEC["nodes"][:2], "edges": SPEC["edges"][:1]}
         path = self.refined(exclude_paths=["shop/db"])
         result = self.run_agent(SPEC, spec, session_path=path)
         first, second = self.backend.calls

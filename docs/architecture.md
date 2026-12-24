@@ -32,12 +32,14 @@ Atlas (CLI & Public API)
 - Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
 - Respects root and nested `.gitignore` files and skips hidden/virtual-environment folders.
 - Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
-- Produces a JSON packet of facts for the model (`build_llm_context`), usually 10–20 KB, of which the JSON Schema is about 4 KB. It contains exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
+- Produces a JSON packet of facts for the model (`build_llm_context`), usually 12–25 KB, of which the JSON Schema is about 7 KB. It contains exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
 
 ### Dione — Validation, Linting & State (`atlas.dione`)
 - **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:
-  - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches.
-  - *Quality warnings (enforced under `--strict`):* Missing return path on external actors, `GATE`/`REVIEW` nodes without verdict/feedback paths, unmapped major areas (>10% of lines), edges between areas that no import connects (`unbacked-edge`; edges of the kind `async` are exempt), overlong titles, subtitles and labels, and crowded architecture blueprints (>12 nodes, >18 edges, or >4 nodes in one column).
+  - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches. An omission or guarantee that names an unknown node or location is an error as well.
+  - *Hard errors of a blueprint with an `omitted` list:* Flow steps that do not say how they fail (`unexplained-failure`), and `GATE`/`REVIEW` nodes or steps of a person that do not say how they can be skipped (`undeclared-bypass`).
+  - *Quality warnings (enforced under `--strict`):* Missing return path on external actors, `GATE`/`REVIEW` nodes without verdict/feedback paths, unmapped major areas (>10% of lines), edges between areas that no import connects (`unbacked-edge`; edges of the kind `async` are exempt), overlong titles, subtitles and labels, crowded architecture blueprints (>12 nodes or >4 nodes in one column), no `omitted` list (`undeclared-omissions`), one box for more than 30% of the lines (`oversized-box`), and, with an `omitted` list, boxes of the automatic area `Other` (`catch-all-area`).
+  - *Advice (never makes a blueprint invalid):* More than 1.5 edges per node (`too-many-edges`).
 - **`lint_artifact` (`check-style`):** Deterministically audits HTML/SVG/CSS files for external network assets (scripts, images, frames, fonts, CSS URLs), forbidden shadows/filters, and off-palette colors (hex, `rgb()`, named; `hsl()` and similar functions are always reported).
 - **`AtlasBrief` & `AtlasSession`:** Closed 4-field intake (`audience`, `target`, `scope`, `design`) and append-only revision history (`rev-1`, `rev-2`, …) that store declarative refinements instead of patching generated HTML.
 

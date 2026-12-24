@@ -101,6 +101,57 @@ def read_repo_start(path: Path) -> bytes:
         return file.read(MAX_FILE_BYTES + 1)
 
 
+def check_repo_location(root: Path, location: str) -> None:
+    """Raise ``ValueError`` unless ``location`` is a file of a repository, or a line in one.
+
+    It is a path relative to ``root`` with "/" between its parts, optionally followed by ":"
+    and a line number. Neither is trusted: each part has to be listed in its folder with the
+    same spelling, so that no other name that Windows accepts gets around the checks, and
+    nothing is opened that is a link or another reparse point, or is reached through one.
+    """
+    match = re.fullmatch(r"(.+?)(?::([0-9]+))?", location, re.DOTALL)
+    name, number = match.groups() if match else ("", None)
+    parts = name.split("/")
+    if not parts[0] or "\\" in name or ":" in name or ".." in parts:
+        raise ValueError(
+            "it must be a path relative to the repository, with '/' between its parts and "
+            "without '..', and at most one ':' before a line number"
+        )
+    try:
+        path = resolve_local(root)
+        for part in parts:
+            if not stat.S_ISDIR(path.lstat().st_mode):
+                raise ValueError("there is no such file in the repository")
+            with os.scandir(path) as entries:
+                entry = next((entry for entry in entries if entry.name == part), None)
+            if entry is None:
+                raise ValueError("there is no such file in the repository")
+            path /= part
+            attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+            if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or is_link(path):
+                raise ValueError("it is or goes through a link or another reparse point")
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("it is not a file")
+        # No file has more lines than bytes, so an absurd number needs no reading.
+        if number is not None and not (
+            0 < int(number) <= info.st_size and _has_line(path, int(number))
+        ):
+            raise ValueError(f"the file has no line {int(number)}")
+    except OSError as error:
+        raise ValueError(f"it cannot be read: {error}") from error
+
+
+def _has_line(path: Path, number: int) -> bool:
+    """Whether a file has at least ``number`` lines; it is read no further than needed."""
+    ended, last = 0, b""
+    with path.open("rb") as file:
+        while ended < number and (chunk := file.read(MAX_FILE_BYTES)):
+            ended += chunk.count(b"\n")
+            last = chunk[-1:]
+    return ended + (last not in (b"", b"\n")) >= number
+
+
 def read_repo_json(root: Path, filename: str) -> dict | None:
     """The JSON object in a file at the top of a repository, or None if there is no file.
 

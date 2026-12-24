@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import time
 import tomllib
 import unittest
@@ -13,11 +14,20 @@ from atlas.blueprint.spec import (
     ARCH_FILENAME,
     FLOW_EDGE_KINDS,
     FLOW_NODE_KINDS,
+    OMISSION_KINDS,
+    ArchNode,
+    BlueprintNotes,
+    FlowNode,
+    Guarantee,
+    Omission,
     arch_schema,
+    architecture_from_blueprint,
+    flow_from_blueprint,
     load_arch_spec,
+    notes_from_blueprint,
 )
 from atlas.project.session import create_session, refine_session
-from tests.helpers import ROOT, TempDirCase, run_cli
+from tests.helpers import ROOT, TempDirCase, make_reparse_point, run_cli
 
 FILES = {
     "pyproject.toml": '[project]\nname = "shop"\ndescription = "Sells things."\n',
@@ -42,13 +52,13 @@ FILES = {
     "docs/conf.py": "import redis\n\n\ndef main():\n    pass\n",
 }
 
-SPEC = {
+SPEC: dict = {
     "zones": [{"id": "z", "label": "Execution"}],
     "nodes": [
         {"id": "user", "title": "User", "kind": "external", "badge": "EXT"},
         {"id": "cli", "title": "CLI", "kind": "entry", "area": "Entry points"},
         {"id": "core", "title": "Core", "kind": "focal", "zone": "z", "area": "core"},
-        {"id": "gate", "title": "Check", "badge": "GATE", "area": "core"},
+        {"id": "gate", "title": "Check", "badge": "GATE", "area": "core", "bypass": "none"},
         {"id": "db", "title": "Disk", "kind": "store", "area": "db"},
     ],
     "edges": [
@@ -72,6 +82,10 @@ SPEC = {
             {"source": "d", "target": "x", "label": "NO", "kind": "stop"},
         ],
     },
+    "omitted": [
+        {"what": "The tables", "reason": "They change often", "node": "db"},
+        {"what": "The queue", "reason": "It is a detail", "node": "core"},
+    ],
 }
 
 
@@ -307,7 +321,8 @@ class TestValidation(RepoCase):
         self.assertEqual(issue.to_dict(), {"level": "error", "rule": "rule", "message": "text"})
         result = dione.ArchValidationResult(False, (issue,), ())
         self.assertEqual(
-            result.to_dict(), {"valid": False, "errors": [issue.to_dict()], "warnings": []}
+            result.to_dict(),
+            {"valid": False, "errors": [issue.to_dict()], "warnings": [], "advice": []},
         )
         with self.assertRaises(FrozenInstanceError):
             issue.level = "warning"
@@ -354,7 +369,10 @@ class TestValidation(RepoCase):
 
     def test_orphans(self):
         self.spec["nodes"].append({"id": "alone", "title": "Alone"})
-        self.spec["flow"]["nodes"] += [{"id": "p", "label": "P"}, {"id": "q", "label": "Q"}]
+        self.spec["flow"]["nodes"] += [
+            {"id": "p", "label": "P", "can_fail": False},
+            {"id": "q", "label": "Q", "can_fail": False},
+        ]
         self.spec["flow"]["edges"].append({"source": "p", "target": "q"})
         result = self.check("orphan-node", "orphan-node", "orphan-node")
         for name, issue in zip(("alone", "p", "q"), result.errors, strict=False):
@@ -364,7 +382,10 @@ class TestValidation(RepoCase):
         self.check(
             "unmapped-area",
             "unmapped-area",
-            spec={"nodes": [{"id": "a", "title": "A", "area": "core"}]},
+            spec={
+                "nodes": [{"id": "a", "title": "A", "area": "core"}],
+                "omitted": [{"what": "Its parts", "reason": "One box", "node": "a"}],
+            },
         )
 
     def test_focal(self):
@@ -373,7 +394,7 @@ class TestValidation(RepoCase):
 
     def test_flow_ends(self):
         for node in self.spec["flow"]["nodes"]:
-            node["kind"] = "step"
+            node.update(kind="step", can_fail=False)
         self.check("flow-without-start", "flow-without-end")
 
     def test_decisions(self):
@@ -493,6 +514,7 @@ class TestValidation(RepoCase):
 
     def test_edges_across_an_area_that_is_not_shown(self):
         self.spec["nodes"][2:4] = []
+        self.spec["omitted"].pop()  # it names one of these
         self.spec["edges"] = [*self.spec["edges"][:2], {"source": "cli", "target": "db"}]
         self.check("unmapped-area")
 
@@ -543,16 +565,386 @@ class TestValidation(RepoCase):
 
     def test_flow_only(self):
         # The areas of a flow do not count: no node of the architecture refers to any.
-        result = self.check(*["unmapped-area"] * 3, spec={"flow": self.spec["flow"]})
+        flow = {"flow": self.spec["flow"], "omitted": []}
+        result = self.check(*["unmapped-area"] * 3, spec=flow)
         for name, issue in zip(("Entry points", "core", "db"), result.warnings, strict=False):
             self.assertIn(repr(name), issue.message)
         # An architecture that cannot be read is an error, and says nothing about areas.
-        self.check("schema", spec={"nodes": [], "flow": self.spec["flow"]})
+        self.check("schema", spec={**flow, "nodes": []})
 
     def test_invalid_areas_file(self):
         self.write(".atlas-areas.json", "{}")
         with self.assertRaisesRegex(ValueError, "scope"):
             dione.validate_arch_spec(self.repo, self.spec)
+
+
+class TestNotes(RepoCase):
+    """What a blueprint says that it leaves out, and what is asked of it."""
+
+    def rules(self, **options):
+        result = dione.validate_arch_spec(self.repo, self.spec, **options)
+        issues = (*result.errors, *result.warnings, *result.advice)
+        return [(issue.level, issue.rule) for issue in issues]
+
+    def omit(self, **item):
+        self.spec["omitted"].append({"what": "Something", "reason": "A reason", **item})
+
+    def flow_step(self, **fields):
+        """Put a step with only one way out before the decision."""
+        step = {"id": "p", "label": "Pack", **fields}
+        self.spec["flow"]["nodes"].append(step)
+        self.spec["flow"]["edges"][0] = {"source": "s", "target": "p", "kind": "happy"}
+        self.spec["flow"]["edges"].append({"source": "p", "target": "d", "kind": "happy"})
+        return step
+
+    def test_reading(self):
+        self.assertEqual(notes_from_blueprint({}), BlueprintNotes(None, (), ""))
+        self.assertEqual(notes_from_blueprint({"omitted": []}).omitted, ())
+        notes = notes_from_blueprint(
+            {
+                "omitted": [
+                    {"what": "W", "reason": "R"},
+                    {
+                        "what": "W",
+                        "reason": "R",
+                        "kind": "failure",
+                        "node": "a",
+                        "flow_node": "b",
+                        "where": "c.py:1",
+                    },
+                ],
+                "guarantees": [{"text": "T"}, {"text": "T", "bypass": "B", "where": "c.py"}],
+                "written_by": "person",
+            }
+        )
+        self.assertEqual(
+            notes.omitted, (Omission("W", "R"), Omission("W", "R", "failure", "a", "b", "c.py:1"))
+        )
+        self.assertEqual(notes.guarantees, (Guarantee("T"), Guarantee("T", "B", "c.py")))
+        self.assertEqual(notes.written_by, "person")
+
+    def test_refuses_wrong_notes(self):
+        omission, guarantee = {"what": "W", "reason": "R"}, {"text": "T"}
+        for spec, message in (
+            ({"omitted": None}, "omitted"),
+            ({"omitted": {}}, "omitted"),
+            ({"omitted": [omission, 1]}, "item 2 of omitted"),
+            ({"omitted": [{"what": "W"}]}, "reason of item 1 of omitted"),
+            ({"omitted": [{**omission, "what": " "}]}, "what of item 1 of omitted"),
+            ({"omitted": [{**omission, "what": "x" * 201}]}, "200"),
+            ({"omitted": [{**omission, "kind": "bug"}]}, "kind of item 1 of omitted"),
+            ({"omitted": [{**omission, "kind": []}]}, "kind of item 1 of omitted"),
+            ({"omitted": [{**omission, "why": "x"}]}, "unknown keys: 'why'"),
+            ({"omitted": [{**omission, "node": 1}]}, "node of item 1 of omitted"),
+            ({"omitted": [{**omission, "where": None}]}, "where of item 1 of omitted"),
+            ({"omitted": [omission] * 41}, "more than 40 omitted"),
+            ({"guarantees": "x"}, "guarantees"),
+            ({"guarantees": [{}]}, "text of item 1 of guarantees"),
+            ({"guarantees": [{**guarantee, "bypass": True}]}, "bypass of item 1"),
+            ({"guarantees": [{**guarantee, "kind": "rule"}]}, "unknown keys"),
+            ({"guarantees": [guarantee] * 13}, "more than 12 guarantees"),
+            ({"written_by": "robot"}, "written_by"),
+            ({"written_by": None}, "written_by"),
+        ):
+            with self.subTest(message=message, spec=str(spec)[:60]):
+                with self.assertRaisesRegex(ValueError, message):
+                    notes_from_blueprint(spec)
+                self.write(ARCH_FILENAME, spec)
+                with self.assertRaisesRegex(ValueError, message):
+                    load_arch_spec(self.repo)
+                result = dione.validate_arch_spec(self.repo, {**self.spec, **spec})
+                self.assertEqual([issue.rule for issue in result.errors], ["schema"])
+                self.assertEqual(result.warnings, ())
+
+    def test_node_fields(self):
+        self.assertEqual(architecture_from_blueprint(self.spec).nodes[3].bypass, "none")
+        plain, full = flow_from_blueprint(
+            {
+                "nodes": [
+                    {"id": "a", "label": "A"},
+                    {
+                        "id": "b",
+                        "label": "B",
+                        "actor": "person",
+                        "bypass": "--yes",
+                        "can_fail": False,
+                    },
+                ]
+            }
+        ).nodes
+        self.assertEqual((plain.actor, plain.bypass, plain.can_fail), ("system", "", None))
+        self.assertEqual((full.actor, full.bypass, full.can_fail), ("person", "--yes", False))
+        for field, value in (
+            ("actor", "robot"),
+            ("actor", None),
+            ("bypass", 1),
+            ("can_fail", None),
+            ("can_fail", 0),
+            ("can_fail", "false"),
+        ):
+            with (
+                self.subTest(field, value=value),
+                self.assertRaisesRegex(ValueError, f"{field} of item 1 of nodes"),
+            ):
+                flow_from_blueprint({"nodes": [{"id": "a", "label": "A", field: value}]})
+
+    def test_schema_describes_the_notes(self):
+        parts = arch_schema()["properties"]
+        for key, cls, required, most in (
+            ("omitted", Omission, ["what", "reason"], 40),
+            ("guarantees", Guarantee, ["text"], 12),
+        ):
+            self.assertEqual(set(parts[key]["items"]["properties"]), set(cls.__dataclass_fields__))
+            self.assertEqual(parts[key]["items"]["required"], required)
+            self.assertEqual(parts[key]["maxItems"], most)
+        self.assertEqual(
+            parts["omitted"]["items"]["properties"]["kind"]["enum"], list(OMISSION_KINDS)
+        )
+        self.assertEqual(parts["written_by"]["enum"], ["agent", "person"])
+        for nodes, fields in (
+            (parts["nodes"], ArchNode.__dataclass_fields__),
+            (parts["flow"]["properties"]["nodes"], FlowNode.__dataclass_fields__),
+        ):
+            self.assertEqual(set(nodes["items"]["properties"]), set(fields))
+
+    def test_undeclared_omissions(self):
+        del self.spec["omitted"]
+        del self.spec["nodes"][3]["bypass"]  # not asked for without the list
+        self.flow_step(actor="person")
+        box = ("warning", "oversized-box")
+        self.assertEqual(self.rules(), [box, ("warning", "undeclared-omissions")])
+        self.assertEqual(
+            self.rules(require_omissions=True), [("error", "undeclared-omissions"), box]
+        )
+        self.assertTrue(dione.validate_arch_spec(self.repo, self.spec).valid)
+        self.assertFalse(
+            dione.validate_arch_spec(self.repo, self.spec, require_omissions=True).valid
+        )
+
+    def test_unexplained_failure(self):
+        step = self.flow_step()
+        found = [("error", "unexplained-failure")]
+        self.assertEqual(self.rules(), found)
+        step["can_fail"] = True
+        self.assertEqual(self.rules(), found)
+        step["can_fail"] = False
+        self.assertEqual(self.rules(), [])
+        del step["can_fail"]
+
+        self.omit(kind="step", flow_node="p")
+        self.assertEqual(self.rules(), found)
+        self.spec["omitted"][-1]["kind"] = "failure"
+        self.assertEqual(self.rules(), [])
+        self.spec["omitted"].pop()
+
+        edges = self.spec["flow"]["edges"]
+        edges.append({"source": "p", "target": "x", "kind": "happy"})
+        self.assertEqual(self.rules(), found)
+        for kind in ("branch", "loop", "stop"):
+            edges[-1]["kind"] = kind
+            self.assertEqual(self.rules(), [], kind)
+        edges.pop()
+        edges[-1]["kind"] = "branch"  # the only way out is no exit
+        self.assertEqual(self.rules(), found)
+
+    def test_undeclared_bypass(self):
+        found = [("error", "undeclared-bypass")]
+        gate = self.spec["nodes"][3]
+        del gate["bypass"]
+        for gate["badge"] in ("GATE", "review"):
+            self.assertEqual(self.rules(), found)
+        for gate["bypass"] in ("NONE", "--force, off by default"):
+            self.assertEqual(self.rules(), [])
+
+        decision = self.spec["flow"]["nodes"][1]
+        decision["actor"] = "person"
+        self.assertEqual(self.rules(), found)
+        decision["bypass"] = "None"
+        self.assertEqual(self.rules(), [])
+        step = self.flow_step(actor="person", can_fail=False)
+        self.assertEqual(self.rules(), found)
+        step["bypass"] = "none"
+        self.assertEqual(self.rules(), [])
+        self.spec["flow"]["nodes"][0]["actor"] = "person"  # a start asks for no approval
+        self.assertEqual(self.rules(), [])
+
+    def test_unknown_omission_node(self):
+        self.omit(node="d")  # of the other diagram
+        self.omit(flow_node="db")
+        result = dione.validate_arch_spec(self.repo, self.spec)
+        self.assertEqual([i.rule for i in result.errors], ["unknown-omission-node"] * 2)
+        self.assertIn("node of item 3 of omitted is unknown: 'd'", result.errors[0].message)
+        self.assertIn("flow_node of item 4 of omitted is unknown: 'db'", result.errors[1].message)
+        self.spec["omitted"][2:] = []
+        self.omit(node="db", flow_node="d")
+        self.assertEqual(self.rules(), [])
+        del self.spec["flow"]
+        self.assertIn(("error", "unknown-omission-node"), self.rules())
+
+    def test_locations(self):
+        self.write("src/shop/two.txt", "one\ntwo")
+        self.write("src/shop/ended.txt", "one\ntwo\n")
+        self.write("src/shop/empty.txt", "")
+        for where in (
+            "src/shop/two.txt",
+            "src/shop/two.txt:2",
+            "src/shop/ended.txt:2",
+            "README.md:1",
+        ):
+            with self.subTest(where):
+                self.spec["omitted"][0]["where"] = where
+                self.spec["guarantees"] = [{"text": "T", "where": where}]
+                self.assertEqual(self.rules(), [])
+        for where in (
+            "missing.py",
+            "src/shop",
+            "src/shop/",
+            "src//shop/two.txt",
+            "./README.md",
+            "README.md/x",
+            "src/shop/two.txt:0",
+            "src/shop/two.txt:3",
+            "src/shop/ended.txt:3",
+            "src/shop/empty.txt:1",
+            "src/shop/two.txt:" + "9" * 100,
+            "src/shop/two.txt:x",
+            "src/shop/two.txt:1:1",
+            "src/shop/two.txt:",
+            "src/shop/two.txt::$DATA",
+            "src/shop/two.txt.",
+            "src/shop/TWO.txt",
+            "src/../README.md",
+            "../work/README.md",
+            "src\\shop\\two.txt",
+            "/README.md",
+            "//server/share/x",
+            "C:/README.md",
+            "C:README.md",
+            (self.repo / "README.md").as_posix(),
+            ":1",
+        ):
+            with self.subTest(where):
+                self.spec["omitted"][0]["where"] = where
+                self.spec["guarantees"] = [{"text": "T", "where": where}]
+                self.assertEqual(self.rules(), [("error", "unknown-location")] * 2)
+        # The rule also holds for a blueprint that does not say what it leaves out.
+        del self.spec["omitted"]
+        self.assertIn(("error", "unknown-location"), self.rules())
+
+    def test_a_late_line(self):
+        path = self.write("long.txt", "")
+        path.write_bytes(b"x\n" * 300_000)  # longer than what is read at once
+        for number, refused in ((300_000, False), (300_001, True)):
+            self.spec["guarantees"] = [{"text": "T", "where": f"long.txt:{number}"}]
+            self.assertEqual(bool(self.rules()), refused)
+
+    def test_locations_never_follow_links(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret\n", encoding="utf-8")
+        folder, hard = self.repo / "linked", self.repo / "hard.txt"
+        os.link(outside / "secret.txt", hard)
+        if os.name == "nt":  # a junction needs no privilege
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(folder))
+        else:
+            folder.symlink_to(outside, target_is_directory=True)
+        self.addCleanup(os.unlink, folder)
+        for where in ("linked/secret.txt:1", "linked", "hard.txt:1"):
+            self.spec["guarantees"] = [{"text": "T", "where": where}]
+            with (
+                self.subTest(where),
+                mock.patch("atlas.common.files._has_line", side_effect=AssertionError),
+            ):
+                result = dione.validate_arch_spec(self.repo, self.spec)
+                self.assertEqual([i.rule for i in result.errors], ["unknown-location"])
+                self.assertIn("link", result.errors[0].message)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows has reparse points")
+    def test_locations_refuse_other_reparse_points(self):
+        make_reparse_point(self.write("app.txt", "x\n"), 0x8000001B)
+        self.spec["guarantees"] = [{"text": "T", "where": "app.txt:1"}]
+        self.assertEqual(self.rules(), [("error", "unknown-location")])
+
+    def test_catch_all_area(self):
+        for number in range(10):
+            self.write(f"src/shop/part{number}/__init__.py", "# line\n" * (number + 1))
+        areas = [area["name"] for area in calypso.build_llm_context(self.repo)["areas"]]
+        self.assertIn("Other", areas)
+        self.spec["nodes"].append({"id": "rest", "title": "Rest", "area": "Other"})
+        self.spec["edges"].append({"source": "core", "target": "rest", "kind": "async"})
+        found = ("warning", "catch-all-area")
+        self.assertIn(found, self.rules())
+        self.omit(node="rest")
+        self.assertNotIn(found, self.rules())
+        self.spec["omitted"].pop()
+        self.spec["nodes"][-1]["kind"] = "external"
+        self.assertNotIn(found, self.rules())
+
+    def test_an_area_that_somebody_called_other(self):
+        self.write(
+            ".atlas-areas.json",
+            {
+                "scope": "shop",
+                "areas": [
+                    {"name": "Entry points", "paths": ["cli.py"]},
+                    {"name": "core", "paths": ["core/"]},
+                    {"name": "Other", "paths": ["db/"]},
+                ],
+            },
+        )
+        self.spec["nodes"][4]["area"] = "Other"
+        self.assertEqual(self.rules(), [])
+
+    def test_oversized_box(self):
+        self.spec["omitted"] = []
+        result = dione.validate_arch_spec(self.repo, self.spec)
+        self.assertEqual([issue.rule for issue in result.warnings], ["oversized-box"])
+        self.assertRegex(result.warnings[0].message, r"'db'.*4\d\.\d%.*split")
+        self.assertTrue(result.valid)
+        self.omit(node="db")
+        self.assertEqual(self.rules(), [])
+        self.spec["omitted"] = []
+        self.spec["nodes"].append({"id": "db2", "title": "Index", "area": "db"})
+        self.spec["edges"].append({"source": "db", "target": "db2"})
+        self.assertEqual(self.rules(), [])
+
+    def test_too_many_edges_is_advice(self):
+        edges = self.spec["edges"]
+        edges += [{"source": "core", "target": "db", "label": f"E{n}"} for n in range(2)]
+        self.assertEqual(self.rules(), [])  # 8 edges for 5 nodes
+        edges.append({"source": "db", "target": "core"})
+        self.assertEqual(self.rules(), [("advice", "too-many-edges")])
+        result = dione.validate_arch_spec(self.repo, self.spec, strict=True)
+        self.assertTrue(result.valid)
+        for word in ("approval", "bypass", "failure", "write", "never"):
+            self.assertIn(word, result.advice[0].message)
+        self.assertEqual(result.to_dict()["advice"], [result.advice[0].to_dict()])
+
+        self.write(ARCH_FILENAME, self.spec)
+        out, _ = self.run_main("validate-arch", self.repo, "--strict")
+        self.assertIn("advice: [too-many-edges]", out)
+        self.assertIn("0 error(s), 0 warning(s), 1 piece(s) of advice\n", out)
+        out, _ = self.run_main("validate-arch", self.repo, "--strict", "--json")
+        self.assertEqual(json.loads(out), result.to_dict())
+
+    def test_own_blueprint(self):
+        spec = load_arch_spec(ROOT)
+        assert spec is not None
+        self.assertTrue(notes_from_blueprint(spec).omitted)
+        result = dione.validate_arch_spec(ROOT, strict=True, require_omissions=True)
+        self.assertTrue(result.valid, result)
+
+    def test_notes_do_not_change_the_reports(self):
+        plain = copy.deepcopy(self.spec)
+        del plain["omitted"], plain["nodes"][3]["bypass"]
+        self.spec["guarantees"] = [{"text": "<script>", "bypass": "<b>"}]
+        self.spec["written_by"] = "agent"
+        self.assertEqual(
+            maia.build_atlas(self.repo, arch_spec=self.spec),
+            maia.build_atlas(self.repo, arch_spec=plain),
+        )
 
 
 class TestCommands(RepoCase):
@@ -593,7 +985,10 @@ class TestCommands(RepoCase):
         out, _ = self.run_main("validate-arch", self.repo, "--strict", "--json", status=1)
         result = json.loads(out)
         self.assertFalse(result["valid"])
-        self.assertEqual({issue["rule"] for issue in result["warnings"]}, {"unmapped-area"})
+        self.assertEqual(
+            {issue["rule"] for issue in result["warnings"]},
+            {"unmapped-area", "undeclared-omissions"},
+        )
 
     def test_failures(self):
         for command in ("context", "validate-arch"):
@@ -630,12 +1025,13 @@ class TestCommands(RepoCase):
         ]
         edges += [
             {"source": f"n{i}", "target": f"n{i + 1}", "label": "NEXT", "kind": "secondary"}
-            for i in range(1, 8)
+            for i in range(1, 10)
         ]
         result = dione.validate_arch_spec(self.repo, {"nodes": nodes, "edges": edges}, strict=True)
         rules = {w.rule for w in result.warnings}
         self.assertIn("too-many-nodes", rules)
-        self.assertIn("too-many-edges", rules)
+        self.assertNotIn("too-many-edges", rules)
+        self.assertEqual([issue.rule for issue in result.advice], ["too-many-edges"])
         self.assertIn("crowded-column", rules)
         self.assertFalse(result.valid)
 

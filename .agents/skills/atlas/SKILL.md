@@ -95,12 +95,22 @@ This prints one deterministic JSON object:
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
    - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
-   - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes** and **18 edges**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
+   - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
+   - There is no fixed limit of edges. `too-many-edges` is only advice (more than 1.5 edges per node): merge edges that say the same, but never remove one that shows an approval, a bypass, a failure, or a write.
+   - **`omitted`**: `[{"what": "...", "reason": "...", "kind": "bypass|failure|step|component|rule", "node": "<node_id>", "flow_node": "<flow_node_id>", "where": "src/app/config.py:41"}]`
+     - Always give this list: whatever a reader would miss in the diagrams, with the reason. Only `what` and `reason` are needed. An empty list states that nothing is left out; never use it to silence a rule.
+     - Each flow `step` must say how it fails: a second edge out of it with a `branch`, `loop`, or `stop`, or an omission with `"kind": "failure"` and its id as `"flow_node"`, or `"can_fail": false` only if the code shows that it cannot fail.
+     - Explain a box that stands for more than 30% of the code, or for the automatic area `Other`, with an omission that names it as `"node"`, or split it.
+   - **`bypass`** on each `GATE`/`REVIEW` node, and on each flow `step` or `decision` with `"actor": "person"`: how it can be skipped, such as the setting and its default, or `"none"` if the code has no way around it.
+   - **`guarantees`**: `[{"text": "...", "bypass": "...", "where": "..."}]` — at most 12 rules that the code enforces; `bypass` is what turns the rule off.
+   - **`written_by`**: `"agent"` when you write the blueprint.
+   - `where` is an existing file of the repository, relative and with `/`, optionally with a line number. Name only files that you have read.
    - Keep to `recommended_label_limits`: node titles 20 characters, subtitles 28, badges 12, steps 6, zone labels 22, edge labels 18; in the flow, node labels 28, edge labels 16, and the subtitle of a decision 36. `--strict` checks them.
 3. Go through the **Architecture Completeness Checklist**. Add only what the code backs up:
    - [ ] **Actors + return paths** — every person, CLI caller, or outside service that starts work is an `external` node, and an edge shows what it gets back (report, response, exit status).
    - [ ] **Control flow** — the flow runs from a `start` to an `end`; every `decision` has at least two labeled outcomes, including the stop or failure path.
    - [ ] **Artifact/isolation handoffs** — what is passed between parts (files, commits, queues, records) and where work is isolated (clone, sandbox, subprocess, transaction) is a node or a labeled edge.
+   - [ ] **Omissions + bypasses** — every setting that skips an approval, every failure without an exit in the flow, and every component without a box is in `omitted` or in a `bypass`.
    - [ ] **Feedback loops** — each `GATE`/`REVIEW` node has an edge back to an earlier node or one labeled with its verdict (`PASS`, `APPROVED`, `REJECTED`; not just what it passes on, like `SAVE`), and retries and rejections are `loop`, `branch`, or `stop` edges in the flow.
 
 ### 3c. Validate and self-repair (`atlas validate-arch --strict`)
@@ -111,8 +121,8 @@ atlas validate-arch "<target_repo>" --strict --json
 
 Use `--arch <file>` to check a draft outside of the repository. The exit status is 0 when the blueprint is valid and 1 when it is not.
 
-1. Read `errors` and `warnings`; each has a `rule` and a `message` that names the node or edge.
-2. Go back to the code for the missing fact and fix the blueprint. Never invent an edge, a label, or an area just to silence a rule.
+1. Read `errors`, `warnings`, and `advice` (which never makes a blueprint invalid); each has a `rule` and a `message` that names the node or edge.
+2. Go back to the code for the missing fact and fix the blueprint. Never invent an edge, a label, an area, an omission, or a `can_fail` just to silence a rule.
 3. Run the command again, and repeat until it exits 0. If an issue is still there after 3 rounds, or the code really has no such path, stop and tell the user which issues remain and why.
 
 ### 3d. Render

@@ -1,6 +1,7 @@
 """Check a blueprint against the code that it describes.
 
-Errors are what is wrong or not backed by the code; warnings are advice on readability.
+Errors are what is wrong, not backed by the code or left unexplained. Warnings are what makes
+a diagram hard to read or incomplete, and count with ``strict``. Advice never counts.
 """
 
 from __future__ import annotations
@@ -8,12 +9,12 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from atlas.analysis.analyzer import analyze_repo
 from atlas.analysis.models import RepoGraph
-from atlas.analysis.system_map import SystemMap
+from atlas.analysis.system_map import _OTHER, SystemMap, load_map_files
 from atlas.blueprint.spec import (
     ARCH_EDGE_KINDS,
     ARCH_FILENAME,
@@ -22,18 +23,20 @@ from atlas.blueprint.spec import (
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
+    BlueprintNotes,
     FlowchartDiagram,
     FlowEdge,
     architecture_from_blueprint,
     flow_from_blueprint,
+    notes_from_blueprint,
 )
 from atlas.common.checks import as_object
-from atlas.common.files import is_reparse_point, read_repo_json
+from atlas.common.files import check_repo_location, is_reparse_point, read_repo_json
 from atlas.output import arch_view
 from atlas.project.content import mapped_repo, original_names, renamed_links
 from atlas.project.session import AtlasSession
 
-_LEVELS = ("error", "warning")
+_LEVELS = ("error", "warning", "advice")
 _GATE_BADGES = {"GATE", "REVIEW"}
 # The words that make the label of an edge a verdict; any other label only says what is passed on.
 _VERDICT_WORDS = frozenset(
@@ -43,6 +46,8 @@ _VERDICT_WORDS = frozenset(
     "stop stopped valid verdict yes".split()
 )
 _MAJOR_SHARE = 10  # a major area has more than one line in this many
+_BOX_SHARE = 30  # percent of the mapped lines that one box may stand for
+_UNDECLARED = "undeclared-omissions"
 _FLOW = f"the flow in {ARCH_FILENAME}"
 
 _Edges = Sequence[ArchEdge] | Sequence[FlowEdge]
@@ -50,7 +55,7 @@ _Edges = Sequence[ArchEdge] | Sequence[FlowEdge]
 
 @dataclass(frozen=True)
 class ArchValidationIssue:
-    level: str  # error | warning
+    level: str  # error | warning | advice
     rule: str
     message: str
 
@@ -68,6 +73,7 @@ class ArchValidationResult:
     valid: bool
     errors: tuple[ArchValidationIssue, ...]
     warnings: tuple[ArchValidationIssue, ...]
+    advice: tuple[ArchValidationIssue, ...] = ()  # never makes a blueprint invalid
 
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict (tuples become lists)."""
@@ -75,6 +81,7 @@ class ArchValidationResult:
             "valid": self.valid,
             "errors": [issue.to_dict() for issue in self.errors],
             "warnings": [issue.to_dict() for issue in self.warnings],
+            "advice": [issue.to_dict() for issue in self.advice],
         }
 
 
@@ -87,24 +94,32 @@ def validate_arch_spec(
     session: AtlasSession | None = None,
     session_names: bool = False,
     graph: RepoGraph | None = None,
+    require_omissions: bool = False,
 ) -> ArchValidationResult:
     """Check a blueprint against the repository that it describes.
 
     The blueprint is ``spec``, else the file at ``arch_path``, else the repository's
     ``.atlas-arch.json``. Whatever is wrong with it is an issue in the result; with
-    ``strict``, warnings make it invalid too. Without ``nodes`` or without a ``flow``, only
-    the other diagram is checked, but a blueprint without ``nodes`` leaves every major area
-    unmapped. The overrides of ``session`` apply as in ``build_atlas``: what it excludes does
-    not count, and the issues call the areas by the names that it gives them. A name in the
-    blueprint that is one area's own and also given to another means the first, as in
-    ``.atlas-arch.json``; with ``session_names``, it means the second. Raises ``ValueError``
-    for an invalid areas or story file and ``OSError`` if the repository cannot be read.
+    ``strict``, warnings make it invalid too, but advice never does. A blueprint that does not
+    say what it leaves out gets a warning, or an error with ``require_omissions``. Without
+    ``nodes`` or without a ``flow``, only the other diagram is checked, but a blueprint without
+    ``nodes`` leaves every major area unmapped. The overrides of ``session`` apply as in
+    ``build_atlas``: what it excludes does not count, and the issues call the areas by the names
+    that it gives them. A name in the blueprint that is one area's own and also given to another
+    means the first, as in ``.atlas-arch.json``; with ``session_names``, it means the second.
+    Raises ``ValueError`` for an invalid areas or story file and ``OSError`` if the repository
+    cannot be read.
     """
     issues = list(_issues(Path(repo_root), spec, arch_path, session, session_names, graph))
-    errors, warnings = (
+    if require_omissions:
+        issues = [
+            replace(issue, level="error") if issue.rule == _UNDECLARED else issue
+            for issue in issues
+        ]
+    errors, warnings, advice = (
         tuple(issue for issue in issues if issue.level == level) for level in _LEVELS
     )
-    return ArchValidationResult(not errors and not (strict and warnings), errors, warnings)
+    return ArchValidationResult(not errors and not (strict and warnings), errors, warnings, advice)
 
 
 def _error(rule: str, message: str) -> ArchValidationIssue:
@@ -113,6 +128,10 @@ def _error(rule: str, message: str) -> ArchValidationIssue:
 
 def _warning(rule: str, message: str) -> ArchValidationIssue:
     return ArchValidationIssue("warning", rule, message)
+
+
+def _advice(rule: str, message: str) -> ArchValidationIssue:
+    return ArchValidationIssue("advice", rule, message)
 
 
 def _issues(
@@ -169,6 +188,35 @@ def _issues(
         yield from _unmapped_issues((), system_map)
     if flow is not None:
         yield from _flow_issues(flow, system_map)
+
+    try:
+        notes = notes_from_blueprint(checked)
+    except ValueError as error:
+        yield _error("schema", str(error))
+        return
+    yield from _location_issues(root, notes)
+    if architecture is not None:
+        yield from _oversized_issues(architecture, notes, system_map)
+    if notes.omitted is None:
+        yield _warning(
+            _UNDECLARED,
+            f"{ARCH_FILENAME} does not say what it leaves out; list each failure, bypass, step, "
+            "component or rule that the diagrams do not show in 'omitted', or give an empty list "
+            "if nothing is left out",
+        )
+        return
+    # Nothing can be said about the nodes of a diagram that could not be read.
+    if architecture is not None or not has_architecture:
+        yield from _omission_node_issues("node", architecture, notes)
+    if flow is not None or not checked.get("flow"):
+        yield from _omission_node_issues("flow_node", flow, notes)
+    if architecture is not None:
+        yield from _undeclared_gate_issues(architecture)
+        # Only an area that nobody named is a catch-all: neither a file nor the session did.
+        if load_map_files(root)[0] is None and original_names(session).get(_OTHER) is None:
+            yield from _catch_all_issues(architecture, notes, system_map)
+    if flow is not None:
+        yield from _undeclared_flow_issues(flow, notes)
 
 
 # -- architecture ----------------------------------------------------------
@@ -285,12 +333,11 @@ def _backing_issues(
 
 
 _MAX_RECOMMENDED_NODES = 12
-_MAX_RECOMMENDED_EDGES = 18
 _MAX_COLUMN_NODES = 4
 
 
 def _density_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValidationIssue]:
-    """Warn when an architecture blueprint is too dense or stacks too many boxes in one column."""
+    """Issues of an architecture with too many boxes, too many in one column, or many edges."""
     if len(diagram.nodes) > _MAX_RECOMMENDED_NODES:
         yield _warning(
             "too-many-nodes",
@@ -299,12 +346,13 @@ def _density_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValidationIssu
             "group fine-grained components into logical subsystems and keep step-by-step "
             "detail in flow",
         )
-    if len(diagram.edges) > _MAX_RECOMMENDED_EDGES:
-        yield _warning(
+    most_edges = (3 * len(diagram.nodes) + 1) // 2  # 1.5 for each node, rounded up
+    if len(diagram.edges) > most_edges:
+        yield _advice(
             "too-many-edges",
-            f"architecture has {len(diagram.edges)} edges "
-            f"(recommended <= {_MAX_RECOMMENDED_EDGES}); "
-            "keep primary control, artifact handoffs, and key return paths",
+            f"architecture has {len(diagram.edges)} edges for {len(diagram.nodes)} nodes "
+            f"(recommended <= {most_edges}); see whether two of them say the same, but an edge "
+            "that shows an approval, a bypass, a failure or a write is never the one to remove",
         )
     placed = arch_view._columns(diagram)
     counts: dict[int, int] = {}
@@ -410,6 +458,119 @@ def _flow_issues(diagram: FlowchartDiagram, system_map: SystemMap) -> Iterator[A
         "flow node", ((repr(node.id), node) for node in diagram.nodes), {"label": "flow_node_label"}
     )
     yield from _label_issues("flow edge", _named(diagram.edges), {"label": "flow_edge_label"})
+
+
+# -- what is left out ------------------------------------------------------
+
+
+def _location_issues(root: Path, notes: BlueprintNotes) -> Iterator[ArchValidationIssue]:
+    places = [
+        *((f"item {n} of omitted", item.where) for n, item in enumerate(notes.omitted or (), 1)),
+        *((f"item {n} of guarantees", item.where) for n, item in enumerate(notes.guarantees, 1)),
+    ]
+    for label, where in places:
+        if not where:
+            continue
+        try:
+            check_repo_location(root, where)
+        except ValueError as error:
+            yield _error("unknown-location", f"where of {label} is refused: {where!r}: {error}")
+
+
+def _omission_node_issues(
+    key: str, diagram: ArchitectureDiagram | FlowchartDiagram | None, notes: BlueprintNotes
+) -> Iterator[ArchValidationIssue]:
+    known = [node.id for node in diagram.nodes] if diagram else []
+    for number, omission in enumerate(notes.omitted or (), 1):
+        name = getattr(omission, key)
+        if name and name not in known:
+            yield _error(
+                "unknown-omission-node",
+                f"{key} of item {number} of omitted is unknown: {name!r}; "
+                f"valid: {', '.join(known) or 'none'}",
+            )
+
+
+def _explained(notes: BlueprintNotes) -> set[str]:
+    """The nodes of the architecture that an omission names."""
+    return {omission.node for omission in notes.omitted or ()}
+
+
+def _oversized_issues(
+    diagram: ArchitectureDiagram, notes: BlueprintNotes, system_map: SystemMap
+) -> Iterator[ArchValidationIssue]:
+    boxes = defaultdict(list)
+    for node in diagram.nodes:
+        if node.kind != "external":
+            boxes[node.area].append(node.id)
+    mapped = sum(area.line_count for area in system_map.areas)
+    for area in system_map.areas:
+        names = boxes[area.name]
+        if (
+            area.line_count * 100 > mapped * _BOX_SHARE
+            and len(names) == 1
+            and names[0] not in _explained(notes)
+        ):
+            yield _warning(
+                "oversized-box",
+                f"node {names[0]!r} alone stands for the area {area.name!r}, which has "
+                f"{area.line_count / mapped:.1%} of the mapped lines (recommended <= "
+                f"{_BOX_SHARE}%); split it into two or more boxes, or explain it with an "
+                "omission that names it in 'node'",
+            )
+
+
+def _catch_all_issues(
+    diagram: ArchitectureDiagram, notes: BlueprintNotes, system_map: SystemMap
+) -> Iterator[ArchValidationIssue]:
+    if _OTHER not in [area.name for area in system_map.areas]:
+        return
+    for node in diagram.nodes:
+        if node.kind != "external" and node.area == _OTHER and node.id not in _explained(notes):
+            yield _warning(
+                "catch-all-area",
+                f"node {node.id!r} has the area {_OTHER!r}, which only joins what fits nowhere "
+                "else; use a more exact area, or explain it with an omission that names it in "
+                "'node'",
+            )
+
+
+_HOW_TO_STATE = (
+    "say in 'bypass' how it can be skipped, such as the setting and its default, or 'none' if "
+    "it cannot be"
+)
+
+
+def _undeclared_gate_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValidationIssue]:
+    for node in diagram.nodes:
+        if _is_gate(node.badge) and not node.bypass:
+            yield _error(
+                "undeclared-bypass",
+                f"{node.badge.strip().upper()} node {node.id!r} has no bypass; {_HOW_TO_STATE}",
+            )
+
+
+def _undeclared_flow_issues(
+    diagram: FlowchartDiagram, notes: BlueprintNotes
+) -> Iterator[ArchValidationIssue]:
+    explained = {o.flow_node for o in notes.omitted or () if o.kind == "failure"}
+    for node in diagram.nodes:
+        if node.actor == "person" and node.kind in ("step", "decision") and not node.bypass:
+            yield _error(
+                "undeclared-bypass",
+                f"flow {node.kind} {node.id!r} of a person has no bypass; {_HOW_TO_STATE}",
+            )
+        if node.kind != "step" or node.can_fail is False or node.id in explained:
+            continue
+        leaving = [edge.kind for edge in diagram.edges if edge.source == node.id]
+        if len(leaving) < 2 or set(leaving) == {"happy"}:
+            yield _error(
+                "unexplained-failure",
+                f"flow step {node.id!r} does not show what happens if it fails; add an edge of "
+                "the kind 'branch', 'loop' or 'stop' besides the main one, name it as "
+                "'flow_node' in an omission of the kind 'failure', or give it "
+                "'can_fail': false if the code shows that it cannot fail",
+            )
 
 
 # -- shared by both diagrams -----------------------------------------------

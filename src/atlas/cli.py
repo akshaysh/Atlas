@@ -780,11 +780,12 @@ def _validate_arch(args: argparse.Namespace) -> int:
     if args.json:
         print(_json(result.to_dict()), end="")
     else:
-        for issue in (*result.errors, *result.warnings):
+        for issue in (*result.errors, *result.warnings, *result.advice):
             print(_printable(f"{issue.level}: [{issue.rule}] {issue.message}"))
         print(
             f"The blueprint is {'valid' if result.valid else 'not valid'}: "
             f"{len(result.errors)} error(s), {len(result.warnings)} warning(s)"
+            + (f", {len(result.advice)} piece(s) of advice" if result.advice else "")
         )
     return 0 if result.valid else 1
 
