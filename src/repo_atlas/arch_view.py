@@ -18,28 +18,17 @@ earlier column leaves on the left and arrives on the right, so it never wraps ar
 from __future__ import annotations
 
 import html
-import os
-import stat
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from repo_atlas.design import _resolve_local
-from repo_atlas.map_view import _clean, _escape, _mono_width, _number, _shorten, _text_width
+from repo_atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
+from repo_atlas.common.files import is_reparse_point, read_repo_json
+from repo_atlas.common.text import clean_text, counted, escape_text, mono_width, shorten, text_width
 from repo_atlas.models import Module, RepoGraph
-from repo_atlas.system_map import (
-    _ENTRY_POINTS,
-    _SENTENCE_CHARS,
-    SystemMap,
-    _is_test,
-    _list,
-    _load,
-    _object,
-    _optional_text,
-    _text,
-)
+from repo_atlas.system_map import _ENTRY_POINTS, SystemMap, _is_test
 from repo_atlas.views import _locate_areas
 
 ARCH_FILENAME = ".atlas-arch.json"
@@ -115,16 +104,16 @@ def load_arch_spec(repo_root: Path) -> dict | None:
     from repo_atlas.flow_view import _from_blueprint as flow_from_blueprint
 
     root = Path(repo_root)
-    if _is_reparse_point(root, ARCH_FILENAME):
+    if is_reparse_point(root, ARCH_FILENAME):
         raise ValueError(f"cannot read {ARCH_FILENAME}: it is a link or another reparse point")
-    spec = _load(root, ARCH_FILENAME)
+    spec = read_repo_json(root, ARCH_FILENAME)
     if spec is None:
         return None
     # Building checks every item. Edges or zones without any nodes are a mistake as well.
     if any(key in spec for key in ("nodes", "edges", "zones")):
         _from_blueprint(spec)
     if "flow" in spec:
-        flow = _object(spec["flow"], f"flow in {ARCH_FILENAME}")
+        flow = as_object(spec["flow"], f"flow in {ARCH_FILENAME}")
         if flow:
             flow_from_blueprint(flow)
     return spec
@@ -141,7 +130,7 @@ def arch_schema() -> dict:
     from repo_atlas.flow_view import EDGE_KINDS, NODE_KINDS
 
     def text(description: str = "", *, required: bool = False) -> dict:
-        schema: dict = {"type": "string", "maxLength": _SENTENCE_CHARS}
+        schema: dict = {"type": "string", "maxLength": SENTENCE_CHARS}
         if required:
             schema["pattern"] = r"\S"
         return {**schema, "description": description} if description else schema
@@ -245,45 +234,25 @@ def arch_schema() -> dict:
     }
 
 
-def _is_reparse_point(root: Path, filename: str) -> bool:
-    """Whether Windows keeps a reparse point of any kind at ``filename``.
-
-    ``lstat`` follows those that do not stand for another file, if a driver handles them.
-    The entry in the folder always tells.
-    """
-    if not os.path.lexists(root / filename):
-        return False
-    try:
-        with os.scandir(_resolve_local(root)) as entries:
-            return any(
-                getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
-                & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                for entry in entries
-                if os.path.normcase(entry.name) == os.path.normcase(filename)
-            )
-    except (OSError, ValueError) as error:
-        raise ValueError(f"cannot read {filename}: {error}") from error
-
-
 def _items(
     data: dict, key: str, where: str, allowed: Sequence[str], at_most: int
 ) -> list[tuple[dict, str]]:
     """The objects in the list at ``key``, each with a description for messages."""
-    items = _list(data.get(key, []), f"{key} in {where}")
+    items = as_list(data.get(key, []), f"{key} in {where}")
     if len(items) > at_most:
         raise ValueError(f"{where} has more than {at_most} {key}")
     labels = [f"item {number} of {key} in {where}" for number in range(1, len(items) + 1)]
     return [
-        (_object(item, label, allowed), label) for item, label in zip(items, labels, strict=False)
+        (as_object(item, label, allowed), label) for item, label in zip(items, labels, strict=False)
     ]
 
 
 def _optional(item: dict, key: str, where: str, default: str = "") -> str:
-    return _optional_text(item, key, where, _SENTENCE_CHARS) if key in item else default
+    return optional_text(item, key, where, SENTENCE_CHARS) if key in item else default
 
 
 def _new_id(item: dict, where: str, known: Iterable[str]) -> str:
-    value = _text(item.get("id"), f"id of {where}", _SENTENCE_CHARS)
+    value = as_text(item.get("id"), f"id of {where}", SENTENCE_CHARS)
     if value in known:
         raise ValueError(f"{where} repeats the id {value!r}")
     return value
@@ -307,7 +276,7 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
     for item, label in _items(spec, "zones", where, ("id", "label"), _MAX_NODES):
         zone_id = _new_id(item, label, zones)
         zones[zone_id] = ArchZone(
-            zone_id, _text(item.get("label"), f"label of {label}", _SENTENCE_CHARS)
+            zone_id, as_text(item.get("label"), f"label of {label}", SENTENCE_CHARS)
         )
 
     nodes: dict[str, ArchNode] = {}
@@ -325,7 +294,7 @@ def _from_blueprint(spec: dict) -> ArchitectureDiagram:
             )
         nodes[node_id] = ArchNode(
             id=node_id,
-            title=_text(item.get("title"), f"title of {label}", _SENTENCE_CHARS),
+            title=as_text(item.get("title"), f"title of {label}", SENTENCE_CHARS),
             subtitle=_optional(item, "subtitle", label),
             badge=_optional(item, "badge", label, "SVC"),
             kind=_optional(item, "kind", label, "service"),
@@ -381,7 +350,7 @@ def build_architecture_diagram(
     only the strongest one into each box is drawn. Raises ``ValueError`` for an invalid
     blueprint.
     """
-    if arch_spec is not None and "nodes" in _object(arch_spec, ARCH_FILENAME):
+    if arch_spec is not None and "nodes" in as_object(arch_spec, ARCH_FILENAME):
         return _from_blueprint(arch_spec)
     return _automatic(graph, system_map)
 
@@ -482,7 +451,7 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
             if count:
                 nodes.append(
                     ArchNode(
-                        f"actor:{kind}", title, _number(count, noun), badge, "external", column=0
+                        f"actor:{kind}", title, counted(count, noun), badge, "external", column=0
                     )
                 )
     add(core, "focal", "CORE", 1)
@@ -494,7 +463,7 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
             entered = Counter(node_of[area_of[flow.module]] for flow in flows if flow.kind == kind)
             # The areas that are entered most often, the first ones on a tie.
             edges += [
-                ArchEdge(f"actor:{kind}", target, _number(count, noun))
+                ArchEdge(f"actor:{kind}", target, counted(count, noun))
                 for target, count in entered.most_common(2)
             ]
 
@@ -503,7 +472,7 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
         if node_of[source] != node_of[target]:
             between[node_of[source], node_of[target]] += count
     edges += [
-        ArchEdge(source, target, _number(count, "import"))
+        ArchEdge(source, target, counted(count, "import"))
         for (source, target), count in _strongest(between, nodes)
     ]
 
@@ -513,10 +482,10 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
             zones.append(ArchZone("external", "Third-party packages"))
         for title, _names, users in externals:
             node_id = f"package:{title}"
-            told = f"Imported by {_number(users.total(), 'file')}"
+            told = f"Imported by {counted(users.total(), 'file')}"
             nodes.append(ArchNode(node_id, title, told, "EXT", "external", "external", column=3))
             area, count = min(users.items(), key=lambda item: (-item[1], item[0]))
-            edges.append(ArchEdge(node_of[area], node_id, _number(count, "file"), "secondary"))
+            edges.append(ArchEdge(node_of[area], node_id, counted(count, "file"), "secondary"))
 
     # A step is a column, as nothing says in which order the areas of one column run.
     first = min(node.column for node in nodes if node.column is not None)
@@ -534,8 +503,8 @@ def _automatic(graph: RepoGraph, system_map: SystemMap) -> ArchitectureDiagram:
 def _size(areas: Iterable) -> str:
     areas = list(areas)
     return (
-        f"{_number(sum(a.file_count for a in areas), 'file')}, "
-        f"{_number(sum(a.line_count for a in areas), 'line')}"
+        f"{counted(sum(a.file_count for a in areas), 'file')}, "
+        f"{counted(sum(a.line_count for a in areas), 'line')}"
     )
 
 
@@ -674,17 +643,17 @@ def _num(value: float) -> str:
 
 def _fit(text: str, width: float, size: float) -> str:
     """``text`` as escaped markup, shortened to ``width`` in the body font."""
-    return html.escape(_shorten(_clean(text), lambda t: _text_width(t, size) <= width, 1))
+    return html.escape(shorten(clean_text(text), lambda t: text_width(t, size) <= width, 1))
 
 
 def _fit_mono(text: str, width: float) -> str:
     """``text`` for the 11px mono font, shortened to ``width`` but not yet escaped."""
-    return _shorten(_clean(text), lambda t: _mono_width(t) * 11 / 12 <= width, 1)
+    return shorten(clean_text(text), lambda t: mono_width(t) * 11 / 12 <= width, 1)
 
 
 def _pill_width(text: str) -> int:
     """The width of the pill of a label that is already shortened; 0 without a label."""
-    return int(_mono_width(text) * 11 / 12) + 14 if text else 0
+    return int(mono_width(text) * 11 / 12) + 14 if text else 0
 
 
 def _pill(text: str, x: float, y: float) -> str:
@@ -731,11 +700,11 @@ def _open_node(style: str, name: str, area: str) -> str:
     """The start of a node's group, which is a button if it leads to an area."""
     click = (
         f' data-area="{html.escape(area)}" tabindex="0" role="button" '
-        f'aria-label="{_escape(name)}"'
+        f'aria-label="{escape_text(name)}"'
         if area.strip()
         else ""
     )
-    return f'<g class="{style}"{click}><title>{_escape(name)}</title>'
+    return f'<g class="{style}"{click}><title>{escape_text(name)}</title>'
 
 
 def _line_swatch(style: str, text: str) -> str:
@@ -1258,7 +1227,7 @@ def _route_svg(route: _Route) -> str:
     name = f"From {source.node.title} to {target.node.title}"
     if route.edge.label:
         name += f": {route.edge.label}"
-    return f'<g class="{style}"><title>{_escape(name)}</title>{_arrow(points)}{pill}</g>'
+    return f'<g class="{style}"><title>{escape_text(name)}</title>{_arrow(points)}{pill}</g>'
 
 
 def _box_svg(box: _Box) -> str:

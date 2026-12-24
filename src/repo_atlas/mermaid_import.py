@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from itertools import product
 
 from repo_atlas import arch_view, flow_view
-from repo_atlas.map_view import _clean
+from repo_atlas.common.text import clean_text
 
 MODES = ("auto", "arch", "flow")
 
@@ -228,7 +228,7 @@ def _decode(text: str) -> str:
     text = _ENTITY.sub(
         lambda match: f"&#{match[1]};" if match[1].isdecimal() else f"&{match[1]};", text
     )
-    return _clean(html.unescape(text))
+    return clean_text(html.unescape(text))
 
 
 def _label_lines(text: str) -> tuple[str, str]:

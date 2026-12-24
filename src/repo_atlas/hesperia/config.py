@@ -12,10 +12,9 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from repo_atlas.brief import _check_choice, _check_positive, _read_json
-from repo_atlas.design import _resolve_local
+from repo_atlas.common.checks import as_object, as_text, check_choice, check_positive
+from repo_atlas.common.files import read_json, read_repo_json, resolve_local
 from repo_atlas.hesperia.tools import redact_secrets
-from repo_atlas.system_map import _load, _object, _text
 
 BACKENDS = ("claude-cli", "codex-cli", "bedrock-strands")
 CONFIG_FILENAME = ".atlas-agent.json"
@@ -54,22 +53,22 @@ class AgentConfig:
         for key, value in asdict(self).items():
             if isinstance(value, str) and redact_secrets(value) != value:
                 raise ValueError(f"{key} contains a secret; {_NO_KEYS}")
-        _check_choice("backend", self.backend, BACKENDS)
-        _text(self.bedrock_model_id, "bedrock_model_id")
+        check_choice("backend", self.backend, BACKENDS)
+        as_text(self.bedrock_model_id, "bedrock_model_id")
         for key in ("profile", "aws_region", "aws_profile"):
             if getattr(self, key) is not None:
-                _text(getattr(self, key), key)
+                as_text(getattr(self, key), key)
         for key in _BOUNDS:
-            _check_positive(key, getattr(self, key))
+            check_positive(key, getattr(self, key))
 
     @classmethod
     def from_dict(cls, data: dict) -> AgentConfig:
         """Build a config from parsed JSON; a missing key takes its default."""
         known = [field.name for field in fields(cls)]
-        for key in _object(data, "agent config"):
+        for key in as_object(data, "agent config"):
             if key not in known and _CREDENTIAL_KEY.search(re.sub(r"[\W_]", "", str(key).lower())):
                 raise ValueError(f"agent config must not have the key {key!r}; {_NO_KEYS}")
-        return cls(**_object(data, "agent config", known))
+        return cls(**as_object(data, "agent config", known))
 
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict."""
@@ -88,9 +87,9 @@ def load_agent_config(
     accessed.
     """
     if path is not None:
-        source, data = str(path), _read_json(path, "agent config")
+        source, data = str(path), read_json(path, "agent config")
     else:
-        source, data = CONFIG_FILENAME, _load(_resolve_local(Path()), CONFIG_FILENAME) or {}
+        source, data = CONFIG_FILENAME, read_repo_json(resolve_local(Path()), CONFIG_FILENAME) or {}
     try:
         # On its own, so that an override does not hide a mistake in the file.
         config = AgentConfig.from_dict(data)

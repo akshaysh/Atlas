@@ -19,22 +19,16 @@ from pathlib import Path, PureWindowsPath
 from typing import Any, cast
 
 from repo_atlas.analyzer import _ignore_rules, _is_ignored_in_levels, analyze_repo
-from repo_atlas.brief import AtlasBrief, _check_positive, load_brief
+from repo_atlas.brief import AtlasBrief, load_brief
 from repo_atlas.calypso import build_llm_context
-from repo_atlas.design import (
-    BUILTIN_PRESETS,
-    PROFILE_FILENAME,
-    DesignProfile,
-    _read,
-    _resolve_local,
-    load_profile,
-)
+from repo_atlas.common.checks import check_positive
+from repo_atlas.common.files import is_link, resolve_local
+from repo_atlas.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, _read, load_profile
 from repo_atlas.dione import validate_arch_spec
 from repo_atlas.models import RepoGraph
 from repo_atlas.render import _is_within, load_content, render_reports
 from repo_atlas.session import AtlasSession
 from repo_atlas.style_lint import lint_artifact
-from repo_atlas.system_map import _is_link
 
 _MAX_FILE_READS = 12
 _MAX_BYTES = 16_384
@@ -202,7 +196,7 @@ def _locate(root: Path, rel_path: str) -> tuple[Path, str]:
         path /= entry.name
         parts += (entry.name,)
         attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
-        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or _is_link(path):
+        if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or is_link(path):
             raise ValueError(
                 f"refused {rel_path!r}: it is or goes through a link or another " "reparse point"
             )
@@ -237,8 +231,8 @@ def read_repo_file(repo_root: Path, rel_path: str, *, max_bytes: int = _MAX_BYTE
     a file that is binary, ignored by git or named like one with credentials, and for one
     that cannot be read.
     """
-    _check_positive("max_bytes", max_bytes)
-    path, name = _locate(_resolve_local(Path(repo_root)), rel_path)
+    check_positive("max_bytes", max_bytes)
+    path, name = _locate(resolve_local(Path(repo_root)), rel_path)
     with path.open("rb") as file:
         chunk = data = file.read(max_bytes + _LOOKAHEAD_BYTES)
         while chunk:  # a NUL anywhere makes the file binary
@@ -277,9 +271,9 @@ class AtlasToolset:
         session: AtlasSession | None = None,
         graph: RepoGraph | None = None,
     ) -> None:
-        _check_positive("max_file_reads", max_file_reads)
-        _check_positive("max_bytes_per_file", max_bytes_per_file)
-        self._root = _resolve_local(Path(repo_root))
+        check_positive("max_file_reads", max_file_reads)
+        check_positive("max_bytes_per_file", max_bytes_per_file)
+        self._root = resolve_local(Path(repo_root))
         if not self._root.is_dir():
             raise ValueError(f"not a directory: {str(repo_root)!r}")
         self._max_file_reads = max_file_reads
@@ -379,7 +373,7 @@ class AtlasToolset:
                 break
             if PureWindowsPath(parent).anchor:
                 raise ValueError(f"refused {parent!r}: the path must be relative")
-            opened = _resolve_local(path.parent / parent)  # as the loader does
+            opened = resolve_local(path.parent / parent)  # as the loader does
             path, name = _locate(
                 self._root, os.path.normpath(os.path.join(os.path.dirname(name), parent))
             )

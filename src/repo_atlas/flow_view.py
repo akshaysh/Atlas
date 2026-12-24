@@ -38,8 +38,8 @@ from repo_atlas.arch_view import (
     _pill_width,
     _shape_swatch,
 )
-from repo_atlas.map_view import _clean, _most, _text_width
-from repo_atlas.system_map import _SENTENCE_CHARS, _object, _text
+from repo_atlas.common.checks import SENTENCE_CHARS, as_object, as_text
+from repo_atlas.common.text import clean_text, highest, text_width
 from repo_atlas.views import MainRouteView
 
 NODE_KINDS = ("start", "step", "decision", "end", "stop")
@@ -81,8 +81,8 @@ def build_flowchart(
 
     Raises ``ValueError`` for an invalid blueprint.
     """
-    if arch_spec is not None and "flow" in _object(arch_spec, ARCH_FILENAME):
-        flow = _object(arch_spec["flow"], f"flow in {ARCH_FILENAME}")
+    if arch_spec is not None and "flow" in as_object(arch_spec, ARCH_FILENAME):
+        flow = as_object(arch_spec["flow"], f"flow in {ARCH_FILENAME}")
         if "nodes" in flow:
             return _from_blueprint(flow)
     return _from_route(main_route)
@@ -104,7 +104,7 @@ def _from_blueprint(flow: dict) -> FlowchartDiagram:
         node_id = _new_id(item, label, nodes)
         nodes[node_id] = FlowNode(
             node_id,
-            _text(item.get("label"), f"label of {label}", _SENTENCE_CHARS),
+            as_text(item.get("label"), f"label of {label}", SENTENCE_CHARS),
             _optional(item, "subtitle", label),
             _kind(item, label, "step", NODE_KINDS),
             _optional(item, "area", label),
@@ -531,7 +531,7 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
             name += f": {route.edge.label}"
         parts.append(
             f'<g class="{_edge_style(route.edge)[0]}">'
-            f"<title>{html.escape(_clean(name))}</title>{_arrow(route.points)}</g>"
+            f"<title>{html.escape(clean_text(name))}</title>{_arrow(route.points)}</g>"
         )
     # Above all lines, as a line may have to pass close to the label of another.
     parts += [_pill(route.label, *_label_place(route, routes)) for route in routes]
@@ -547,7 +547,7 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
     swatches += [_line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
     panel = _panel(_CSS, "Flowchart", width, height, parts, legend, swatches)
     if diagram.note:
-        note = f'<p class="f-note">{html.escape(_clean(diagram.note))}</p>'
+        note = f'<p class="f-note">{html.escape(clean_text(diagram.note))}</p>'
         panel = panel.replace('<div class="legend-bar">', f'{note}\n<div class="legend-bar">', 1)
     return panel
 
@@ -584,10 +584,10 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
     """
 
     def fits(line: str) -> bool:
-        return _text_width(line, size) <= width
+        return text_width(line, size) <= width
 
     lines: list[str] = []
-    words = _clean(text).split()
+    words = clean_text(text).split()
     while words and len(lines) < at_most - 1:
         line = ""
         while words and fits(f"{line} {words[0]}".strip()):
@@ -598,7 +598,7 @@ def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str]
             def _fits_prefix(count: int, prefix: str = start, word: str = words[0]) -> bool:
                 return fits(prefix + word[:count])
 
-            most = _most(len(words[0]) - 1, _fits_prefix)
+            most = highest(len(words[0]) - 1, _fits_prefix)
             count = _break_place(words[0], most)
             # Not after a separator if only a later break leaves a rest that fits.
             if not fits(" ".join(words)[count:]) and fits(" ".join(words)[most:]):

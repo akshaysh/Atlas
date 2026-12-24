@@ -13,9 +13,9 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 
 from repo_atlas.brief import AtlasBrief
+from repo_atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
 from repo_atlas.models import Flow, Module, RepoGraph
 from repo_atlas.system_map import (
-    _SENTENCE_CHARS,
     STORY_FILENAME,
     SystemMap,
     _automatic_scope,
@@ -24,11 +24,7 @@ from repo_atlas.system_map import (
     _files_in,
     _Group,
     _is_test,
-    _list,
     _matches,
-    _object,
-    _optional_text,
-    _text,
 )
 
 _MAX_ROUTE_STEPS = 8
@@ -238,10 +234,10 @@ def _main_route(
     names = _flow_names(flows)
     entrypoints = tuple(dict.fromkeys(names))
 
-    told = {} if story is None else _object(story, STORY_FILENAME)
+    told = {} if story is None else as_object(story, STORY_FILENAME)
     where = f"main_route in {STORY_FILENAME}"
     given = told.get("main_route")
-    items = [] if given is None else _list(given, where)
+    items = [] if given is None else as_list(given, where)
     if items:
         steps = tuple(
             _story_step(item, f"step {number} of {where}")
@@ -288,12 +284,12 @@ def _areas_passed(flow: Flow, area_of: dict[str, str]) -> tuple[str, ...]:
 
 
 def _story_step(item: object, where: str) -> RouteStep:
-    step = _object(item, where, ("label", "detail", "stop", "loop"))
+    step = as_object(item, where, ("label", "detail", "stop", "loop"))
     return RouteStep(
-        label=_text(step.get("label"), f"label of {where}", _SENTENCE_CHARS),
-        detail=_optional_text(step, "detail", where, _SENTENCE_CHARS),
-        stop_reason=_optional_text(step, "stop", where, _SENTENCE_CHARS),
-        loop_to=_optional_text(step, "loop", where, _SENTENCE_CHARS),
+        label=as_text(step.get("label"), f"label of {where}", SENTENCE_CHARS),
+        detail=optional_text(step, "detail", where, SENTENCE_CHARS),
+        stop_reason=optional_text(step, "stop", where, SENTENCE_CHARS),
+        loop_to=optional_text(step, "loop", where, SENTENCE_CHARS),
     )
 
 

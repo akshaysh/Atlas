@@ -9,7 +9,6 @@ that escapes the CSS declaration it is written into.
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -18,6 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from repo_atlas.assets import read_asset
+from repo_atlas.common.files import read_json, reject_network, resolve_local
 
 SCHEMA_VERSION = 2
 _VERSIONS = (1, 2)
@@ -405,13 +405,7 @@ BUILTIN_PRESETS: dict[str, DesignProfile] = {
 
 def _read(path: Path) -> dict:
     """Read one profile file and check its shape (values are checked later)."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError, RecursionError) as error:
-        raise ValueError(f"cannot read design profile {path}: {error}") from error
-    if not isinstance(data, dict):
-        raise ValueError(f"design profile {path} must be a JSON object")
-
+    data = read_json(path, "design profile")
     unknown = set(data) - {field.name for field in fields(DesignProfile)}
     for key, section in _SECTIONS.items():
         if key in data:
@@ -439,53 +433,11 @@ def _read(path: Path) -> dict:
     return data
 
 
-# Windows device-namespace paths that are plain local paths, as os.readlink
-# returns them. Every other path starting with two slashes may be remote.
-_LOCAL_DEVICE = re.compile(r"\\\\\?\\(?:[A-Za-z]:|Volume\{[^\\]*\})\\")
-_MAX_LINKS = 40
-
-
-def _reject_network(path: str) -> None:
-    path = path.replace("/", "\\")
-    if path.startswith("\\\\") and not _LOCAL_DEVICE.match(path):
-        raise ValueError(f"network paths are not allowed: {path!r}")
-
-
-def _resolve_local(path: Path) -> Path:
-    """Resolve ``path`` without ever touching a network (UNC) location.
-
-    ``Path.resolve`` would contact the server while following a link to a
-    share, so links are read one component at a time and checked first.
-    """
-    links = 0
-    while True:
-        path = path.absolute()
-        _reject_network(str(path))
-        resolved, parts = Path(path.anchor), path.parts[1:]
-        for index, part in enumerate(parts):
-            if part == "..":
-                resolved = resolved.parent
-                continue
-            try:
-                target = os.readlink(resolved / part)
-            except (OSError, ValueError):  # not a link, or missing
-                resolved /= part
-                continue
-            links += 1
-            if links > _MAX_LINKS:
-                raise ValueError(f"too many links in {path}")
-            _reject_network(target)
-            path = resolved.joinpath(target, *parts[index + 1 :])
-            break
-        else:
-            return resolved
-
-
 def _find(spec: str, base: Path) -> Path:
     """The local profile file named by ``spec``, relative to ``base``."""
-    _reject_network(spec)
+    reject_network(spec)
     try:
-        path = _resolve_local(base / spec)
+        path = resolve_local(base / spec)
         if path.is_file():
             return path
     except (OSError, ValueError, RuntimeError) as error:
@@ -553,7 +505,7 @@ def load_profile(spec: str | Path | None = None, *, repo_root: Path | None = Non
     """
     if spec is None:
         if repo_root is not None:
-            root = _resolve_local(Path(repo_root))
+            root = resolve_local(Path(repo_root))
             # A broken link or a directory is an error, not a reason to ignore it.
             if os.path.lexists(root / PROFILE_FILENAME):
                 return _load_file(_find(PROFILE_FILENAME, root))

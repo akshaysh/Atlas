@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from pathlib import Path, PureWindowsPath
 from typing import Protocol
 
-from repo_atlas.system_map import _is_link
+from repo_atlas.common.files import is_link
 
 
 class ArtifactPublisher(Protocol):
@@ -103,7 +103,7 @@ def path_key(path: Path) -> tuple[str, ...]:
 def _check_replaceable(path: Path, what: str, *, is_file: bool) -> None:
     try:
         mode = path.lstat().st_mode
-        linked = _is_link(path)
+        linked = is_link(path)
     except FileNotFoundError:
         return
     if linked:

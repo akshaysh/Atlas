@@ -25,7 +25,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from repo_atlas.arch_view import build_architecture_diagram, render_architecture_panel
-from repo_atlas.brief import AtlasBrief, _check_positive
+from repo_atlas.brief import AtlasBrief
+from repo_atlas.common.checks import check_positive
 from repo_atlas.design import DesignProfile, _colors, _shared_variables
 from repo_atlas.flow_view import build_flowchart, render_flowchart_panel
 from repo_atlas.map_view import docstring_hints
@@ -110,7 +111,7 @@ def resolve_svg_standalone(
     _check_theme(theme)
     for name, size in (("width", width), ("height", height)):
         if size is not None:
-            _check_positive(name, size)
+            check_positive(name, size)
     found = _SVG.search(panel_html)
     if not found:
         raise ExportError("the panel has no <svg>")
@@ -268,7 +269,7 @@ def rasterize_svg_bytes(
     if fmt not in _IMAGES:
         raise ValueError(f"unknown image format {fmt!r}; valid: {', '.join(_IMAGES)}")
     for name, value in (("width", width), ("height", height), ("scale", scale)):
-        _check_positive(name, value)
+        check_positive(name, value)
     browser = browser or find_headless_browser()
     if browser is None:
         raise ExportError(

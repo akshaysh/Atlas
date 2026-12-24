@@ -16,8 +16,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from repo_atlas.common.files import read_pyproject
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
-from repo_atlas.system_map import _pyproject
 
 # Besides hidden ones, whose names start with a dot.
 _SKIP_DIRS = {
@@ -1081,7 +1081,7 @@ class _Analyzer:
 
     def _load_scripts(self) -> dict[tuple[str, str], list[str]]:
         """Map ``(module_name, qualname)`` to console/GUI script names from ``pyproject.toml``."""
-        project = _pyproject(self.root)
+        project = read_pyproject(self.root)
         found: dict[tuple[str, str], list[str]] = {}
         for section in ("scripts", "gui-scripts"):
             entries = project.get(section)

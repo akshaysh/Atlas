@@ -6,14 +6,9 @@ import unittest
 from pathlib import Path
 
 from repo_atlas.analyzer import analyze_repo
+from repo_atlas.common.text import shorten, shorten_path
 from repo_atlas.design import load_profile, render_tokens_css
-from repo_atlas.map_view import (
-    _shorten,
-    _shorten_path,
-    _weight,
-    layout_map,
-    render_map,
-)
+from repo_atlas.map_view import _weight, layout_map, render_map
 from repo_atlas.models import Module, RepoGraph
 from repo_atlas.render import render_html
 from repo_atlas.style_lint import lint_artifact
@@ -308,28 +303,26 @@ class TestContent(unittest.TestCase):
         words = set(re.findall(r"\w+", text))
         for start in (0.5, 1):
             for width in range(5, len(text)):
-                short = _shorten(text, lambda t, width=width: len(t) <= width, start)
+                short = shorten(text, lambda t, width=width: len(t) <= width, start)
                 with self.subTest(short):
                     self.assertLessEqual(len(short), width)
                     self.assertEqual(short.count("…"), 1)
                     self.assertLessEqual(set(re.findall(r"\w+", short)), words)
+        self.assertEqual(shorten(text, lambda t: len(t) <= 30, 1), "Runs deterministic checks, in…")
+        self.assertEqual(shorten(text, lambda t: len(t) <= 28, 1), "Runs deterministic checks…")
         self.assertEqual(
-            _shorten(text, lambda t: len(t) <= 30, 1), "Runs deterministic checks, in…"
-        )
-        self.assertEqual(_shorten(text, lambda t: len(t) <= 28, 1), "Runs deterministic checks…")
-        self.assertEqual(
-            _shorten(text, lambda t: len(t) <= 40), "Runs deterministic checks, … and reports"
+            shorten(text, lambda t: len(t) <= 40), "Runs deterministic checks, … and reports"
         )
         # A first word that just fits is whole, without room for an ellipsis.
         for start in (0.5, 1):
-            self.assertEqual(_shorten("Runs checks", lambda t: len(t) <= 4, start), "Runs")
-            self.assertEqual(_shorten("Runs, checks", lambda t: len(t) <= 4, start), "Runs")
+            self.assertEqual(shorten("Runs checks", lambda t: len(t) <= 4, start), "Runs")
+            self.assertEqual(shorten("Runs, checks", lambda t: len(t) <= 4, start), "Runs")
         # Only a word that has no room by itself is cut.
-        self.assertEqual(_shorten("x" * 20 + " y", lambda t: len(t) <= 9, 1), "x" * 8 + "…")
-        self.assertEqual(_shorten("x" * 20, lambda t: len(t) <= 9), "x" * 4 + "…" + "x" * 4)
-        self.assertEqual(_shorten("abc", lambda t: False), "…")
+        self.assertEqual(shorten("x" * 20 + " y", lambda t: len(t) <= 9, 1), "x" * 8 + "…")
+        self.assertEqual(shorten("x" * 20, lambda t: len(t) <= 9), "x" * 4 + "…" + "x" * 4)
+        self.assertEqual(shorten("abc", lambda t: False), "…")
         # A path keeps the end of its file name, also if there are spaces in it.
-        self.assertTrue(_shorten_path("my files/" + "a" * 30 + " b.py", 144).endswith("a b.py"))
+        self.assertTrue(shorten_path("my files/" + "a" * 30 + " b.py", 144).endswith("a b.py"))
 
     def test_the_hint_of_a_card_ends_at_a_word(self):
         doc = (

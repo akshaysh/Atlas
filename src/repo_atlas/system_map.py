@@ -7,16 +7,22 @@ they are untrusted: whatever the graph does not back up raises ``ValueError``.
 
 from __future__ import annotations
 
-import json
 import os
-import stat
-import tomllib
 from collections import Counter
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from repo_atlas.design import _resolve_local
+from repo_atlas.common.checks import (
+    SENTENCE_CHARS,
+    SUBJECT_CHARS,
+    as_list,
+    as_name,
+    as_object,
+    as_text,
+    optional_text,
+)
+from repo_atlas.common.files import read_repo_json
 from repo_atlas.models import RepoGraph
 
 AREAS_FILENAME = ".atlas-areas.json"
@@ -26,15 +32,9 @@ STORY_FILENAME = ".atlas-story.json"
 # not applied here: it limits what a drawing shows, and not what the map says.
 _LIMITS = {"areas": 9, "lines": 12}
 _AREAS_PER_ROW = 4
-_NAME_WORDS = 3
 _ROLE_CHARS = 50
-_SUBJECT_CHARS = 60
 _BAND_NAME_CHARS = 60
-_SENTENCE_CHARS = 200
 _NOTE_CHARS = 100
-_MAX_FILE_BYTES = 256 * 1024
-# Windows sets this bit in the tag of everything that stands for another file.
-_NAME_SURROGATE = 0x20000000
 _MIN_AREAS_FOR_FOUNDATIONS = 4
 _MAX_FOUNDATIONS = 3  # that are worked out here; an areas file may name more
 
@@ -196,7 +196,7 @@ def load_map_files(repo_root: Path | str) -> tuple[dict | None, dict | None]:
     Raises ``ValueError`` for a file that is a link, too large or not a JSON object.
     """
     root = Path(repo_root)
-    return _load(root, AREAS_FILENAME), _load(root, STORY_FILENAME)
+    return read_repo_json(root, AREAS_FILENAME), read_repo_json(root, STORY_FILENAME)
 
 
 def build_map(
@@ -268,96 +268,11 @@ def build_map(
 # -- reading untrusted files -----------------------------------------------
 
 
-def _load(root: Path, filename: str) -> dict | None:
-    if not os.path.lexists(root / filename):
-        return None
-    try:
-        # The root may be reached through a link, but not one to a network share.
-        path = _resolve_local(root) / filename
-        if _is_link(path):
-            raise ValueError("it is a link")
-        with path.open("rb") as file:
-            content = file.read(_MAX_FILE_BYTES + 1)
-        if len(content) > _MAX_FILE_BYTES:
-            raise ValueError(f"it is larger than {_MAX_FILE_BYTES} bytes")
-        data = json.loads(content.decode("utf-8-sig"))
-    except (OSError, ValueError, RecursionError) as error:
-        raise ValueError(f"cannot read {filename}: {error}") from error
-    return _object(data, filename)
-
-
-def _pyproject(root: Path) -> dict:
-    """The ``[project]`` table of ``pyproject.toml``, or ``{}`` if missing or unreadable."""
-    path = root / "pyproject.toml"
-    try:
-        # As for the other files of a repository, links are not followed out of it.
-        if _is_link(path) or not path.is_file():
-            return {}
-        with path.open("rb") as file:
-            content = file.read(_MAX_FILE_BYTES + 1)
-        if len(content) > _MAX_FILE_BYTES:
-            return {}
-        project = tomllib.loads(content.decode("utf-8-sig")).get("project")
-    except (OSError, ValueError, RecursionError):
-        return {}
-    return project if isinstance(project, dict) else {}
-
-
-def _is_link(path: Path) -> bool:
-    """Whether ``path`` is a symbolic link, a junction or a hard link."""
-    info = path.lstat()
-    return (
-        stat.S_ISLNK(info.st_mode)
-        or bool(getattr(info, "st_reparse_tag", 0) & _NAME_SURROGATE)
-        or stat.S_ISREG(info.st_mode)
-        and info.st_nlink > 1
-    )
-
-
-def _object(value: object, where: str, allowed: Iterable[str] | None = None) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError(f"{where} must be a JSON object")
-    unknown = set() if allowed is None else set(value) - set(allowed)
-    if unknown:
-        raise ValueError(f"{where} has unknown keys: {', '.join(sorted(map(repr, unknown)))}")
-    return value
-
-
-def _list(value: object, where: str) -> list:
-    if not isinstance(value, list):
-        raise ValueError(f"{where} must be a list")
-    return value
-
-
-def _text(value: object, where: str, max_chars: int | None = None) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{where} must be a non-empty string")
-    if max_chars is not None and len(value) > max_chars:
-        raise ValueError(f"{where} has more than {max_chars} characters")
-    if not value.isprintable():
-        raise ValueError(f"{where} contains characters that cannot be printed: {value!r}")
-    return value
-
-
-def _optional_text(data: dict, key: str, where: str, max_chars: int) -> str:
-    """The text at ``key``, which may be missing or empty."""
-    if data.get(key, "") == "":
-        return ""
-    return _text(data[key], f"{key} of {where}", max_chars)
-
-
-def _name(value: object, where: str, max_chars: int | None = None) -> str:
-    name = _text(value, where, max_chars)
-    if len(name.split()) > _NAME_WORDS:
-        raise ValueError(f"{where} has more than {_NAME_WORDS} words: {name!r}")
-    return name
-
-
 def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     """Check a story against the areas, and mark the files that it shows."""
     where = STORY_FILENAME
     # "routes" is for the Flow tab, see _main_route_steps in render.py.
-    data = _object(
+    data = as_object(
         data, where, ("subject", "sentence", "focus", "bands", "areas", "show", "routes")
     )
 
@@ -369,27 +284,27 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
         return value
 
     bands: dict[str, _StoryBand] = {}
-    for index, item in enumerate(_list(data.get("bands", []), f"bands in {where}"), 1):
+    for index, item in enumerate(as_list(data.get("bands", []), f"bands in {where}"), 1):
         label = f"band {index} in {where}"
-        item = _object(item, label, ("id", "name", "note"))
-        band_id = _text(item.get("id"), f"id of {label}")
+        item = as_object(item, label, ("id", "name", "note"))
+        band_id = as_text(item.get("id"), f"id of {label}")
         if band_id in bands:
             raise ValueError(f"{where} has two bands with the id {band_id!r}")
         bands[band_id] = _StoryBand(
             band_id,
-            _name(item.get("name"), f"name of {label}", _BAND_NAME_CHARS),
-            _optional_text(item, "note", label, _NOTE_CHARS),
+            as_name(item.get("name"), f"name of {label}", _BAND_NAME_CHARS),
+            optional_text(item, "note", label, _NOTE_CHARS),
         )
 
     roles: dict[str, str] = {}
     band_of: dict[str, str] = {}
-    for index, item in enumerate(_list(data.get("areas", []), f"areas in {where}"), 1):
-        item = _object(item, f"area {index} in {where}", ("name", "role", "band"))
+    for index, item in enumerate(as_list(data.get("areas", []), f"areas in {where}"), 1):
+        item = as_object(item, f"area {index} in {where}", ("name", "role", "band"))
         name = known_area(item.get("name"), f"name of area {index} in {where}")
         label = f"area {name!r} in {where}"
         if name in roles:
             raise ValueError(f"{label} is listed twice")
-        roles[name] = _optional_text(item, "role", label, _ROLE_CHARS)
+        roles[name] = optional_text(item, "role", label, _ROLE_CHARS)
         if "band" in item:
             band = item["band"]
             if not isinstance(band, str) or band not in bands:
@@ -399,7 +314,7 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
             band_of[name] = band
 
     by_path = {file.path: file for file in files}
-    for path in _list(data.get("show", []), f"show in {where}"):
+    for path in as_list(data.get("show", []), f"show in {where}"):
         if not isinstance(path, str) or path not in by_path:
             raise ValueError(f"show in {where} has a path that matches no file: {path!r}")
         by_path[path].shown = True
@@ -407,11 +322,11 @@ def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     focus = data.get("focus")
     return _Story(
         subject=(
-            _text(data["subject"], f"subject of {where}", _SUBJECT_CHARS)
+            as_text(data["subject"], f"subject of {where}", SUBJECT_CHARS)
             if "subject" in data
             else None
         ),
-        sentence=_optional_text(data, "sentence", where, _SENTENCE_CHARS),
+        sentence=optional_text(data, "sentence", where, SENTENCE_CHARS),
         focus=None if focus is None else known_area(focus, f"focus of {where}"),
         bands=tuple(bands.values()),
         roles=roles,
@@ -563,11 +478,11 @@ def _automatic_groups(files: list[_File]) -> list[_Group]:
 
 def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File], list[_Group]]:
     where = AREAS_FILENAME
-    data = _object(data, where, ("scope", "limits", "areas"))
-    scope_name, files = _named_scope(graph, _text(data.get("scope"), f"scope in {where}"))
+    data = as_object(data, where, ("scope", "limits", "areas"))
+    scope_name, files = _named_scope(graph, as_text(data.get("scope"), f"scope in {where}"))
 
     limits = dict(_LIMITS)
-    given = _object(data.get("limits", {}), f"limits in {where}", _LIMITS)
+    given = as_object(data.get("limits", {}), f"limits in {where}", _LIMITS)
     for key, value in given.items():
         if type(value) is not int or not 1 <= value <= _LIMITS[key]:
             raise ValueError(
@@ -576,7 +491,7 @@ def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File],
             )
         limits[key] = value
 
-    items = _list(data.get("areas"), f"areas in {where}")
+    items = as_list(data.get("areas"), f"areas in {where}")
     if len(items) > limits["areas"]:
         raise ValueError(
             f"{where} has {len(items)} areas, more than the limit of {limits['areas']}"
@@ -584,8 +499,8 @@ def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File],
     groups: dict[str, _Group] = {}
     owners: dict[str, _Group] = {}
     for index, item in enumerate(items, 1):
-        item = _object(item, f"area {index} in {where}", ("name", "paths", "foundation"))
-        name = _name(item.get("name"), f"name of area {index} in {where}")
+        item = as_object(item, f"area {index} in {where}", ("name", "paths", "foundation"))
+        name = as_name(item.get("name"), f"name of area {index} in {where}")
         label = f"area {name!r} in {where}"
         if name in groups:
             raise ValueError(f"{label} is listed twice")
@@ -593,8 +508,8 @@ def _groups_from_file(graph: RepoGraph, data: object) -> tuple[str, list[_File],
         if not isinstance(foundation, bool):
             raise ValueError(f"foundation of {label} must be true or false: {foundation!r}")
         group = groups[name] = _Group(name, [], foundation=foundation)
-        for path in _list(item.get("paths"), f"paths of {label}"):
-            path = _text(path, f"a path of {label}")
+        for path in as_list(item.get("paths"), f"paths of {label}"):
+            path = as_text(path, f"a path of {label}")
             if path in owners:
                 raise ValueError(
                     f"path {path!r} in {where} is listed twice: in area "

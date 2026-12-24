@@ -30,16 +30,18 @@ from repo_atlas.arch_view import (
     render_architecture_panel,
 )
 from repo_atlas.brief import _AREA_PREFIX, AtlasBrief, load_brief
+from repo_atlas.common.checks import as_list, as_object
+from repo_atlas.common.files import read_pyproject, resolve_local
+from repo_atlas.common.text import clean_text, counted, escape_text
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     PROFILE_FILENAME,
     DesignProfile,
-    _resolve_local,
     load_profile,
     render_tokens_css,
 )
 from repo_atlas.flow_view import FlowchartDiagram, build_flowchart, render_flowchart_panel
-from repo_atlas.map_view import _clean, _escape, _number, docstring_hints, render_map
+from repo_atlas.map_view import docstring_hints, render_map
 from repo_atlas.models import RepoGraph
 from repo_atlas.session import _MAIN_ROUTE, AtlasSession, SessionOverrides, _story
 from repo_atlas.system_map import (
@@ -47,11 +49,8 @@ from repo_atlas.system_map import (
     Band,
     SystemMap,
     _automatic_scope,
-    _list,
     _matches,
     _named_scope,
-    _object,
-    _pyproject,
     build_map,
     load_map_files,
 )
@@ -84,7 +83,7 @@ _DIAGRAM_NOTES = {
 
 def _label(text: str) -> str:
     """A quoted Mermaid label showing ``text`` literally."""
-    text = _clean(text)
+    text = clean_text(text)
     special = _MERMAID_SPECIAL
     # Mermaid's preprocessor mangles entities after a colon on "style" lines.
     if "style" in text or "classDef" in text:
@@ -258,7 +257,7 @@ def _metrics(graph: RepoGraph) -> list[tuple[str, int]]:
 
 def _title(graph: RepoGraph) -> str:
     name = PurePosixPath(graph.repo_root).name or graph.repo_root
-    return f"Repo Atlas: {_clean(name)}"
+    return f"Repo Atlas: {clean_text(name)}"
 
 
 # -- Markdown --------------------------------------------------------------
@@ -266,7 +265,7 @@ def _title(graph: RepoGraph) -> str:
 
 def _md(text: str) -> str:
     """``text`` as literal inline Markdown, including inside raw-HTML renderers."""
-    return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(_clean(text), quote=False))
+    return re.sub(r"([\\`*_\[\]|~])", r"\\\1", html.escape(clean_text(text), quote=False))
 
 
 def render_markdown(graph: RepoGraph) -> str:
@@ -519,12 +518,12 @@ def _jump(area: str) -> str:
     """A link to ``area`` in the Areas tab."""
     return (
         f'<button type="button" class="jump" data-goto="{html.escape(area)}">'
-        f"{_escape(area)}</button>"
+        f"{escape_text(area)}</button>"
     )
 
 
 def _path(path: str) -> str:
-    return f'<span class="path">{_escape(path)}</span>'
+    return f'<span class="path">{escape_text(path)}</span>'
 
 
 def _table(
@@ -573,10 +572,10 @@ def _stage(key: str, card: str) -> str:
 def _map_panel(system_map: SystemMap, hints: Mapping[str, str], facts: FactsSummary) -> str:
     pill = " · ".join(
         [
-            _number(facts.areas, "area"),
-            _number(facts.files, "file"),
-            _number(facts.lines, "line"),
-            _number(facts.tangles, "tangle"),
+            counted(facts.areas, "area"),
+            counted(facts.files, "file"),
+            counted(facts.lines, "line"),
+            counted(facts.tangles, "tangle"),
         ]
     )
     card = f'<div class="canvas-card">\n{render_map(system_map, hints, compact=True)}\n</div>'
@@ -630,7 +629,7 @@ def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
     return (
         "<ul>"
         + "".join(
-            f'<li>{_jump(name)} <span class="count">{_number(imports, "import")}</span></li>'
+            f'<li>{_jump(name)} <span class="count">{counted(imports, "import")}</span></li>'
             for name, imports in areas
         )
         + "</ul>"
@@ -640,12 +639,16 @@ def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
 def _region(area: AreaDetailView, hint: str) -> str:
     files = []
     for file in area.files:
-        doc = f'<span class="doc">{_escape(file["doc"])}</span>' if _clean(file["doc"]) else ""
+        doc = (
+            f'<span class="doc">{escape_text(file["doc"])}</span>'
+            if clean_text(file["doc"])
+            else ""
+        )
         files.append(
             f"<li>{_path(file['path'])} "
-            f'<span class="count">{_number(file["lines"], "line")}</span>{doc}</li>'
+            f'<span class="count">{counted(file["lines"], "line")}</span>{doc}</li>'
         )
-    about = _escape(area.role or hint)
+    about = escape_text(area.role or hint)
 
     def card(title: str, content: str) -> str:
         return f'<div class="card-box"><h3>{title}</h3>{content}</div>'
@@ -653,10 +656,10 @@ def _region(area: AreaDetailView, hint: str) -> str:
     return "\n".join(
         [
             f'<article data-region="{html.escape(area.name)}">',
-            f"<h2>{_escape(area.name)}</h2>",
+            f"<h2>{escape_text(area.name)}</h2>",
             *([f'<p class="about">{about}</p>'] if about else []),
-            f'<span class="count">{_number(area.file_count, "file")} · '
-            f'{_number(area.line_count, "line")}</span>',
+            f'<span class="count">{counted(area.file_count, "file")} · '
+            f'{counted(area.line_count, "line")}</span>',
             '<div class="region">',
             card("Who uses it", _neighbours(area.callers, "No other area imports it.")),
             card("Files", f"<ul>{''.join(files)}</ul>"),
@@ -674,7 +677,7 @@ def _areas_panel(
         return '<p class="card-box">There are no areas to show.</p>'
     options = "".join(
         f'<option value="{html.escape(area.name)}"{" selected" if area.name == chosen else ""}>'
-        f"{_escape(area.name)}</option>"
+        f"{escape_text(area.name)}</option>"
         for area in areas
     )
     return "\n".join(
@@ -688,7 +691,7 @@ def _areas_panel(
 
 def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool) -> str:
     """The health of the code. Names of areas lead to them if ``linked``."""
-    area_link = _jump if linked else _escape
+    area_link = _jump if linked else escape_text
 
     def section(title: str, count: int, about: str, content: str, empty: str) -> str:
         shown = (
@@ -730,9 +733,9 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
             ("Apparently unused", len(health.apparently_unused), False),
         )
     )
-    about = f"scope: {_escape(scope)}"
+    about = f"scope: {escape_text(scope)}"
     if scope == "full-repo" and left_out:
-        about += f" · {_number(left_out, 'more file')} outside the map"
+        about += f" · {counted(left_out, 'more file')} outside the map"
     return "\n".join(
         [
             f'<ul class="chips" aria-label="Summary">{chips}</ul>',
@@ -752,7 +755,7 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
                 _table(
                     ("File", "Error"),
                     (
-                        _row((_path(entry["path"]), _escape(entry["error"])))
+                        _row((_path(entry["path"]), escape_text(entry["error"])))
                         for entry in health.unreadable
                     ),
                 ),
@@ -768,7 +771,7 @@ def _health_panel(health: HealthView, scope: str, left_out: int, *, linked: bool
             section(
                 "Apparently unused",
                 len(health.apparently_unused),
-                _escape(health.unused_note),
+                escape_text(health.unused_note),
                 files(health.apparently_unused),
                 "Every file is imported somewhere or starts something.",
             ),
@@ -788,8 +791,8 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
     numeric = (2,) if full else (2, 3, 4)
     rows = []
     for row in index:
-        doc = f'<span class="doc">{_escape(row.doc)}</span>' if _clean(row.doc) else ""
-        name = f'<span class="doc">{_escape(row.name)}</span>' if full else ""
+        doc = f'<span class="doc">{escape_text(row.doc)}</span>' if clean_text(row.doc) else ""
+        name = f'<span class="doc">{escape_text(row.name)}</span>' if full else ""
         cells = (
             _path(row.path) + name + doc,
             _jump(row.area) if row.area else "–",
@@ -797,7 +800,7 @@ def _index_panel(index: tuple[IndexRow, ...], scope: str, audience: str) -> str:
             modules(row.imports),
             modules(row.imported_by),
         )
-        words = _escape(f"{row.path} {row.name} {row.area} {row.doc}")
+        words = escape_text(f"{row.path} {row.name} {row.area} {row.doc}")
         test = " data-test" if row.is_test_or_doc else ""
         rows.append(_row(cells, numeric, f' data-search="{words}"{test}'))
     checked = " checked" if scope == "full-repo" else ""
@@ -836,9 +839,9 @@ _SOURCE_FOLDERS = {"src", "lib", "source", "python"}  # these name no project
 
 def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemMap) -> str:
     """What people call the project, from the most deliberate source that has a name."""
-    label = _clean(profile.brand.label)
-    folder = _clean(PurePosixPath(graph.repo_root).name)
-    title = _clean(system_map.title)
+    label = clean_text(profile.brand.label)
+    folder = clean_text(PurePosixPath(graph.repo_root).name)
+    title = clean_text(system_map.title)
     return (
         ("" if label in _DEFAULT_LABELS else label)
         or _pyproject_name(graph.repo_root)
@@ -852,16 +855,16 @@ def _project_title(graph: RepoGraph, profile: DesignProfile, system_map: SystemM
 def _pyproject_project(repo_root: str | Path) -> dict:
     """The ``[project]`` table of a repository that may be reached through a link."""
     try:
-        root = _resolve_local(Path(repo_root))
+        root = resolve_local(Path(repo_root))
     except (OSError, ValueError):
         return {}
-    return _pyproject(root)
+    return read_pyproject(root)
 
 
 def _pyproject_name(repo_root: str) -> str:
     """The name in the ``pyproject.toml`` of a repository, or "" if it cannot be read."""
     name = _pyproject_project(repo_root).get("name")
-    return _clean(name) if isinstance(name, str) else ""
+    return clean_text(name) if isinstance(name, str) else ""
 
 
 def render_html(
@@ -939,11 +942,11 @@ def render_html(
         f"{content}\n</section>"
         for key, _, content in overview + details
     )
-    title = _escape(_project_title(graph, profile, system_map))
-    about = _escape(profile.brand.subtitle) or _escape(system_map.sentence)
+    title = escape_text(_project_title(graph, profile, system_map))
+    about = escape_text(profile.brand.subtitle) or escape_text(system_map.sentence)
     subtitle = f'<p class="subtitle" title="{about}">{about}</p>\n' if about else ""
     footer = (
-        f"<footer>{_escape(profile.brand.footer)}</footer>\n"
+        f"<footer>{escape_text(profile.brand.footer)}</footer>\n"
         if profile.brand.footer.strip()
         else ""
     )
@@ -1058,7 +1061,7 @@ def load_content(
 ) -> AtlasContent:
     """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
-    arch_spec = load_arch_spec(repo) if arch_spec is None else _object(arch_spec, "the blueprint")
+    arch_spec = load_arch_spec(repo) if arch_spec is None else as_object(arch_spec, "the blueprint")
     raw = analyze_repo(repo, max_depth=max_depth) if graph is None else graph
     graph, system_map, story = _mapped(repo, raw, session, detail=detail, expand=expand)
     steps = _main_route_steps(story)
@@ -1156,7 +1159,7 @@ def _main_route_steps(story: dict) -> object:
         return story["main_route"]
     where = f"routes in {STORY_FILENAME}"
     routes = [
-        _object(route, f"route of {where}") for route in _list(story.get("routes", []), where)
+        as_object(route, f"route of {where}") for route in as_list(story.get("routes", []), where)
     ]
     if not routes:
         return None
@@ -1164,14 +1167,14 @@ def _main_route_steps(story: dict) -> object:
     back = {
         item.get("from"): item.get("to")
         for item in (
-            _object(item, f"goes_back of {where}")
-            for item in _list(route.get("goes_back", []), f"goes_back of {where}")
+            as_object(item, f"goes_back of {where}")
+            for item in as_list(route.get("goes_back", []), f"goes_back of {where}")
         )
         if isinstance(item.get("from"), str)
     }
     steps = []
-    for step in _list(route.get("steps", []), f"steps of {where}"):
-        step = _object(step, f"step of {where}")
+    for step in as_list(route.get("steps", []), f"steps of {where}"):
+        step = as_object(step, f"step of {where}")
         label = step.get("label", step.get("name"))
         steps.append(
             {

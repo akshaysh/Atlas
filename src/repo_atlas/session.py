@@ -6,25 +6,23 @@ analyzer finds. Sessions are immutable: refining one returns a new session.
 
 from __future__ import annotations
 
-import json
-import os
 import uuid
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from repo_atlas.brief import BRIEF_FILENAME, AtlasBrief, _read_json
-from repo_atlas.design import _resolve_local
-from repo_atlas.system_map import (
-    _SENTENCE_CHARS,
-    _SUBJECT_CHARS,
-    STORY_FILENAME,
-    _list,
-    _load,
-    _name,
-    _object,
-    _text,
+from repo_atlas.brief import BRIEF_FILENAME, AtlasBrief
+from repo_atlas.common.checks import (
+    SENTENCE_CHARS,
+    SUBJECT_CHARS,
+    as_list,
+    as_name,
+    as_object,
+    as_text,
+    json_copy,
 )
+from repo_atlas.common.files import read_json, read_repo_json, resolve_local, write_json
+from repo_atlas.system_map import STORY_FILENAME
 
 _MAIN_ROUTE = "Main route"
 
@@ -37,7 +35,7 @@ def _keys(cls: type) -> list[str]:
 
 def _complete(data: object, where: str, cls: type) -> dict:
     """``data`` if it has only fields of ``cls``, and all that cannot be left out."""
-    data = _object(data, where, _keys(cls))
+    data = as_object(data, where, _keys(cls))
     optional = {"overrides", "revisions"}
     missing = [key for key in _keys(cls) if key not in data and key not in optional]
     if missing:
@@ -57,19 +55,19 @@ def _renames(value: object) -> tuple[tuple[str, str], ...]:
     for pair in pairs:
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
             raise ValueError("rename_areas must map old names to new names")
-        old = _text(pair[0], "old name in rename_areas")
+        old = as_text(pair[0], "old name in rename_areas")
         if old in renames:
             raise ValueError(f"rename_areas has {old!r} twice")
-        renames[old] = _name(pair[1], f"new name of {old!r} in rename_areas")
+        renames[old] = as_name(pair[1], f"new name of {old!r} in rename_areas")
     return tuple(sorted(renames.items()))
 
 
 def _step(value: object) -> dict[str, str]:
-    step = _object(value, "step in main_route_steps")
+    step = as_object(value, "step in main_route_steps")
     if not step:
         raise ValueError("step in main_route_steps must not be empty")
     return {
-        _text(key, "key of a step in main_route_steps"): _text(
+        as_text(key, "key of a step in main_route_steps"): as_text(
             text, f"{key} of a step in main_route_steps"
         )
         for key, text in step.items()
@@ -83,14 +81,6 @@ def _check_utc(value: object) -> None:
         valid = False
     if not valid:
         raise ValueError(f"created_at_utc must be an ISO 8601 time in UTC: {value!r}")
-
-
-def _json_copy(value: object, where: str) -> dict:
-    """A deep copy of a dict, as it would be after saving and loading it."""
-    try:
-        return json.loads(json.dumps(_object(value, where), allow_nan=False))
-    except (TypeError, ValueError, RecursionError) as error:
-        raise ValueError(f"{where} is not valid JSON data: {error}") from error
 
 
 # -- model -----------------------------------------------------------------
@@ -116,7 +106,7 @@ class SessionOverrides:
             self,
             "exclude_paths",
             tuple(
-                _text(path, "path in exclude_paths")
+                as_text(path, "path in exclude_paths")
                 for path in _items(self.exclude_paths, "exclude_paths")
             ),
         )
@@ -129,16 +119,16 @@ class SessionOverrides:
         # The limits are those of the story file, which these texts are exported to.
         for key, limit in (
             ("focus_area", None),
-            ("title", _SUBJECT_CHARS),
-            ("sentence", _SENTENCE_CHARS),
+            ("title", SUBJECT_CHARS),
+            ("sentence", SENTENCE_CHARS),
         ):
             value = getattr(self, key)
             if value is not None:
-                _text(value, key, limit)
+                as_text(value, key, limit)
 
     @classmethod
     def from_dict(cls, data: dict) -> SessionOverrides:
-        return cls(**_object(data, "overrides", _keys(cls)))
+        return cls(**as_object(data, "overrides", _keys(cls)))
 
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict (tuples become lists)."""
@@ -161,14 +151,14 @@ class SessionRevision:
     artifact_hashes: dict[str, str]
 
     def __post_init__(self) -> None:
-        _text(self.rev_id, "rev_id")
+        as_text(self.rev_id, "rev_id")
         _check_utc(self.created_at_utc)
         if not isinstance(self.feedback, str):
             raise ValueError("feedback must be a string")
-        object.__setattr__(self, "patch", _json_copy(self.patch, "patch"))
-        hashes = _json_copy(self.artifact_hashes, "artifact_hashes")
+        object.__setattr__(self, "patch", json_copy(self.patch, "patch"))
+        hashes = json_copy(self.artifact_hashes, "artifact_hashes")
         for name, value in hashes.items():
-            _text(value, f"hash of {name!r} in artifact_hashes")
+            as_text(value, f"hash of {name!r} in artifact_hashes")
         object.__setattr__(self, "artifact_hashes", hashes)
 
     @classmethod
@@ -180,7 +170,7 @@ class SessionRevision:
             "rev_id": self.rev_id,
             "created_at_utc": self.created_at_utc,
             "feedback": self.feedback,
-            "patch": _json_copy(self.patch, "patch"),
+            "patch": json_copy(self.patch, "patch"),
             "artifact_hashes": dict(self.artifact_hashes),
         }
 
@@ -194,7 +184,7 @@ class AtlasSession:
     revisions: tuple[SessionRevision, ...] = ()  # oldest first: rev-1, rev-2, ...
 
     def __post_init__(self) -> None:
-        _text(self.session_id, "session_id")
+        as_text(self.session_id, "session_id")
         if not isinstance(self.repo_root, str) or not self.repo_root:
             raise ValueError("repo_root must be a non-empty string")
         if not isinstance(self.brief, AtlasBrief):
@@ -222,7 +212,7 @@ class AtlasSession:
             overrides=SessionOverrides.from_dict(data.get("overrides", {})),
             revisions=tuple(
                 SessionRevision.from_dict(item)
-                for item in _list(data.get("revisions", []), "revisions")
+                for item in as_list(data.get("revisions", []), "revisions")
             ),
         )
 
@@ -269,10 +259,10 @@ def refine_session(
     fields stay as they are. Raises ``ValueError`` if the result is invalid.
     """
     patch = {
-        "brief": _object(
+        "brief": as_object(
             {} if brief_patch is None else brief_patch, "brief_patch", _keys(AtlasBrief)
         ),
-        "overrides": _object(
+        "overrides": as_object(
             {} if overrides_patch is None else overrides_patch,
             "overrides_patch",
             _keys(SessionOverrides),
@@ -296,13 +286,13 @@ def refine_session(
 def save_session(session: AtlasSession, path: Path) -> Path:
     """Write the session as JSON, replacing the file at ``path``, and return ``path``."""
     path = Path(path)
-    _write_json(_resolve_local(path), session.to_dict())
+    write_json(resolve_local(path), session.to_dict())
     return path
 
 
 def load_session(path: Path) -> AtlasSession:
     """Read a saved session. Raises ``ValueError`` if it is missing or invalid."""
-    data = _read_json(path, "session")
+    data = read_json(path, "session")
     try:
         return AtlasSession.from_dict(data)
     except ValueError as error:
@@ -317,13 +307,13 @@ def export_repo_config(session: AtlasSession, target_dir: Path) -> list[Path]:
     ``ValueError`` is raised before anything is written if it cannot be read.
     """
     target_dir = Path(target_dir)
-    folder = _resolve_local(target_dir)
+    folder = resolve_local(target_dir)
     contents = {BRIEF_FILENAME: session.brief.to_dict()}
     overrides = session.overrides
     if overrides.title is not None or overrides.sentence is not None or overrides.main_route_steps:
-        contents[STORY_FILENAME] = _story(overrides, _load(folder, STORY_FILENAME) or {})
+        contents[STORY_FILENAME] = _story(overrides, read_repo_json(folder, STORY_FILENAME) or {})
     for name, data in contents.items():
-        _write_json(folder / name, data)
+        write_json(folder / name, data)
     return [target_dir / name for name in contents]
 
 
@@ -337,20 +327,9 @@ def _story(overrides: SessionOverrides, story: dict) -> dict:
     if overrides.main_route_steps:
         others = [
             route
-            for route in _list(story.get("routes", []), f"routes in {STORY_FILENAME}")
+            for route in as_list(story.get("routes", []), f"routes in {STORY_FILENAME}")
             if not (isinstance(route, dict) and route.get("title") == _MAIN_ROUTE)
         ]
         steps = [dict(step) for step in overrides.main_route_steps]
         story["routes"] = [{"title": _MAIN_ROUTE, "steps": steps}, *others]
     return story
-
-
-def _write_json(path: Path, data: dict) -> None:
-    """Write ``data`` so that a failure leaves any file at ``path`` as it was."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)

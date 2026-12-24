@@ -18,15 +18,16 @@ from pathlib import Path
 
 from repo_atlas.analyzer import analyze_repo
 from repo_atlas.arch_view import arch_schema
-from repo_atlas.design import _resolve_local
-from repo_atlas.map_view import _clean, docstring_hints
+from repo_atlas.common.files import MAX_FILE_BYTES, is_link, resolve_local
+from repo_atlas.common.text import clean_text
+from repo_atlas.map_view import docstring_hints
 
 # Not in ``__all__``, whose list of names is fixed.
 from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
 from repo_atlas.render import _mapped, _pyproject_project
 from repo_atlas.session import AtlasSession
-from repo_atlas.system_map import SystemMap, _is_link, build_map
+from repo_atlas.system_map import SystemMap, build_map
 from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
 
 __all__ = [
@@ -41,7 +42,6 @@ __all__ = [
 _MAX_CONNECTIONS = 20
 _MAX_SIGNAL_FILES = 5
 _MAX_README_CHARS = 500
-_MAX_FILE_BYTES = 256 * 1024
 _README_NAMES = ("readme.md", "readme.rst", "readme.txt", "readme")
 
 # Top-level packages that reach beyond the process, by what they reach.
@@ -158,10 +158,10 @@ def _project(root: Path) -> dict[str, str]:
 
     def told(key: str) -> str:
         value = project.get(key)
-        return _clean(value) if isinstance(value, str) else ""
+        return clean_text(value) if isinstance(value, str) else ""
 
     return {
-        "name": told("name") or _clean(root.resolve().name),
+        "name": told("name") or clean_text(root.resolve().name),
         "description": told("description"),
         "readme": _first_paragraph(_readme(root)),
     }
@@ -173,11 +173,11 @@ def _read(root: Path, name: str) -> str:
     As for the other files of a repository, links are not followed out of it.
     """
     try:
-        path = _resolve_local(root) / name
-        if _is_link(path) or not path.is_file():
+        path = resolve_local(root) / name
+        if is_link(path) or not path.is_file():
             return ""
         with path.open("rb") as file:
-            content = file.read(_MAX_FILE_BYTES)
+            content = file.read(MAX_FILE_BYTES)
     except (OSError, ValueError):
         return ""
     return content.decode("utf-8-sig", errors="replace")
@@ -199,7 +199,7 @@ def _first_paragraph(text: str) -> str:
                 lines.clear()  # the lines before an underline are a heading
             elif not re.match(r"\s*(#{1,6}\s|<|\[?!\[|\||\.\. |[-*+]\s|\d+\.\s)", line):
                 lines.append(line)
-        paragraph = _clean(" ".join(lines))
+        paragraph = clean_text(" ".join(lines))
         if paragraph:
             if len(paragraph) > _MAX_README_CHARS:
                 paragraph = paragraph[: _MAX_README_CHARS - 1].rstrip() + "…"

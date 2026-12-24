@@ -23,6 +23,8 @@ from repo_atlas.arch_view import (
     ArchNode,
 )
 from repo_atlas.brief import AtlasBrief, load_brief
+from repo_atlas.common.checks import as_object
+from repo_atlas.common.files import is_reparse_point, read_repo_json
 from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
 from repo_atlas.models import RepoGraph
 from repo_atlas.render import _mapped, _original_names, _renamed_links
@@ -35,7 +37,7 @@ from repo_atlas.session import (
     save_session,
 )
 from repo_atlas.style_lint import StyleViolation, lint_artifact, lint_file
-from repo_atlas.system_map import SystemMap, _load, _object
+from repo_atlas.system_map import SystemMap
 
 __all__ = [
     "ArchValidationIssue",
@@ -149,15 +151,15 @@ def _issues(
     try:
         if spec is None:
             path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)
-            if arch_view._is_reparse_point(path.parent, path.name):
+            if is_reparse_point(path.parent, path.name):
                 raise ValueError(
                     f"cannot read {path.name}: it is a link or another " "reparse point"
                 )
-            spec = _load(path.parent, path.name)
+            spec = read_repo_json(path.parent, path.name)
             if spec is None:
                 yield _error("missing-blueprint", f"there is no blueprint at {path}")
                 return
-        checked = _object(spec, ARCH_FILENAME)
+        checked = as_object(spec, ARCH_FILENAME)
         if session is not None:
             if session_names:
                 checked = _renamed_links(checked, _original_names(session)) or checked
@@ -179,7 +181,7 @@ def _issues(
             yield _error("schema", str(error))
     if "flow" in checked:
         try:
-            described = _object(checked["flow"], f"flow in {ARCH_FILENAME}")
+            described = as_object(checked["flow"], f"flow in {ARCH_FILENAME}")
             flow = flow_view._from_blueprint(described) if described else None
         except ValueError as error:
             yield _error("schema", str(error))

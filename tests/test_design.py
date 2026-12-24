@@ -157,6 +157,7 @@ class LoadTests(_TempDirTest):
                 mock.patch("os.path.lexists", spy(os.path.lexists)),
                 mock.patch.object(Path, "is_file", spy(Path.is_file)),
                 mock.patch.object(Path, "read_text", spy(Path.read_text)),
+                mock.patch.object(Path, "read_bytes", spy(Path.read_bytes)),
                 self.assertRaisesRegex(ValueError, "network"),
             ):
                 load_profile(*args, **kwargs)

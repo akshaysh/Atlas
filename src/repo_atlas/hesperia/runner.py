@@ -13,14 +13,18 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import Literal, cast
 
 from repo_atlas import dione
 from repo_atlas.arch_view import ARCH_FILENAME, load_arch_spec
 from repo_atlas.brief import AtlasBrief, load_brief
-from repo_atlas.design import DesignProfile, _resolve_local
+from repo_atlas.common.checks import json_copy
+from repo_atlas.common.files import resolve_local, write_json
+from repo_atlas.design import DesignProfile
 from repo_atlas.export import TARGET_SIZES, export_figures
+from repo_atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
 from repo_atlas.hesperia.config import AgentConfig, load_agent_config
+from repo_atlas.hesperia.local_cli import LocalCLIBackend
 from repo_atlas.hesperia.publish import (
     ArtifactPublisher,
     InMemoryPublisher,
@@ -39,29 +43,16 @@ from repo_atlas.render import (
 )
 from repo_atlas.session import (
     AtlasSession,
-    _json_copy,
-    _write_json,
     create_session,
     load_session,
     refine_session,
     save_session,
 )
 
-if TYPE_CHECKING:
-    from repo_atlas.hesperia.local_cli import AgentBackend
-
 # Not ARCH_FILENAME, so that publishing into a repository does not replace its own blueprint.
 BLUEPRINT_ARTIFACT = "atlas-arch.json"
 _REPORTS = ("graph.json", "report.md", "report.html", BLUEPRINT_ARTIFACT)
 _FIGURES = ("architecture.svg", "flowchart.svg", "architecture.png", "flowchart.png")
-
-
-class AgentRunError(RuntimeError):
-    """The agent did not get to a result that passes all checks."""
-
-
-class AgentAnswerError(AgentRunError):
-    """The model answered, but not with a blueprint. Another try may do better."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +80,7 @@ class AgentRunResult:
             "publish_result": {
                 key: value for key, value in self.publish_result.items() if key != "artifacts"
             },
-            "summary": _json_copy(self.summary, "summary"),
+            "summary": json_copy(self.summary, "summary"),
         }
 
 
@@ -175,7 +166,7 @@ def run_atlas_agent(
     published = publisher.publish(artifacts)
     # Last, as neither may tell of artifacts that were never published.
     if write_blueprint:
-        _write_json(_resolve_local(repo) / ARCH_FILENAME, spec)
+        write_json(resolve_local(repo) / ARCH_FILENAME, spec)
     if session_path is not None:
         save_session(session, session_path)
     return AgentRunResult(
@@ -197,13 +188,11 @@ def run_atlas_agent(
 
 
 def _default_backend(config: AgentConfig) -> AgentBackend:
-    # Both need the error of this module, so they can only be imported once this is loaded.
     if config.backend == "bedrock-strands":
+        # It imports this module, for the handler that runs the agent on AgentCore.
         from repo_atlas.hesperia.strands_backend import StrandsBedrockBackend
 
         return StrandsBedrockBackend(config)
-    from repo_atlas.hesperia.local_cli import LocalCLIBackend
-
     return LocalCLIBackend(cast(Literal["claude-cli", "codex-cli"], config.backend), config=config)
 
 
@@ -221,10 +210,10 @@ def _check_destinations(
             f"the artifact {name}": path for name, path in publisher.destinations(names).items()
         }
     if write_blueprint:
-        others["the blueprint of the repository"] = _resolve_local(repo) / ARCH_FILENAME
+        others["the blueprint of the repository"] = resolve_local(repo) / ARCH_FILENAME
     if session_path is None:
         return
-    session = path_key(_resolve_local(Path(session_path)).resolve())
+    session = path_key(resolve_local(Path(session_path)).resolve())
     for what, path in others.items():
         other = path_key(path.resolve())
         shared = min(len(session), len(other))
@@ -242,7 +231,7 @@ def _open_session(repo: Path, brief: AtlasBrief | None, session_path: Path | Non
     if session_path is None or not os.path.lexists(session_path):
         return create_session(repo, brief=load_brief(repo_root=repo) if brief is None else brief)
     session = load_session(session_path)
-    if _resolve_local(Path(session.repo_root)) != _resolve_local(repo):
+    if resolve_local(Path(session.repo_root)) != resolve_local(repo):
         raise ValueError(
             f"the session {session_path} is for another repository: {session.repo_root}"
         )
@@ -304,7 +293,7 @@ def _generate(
                 user_feedback=feedback or None,
             )
             try:
-                previous = _redacted(_json_copy(answer, "the blueprint"))
+                previous = _redacted(json_copy(answer, "the blueprint"))
             except ValueError as error:
                 raise AgentAnswerError(
                     f"the backend did not return a blueprint: {error}"

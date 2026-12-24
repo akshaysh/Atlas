@@ -16,13 +16,23 @@ the channel, or into the gap between two cards.
 from __future__ import annotations
 
 import html
-import math
 import re
-import unicodedata
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from repo_atlas.assets import icon_html
+from repo_atlas.common.text import (
+    _ELLIPSIS,
+    clean_text,
+    counted,
+    escape_text,
+    joined_names,
+    line_count,
+    mono_width,
+    shorten,
+    shorten_path,
+    text_width,
+)
 from repo_atlas.system_map import Area, Band, Connection, SystemMap
 
 # Every measurement is in pixels, and those of the layout are on a 4px grid.
@@ -53,133 +63,7 @@ _START_GAPS = (16, 12, 8)  # between two vertical parts, the best one first
 # Arrowhead sizes for the three line widths: length and half its breadth.
 _HEADS = {1: (8, 4), 2: (12, 6), 3: (16, 8)}
 
-_ELLIPSIS = "…"
-_MONO_EM = 0.6
 _HINT_CHARS = 72  # about two lines of a card
-
-
-# -- Text ------------------------------------------------------------------
-
-
-def _clean(text: str) -> str:
-    """Collapse ``text`` to one line of printable characters."""
-    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
-
-
-def _escape(text: str) -> str:
-    return html.escape(_clean(text))
-
-
-def _char_em(char: str) -> float:
-    """About how wide ``char`` is in a body font, as a part of the font size.
-
-    The profile's font is not known here. These are the widths of semibold Segoe UI,
-    rounded up; the style sheet cuts off what is wider still.
-    """
-    if unicodedata.combining(char):
-        return 0
-    if unicodedata.east_asian_width(char) in "WF":
-        return 1.1
-    if char in "ijl|!'.,:;`I ()[]{}-/\\\"ftr":
-        return 0.36
-    if char in "mwMW@%…—&":
-        return 0.95
-    if char.isupper():
-        return 0.68
-    return 0.55
-
-
-def _text_width(text: str, size: float) -> float:
-    return size * sum(map(_char_em, text))
-
-
-def _mono_width(text: str) -> float:
-    """The width of ``text`` in the 12px mono font."""
-    return 12 * _MONO_EM * sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
-
-
-def _line_count(text: str, width: float, size: float) -> int:
-    """How many lines ``text`` takes when it wraps, also inside words that are too long."""
-    lines, used = 1, 0.0
-    for word in text.split():
-        needed = _text_width(word, size)
-        space = _text_width(" ", size) if used else 0
-        if used + space + needed <= width:
-            used += space + needed
-            continue
-        if used:
-            lines, used = lines + 1, 0.0
-        for char in word:
-            step = _text_width(char, size)
-            if used + step > width:
-                lines, used = lines + 1, 0.0
-            used += step
-    return lines
-
-
-def _shorten(text: str, fits: Callable[[str], bool], start: float = 0.5) -> str:
-    """``text``, with as many words of its middle left out as it takes until it ``fits``.
-
-    ``start`` is the part of what is kept that comes from the start of the text; with 1,
-    only the end is left out. A word is cut only if there is no room for the first one;
-    if there is just room for that word, it stands without an ellipsis.
-    """
-    if fits(text):
-        return text
-    words = text.split()
-    keep = _most(len(words) - 1, lambda count: fits(_without_words(words, count, start)))
-    if keep:
-        return _without_words(words, keep, start)
-    if len(words) > 1:
-        first = words[0].rstrip(" ,;:.") or words[0]
-        if fits(first):
-            return first
-    return _shorten_word(text, fits, start if len(words) == 1 else 1)
-
-
-def _shorten_word(text: str, fits: Callable[[str], bool], start: float) -> str:
-    """Like ``_shorten``, but by characters, for text that is one word or a path."""
-    if fits(text):
-        return text
-    keep = _most(len(text) - 1, lambda count: fits(_without_middle(text, count, start)))
-    return _without_middle(text, keep, start)
-
-
-def _most(high: int, fits: Callable[[int], bool]) -> int:
-    """The highest number up to ``high`` that ``fits``, or 0."""
-    low = 0
-    while low < high:
-        middle = (low + high + 1) // 2
-        if fits(middle):
-            low = middle
-        else:
-            high = middle - 1
-    return low
-
-
-def _without_words(words: list[str], keep: int, start: float) -> str:
-    before = math.ceil(keep * start)
-    first, last = " ".join(words[:before]), " ".join(words[len(words) - (keep - before) :])
-    return f"{first} {_ELLIPSIS} {last}" if last else first.rstrip(" ,;:.") + _ELLIPSIS
-
-
-def _without_middle(text: str, keep: int, start: float) -> str:
-    before = int(keep * start)
-    return text[:before] + _ELLIPSIS + text[len(text) - (keep - before) :]
-
-
-def _shorten_path(path: str, width: float) -> str:
-    """A path for the mono font. Most of what is kept is its end, the file name."""
-    return _shorten_word(_clean(path), lambda text: _mono_width(text) <= width, start=0.3)
-
-
-def _number(count: int, noun: str) -> str:
-    return f"{count:,} {noun}" + ("" if count == 1 else "s")
-
-
-def _join(names: Iterable[str]) -> str:
-    *most, last = names
-    return f"{', '.join(most)} and {last}" if most else last
 
 
 # -- Layout ----------------------------------------------------------------
@@ -214,8 +98,8 @@ class MapLine:
     @property
     def name(self) -> str:
         return (
-            f"From {_join(self.sources)} to {_join(self.targets)}, "
-            f"{_number(self.imports, 'import')}"
+            f"From {joined_names(self.sources)} to {joined_names(self.targets)}, "
+            f"{counted(self.imports, 'import')}"
         )
 
 
@@ -387,7 +271,7 @@ def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
             band_y
             + 20
             * sum(
-                _line_count(_clean(text), _BAND_WIDTH, 14)
+                line_count(clean_text(text), _BAND_WIDTH, 14)
                 for text in (band.name, band.note)
                 if text
             ),
@@ -396,7 +280,7 @@ def layout_map(system_map: SystemMap, hints: Mapping[str, str] | None = None) ->
 
     footer_y = bottom + (40 if bands else 72)  # an empty map has a line of text instead
     footer = sum(
-        20 * _line_count(_clean(f"{heading} {text}"), _TEXT_WIDTH, 13)
+        20 * line_count(clean_text(f"{heading} {text}"), _TEXT_WIDTH, 13)
         for heading, text in _footer(system_map, hints)
     )
     return MapLayout(
@@ -418,13 +302,13 @@ def _place_header(system_map: SystemMap) -> tuple[str, int, int, int]:
 
     # Display fonts are wider than body fonts.
     def count(text: str) -> int:
-        return _line_count(text, _TEXT_WIDTH, 40 * 1.3)
+        return line_count(text, _TEXT_WIDTH, 40 * 1.3)
 
-    title = _shorten(_clean(system_map.title), lambda text: count(text) <= 2)
+    title = shorten(clean_text(system_map.title), lambda text: count(text) <= 2)
     sentence_y = 48 + 48 * count(title) + 8
     bottom = sentence_y - 8
     if system_map.sentence:
-        bottom = sentence_y + 28 * _line_count(_clean(system_map.sentence), 760, 20)
+        bottom = sentence_y + 28 * line_count(clean_text(system_map.sentence), 760, 20)
     return title, count(title), sentence_y, bottom
 
 
@@ -644,7 +528,7 @@ def _weight(imports: int) -> int:
 
 def _titled(tag: str, kind: str, full: str, shown: str, before: str = "") -> str:
     """Text that may be shortened, here or by the style sheet, with all of it in a title."""
-    return f'<{tag} class="{kind}" title="{_escape(full)}">{before}{html.escape(shown)}</{tag}>'
+    return f'<{tag} class="{kind}" title="{escape_text(full)}">{before}{html.escape(shown)}</{tag}>'
 
 
 def _card_content(
@@ -659,20 +543,20 @@ def _card_content(
 
     focus = area.name == system_map.focus
     room = inner - (21 if focus else 0)
-    name = _shorten(_clean(area.name), lambda text: _text_width(text, 20) <= room)
+    name = shorten(clean_text(area.name), lambda text: text_width(text, 20) <= room)
     parts = [_titled("h4", "name", area.name, name, icon_html("focus", 16) if focus else "")]
     if area.role or hint:
         text, kind = (area.role, "role") if area.role else (hint, "role hint")
-        role = _shorten(_clean(text), lambda text: _line_count(text, inner, 14) <= 2, start=1)
+        role = shorten(clean_text(text), lambda text: line_count(text, inner, 14) <= 2, start=1)
         parts.append(_titled("p", kind, text, role))
-        height += 20 * _line_count(role, inner, 14)
+        height += 20 * line_count(role, inner, 14)
 
-    path = area.paths[0] if len(area.paths) == 1 else _number(len(area.paths), "path")
-    size = f"{_number(area.file_count, 'file')} · {_number(area.line_count, 'line')}"
-    rows = [f"{_clean(path)} · {size}"]
-    if _mono_width(rows[0]) > inner:
-        rows = [_shorten_path(path, inner)]
-        rows += [size] if _mono_width(size) <= inner else size.split(" · ")
+    path = area.paths[0] if len(area.paths) == 1 else counted(len(area.paths), "path")
+    size = f"{counted(area.file_count, 'file')} · {counted(area.line_count, 'line')}"
+    rows = [f"{clean_text(path)} · {size}"]
+    if mono_width(rows[0]) > inner:
+        rows = [shorten_path(path, inner)]
+        rows += [size] if mono_width(size) <= inner else size.split(" · ")
     parts.append(_titled("p", "evidence", ", ".join(area.paths), rows[0]))
     parts += [f'<p class="evidence">{html.escape(text)}</p>' for text in rows[1:]]
     height += 20 * len(rows)
@@ -688,7 +572,7 @@ def _card_content(
             f"<span>used by {area.used_by} of {others}</span></p>"
         )
         if not reach_beside:
-            reach_width = _text_width(f" used by {area.used_by} of {others}", 13)
+            reach_width = text_width(f" used by {area.used_by} of {others}", 13)
             height += 20 if 16 * others + reach_width <= inner else 40
     if tangled:
         parts.append(f'<p class="tangle">{icon_html("tangle")}Tangled</p>')
@@ -697,7 +581,7 @@ def _card_content(
         items = []
         for file in area.files:
             count = f"{file.lines:,}"
-            shown = _shorten_path(file.path, inner - _mono_width(count) - 12)
+            shown = shorten_path(file.path, inner - mono_width(count) - 12)
             items.append(
                 f'<li>{_titled("span", "path", file.path, shown)} ' f"<span>{count}</span></li>"
             )
@@ -788,7 +672,7 @@ def docstring_hints(
     """
     hints = {}
     for area in system_map.areas:
-        told = [file for file in files.get(area.name, ()) if _clean(file["doc"])]
+        told = [file for file in files.get(area.name, ()) if clean_text(file["doc"])]
         if area.role or not told:
             continue
         folder = area.paths[0] if len(area.paths) == 1 and area.paths[0].endswith("/") else None
@@ -804,7 +688,7 @@ def docstring_hints(
             largest = min(told, key=lambda file: (-file["lines"], file["path"]))
             hint = f"{largest['path'].rpartition('/')[2]}: {largest['doc']}"
         # Markup such as :class:`Name` means nothing to a reader of the map.
-        hints[area.name] = _cut(re.sub(r"(?::[\w:]+:)?`+([^`]*)`+", r"\1", _clean(hint)))
+        hints[area.name] = _cut(re.sub(r"(?::[\w:]+:)?`+([^`]*)`+", r"\1", clean_text(hint)))
     return hints
 
 
@@ -839,15 +723,15 @@ def _full_map(system_map: SystemMap, hints: Mapping[str, str], layout: MapLayout
     lines = sum(area.line_count for area in system_map.areas)
     parts = [
         '<p class="at eyebrow">System map</p>',
-        f'<p class="at totals">{_number(len(system_map.areas), "area")}, '
-        f'{_number(files, "file")}, {_number(lines, "line")}</p>',
+        f'<p class="at totals">{counted(len(system_map.areas), "area")}, '
+        f'{counted(files, "file")}, {counted(lines, "line")}</p>',
         f'<h2 class="at title" style="height:{48 * layout.title_lines + 8}px" '
-        f'title="{_escape(system_map.title)}">{html.escape(layout.title)}</h2>',
+        f'title="{escape_text(system_map.title)}">{html.escape(layout.title)}</h2>',
     ]
     if system_map.sentence:
         parts.append(
             f'<p class="at sentence" style="top:{layout.sentence_y}px">'
-            f"{_escape(system_map.sentence)}</p>"
+            f"{escape_text(system_map.sentence)}</p>"
         )
     if not layout.cards:
         parts.append(
@@ -869,11 +753,11 @@ def _full_map(system_map: SystemMap, hints: Mapping[str, str], layout: MapLayout
     cards = {card.area: card for card in layout.cards}
     for band, content in zip(layout.bands, _all_bands(system_map), strict=False):
         kind = " foundation" if band.foundation else ""
-        note = f"<p>{_escape(band.note)}</p>" if band.note else ""
+        note = f"<p>{escape_text(band.note)}</p>" if band.note else ""
         parts.append(f'<div class="at rule{kind}" style="top:{band.rule_y}px"></div>')
         parts.append(
             f'<div class="at band" style="top:{band.y}px">'
-            f"<h3>{_escape(band.name)}</h3>{note}</div>"
+            f"<h3>{escape_text(band.name)}</h3>{note}</div>"
         )
         parts += [
             f'<div class="at card{card.kind}" data-area="{html.escape(card.area)}" '
@@ -917,7 +801,7 @@ def _line_svg(line: MapLine) -> str:
     anchor = "start" if x == before_x else "middle"
     kind = " tangled" if line.tangled else ""
     return (
-        f'<g class="line w{weight}{kind}" role="img" aria-label="{_escape(line.name)}">'
+        f'<g class="line w{weight}{kind}" role="img" aria-label="{escape_text(line.name)}">'
         f'<path d="M{path}"/><path class="head" d="M{head}z"/>'
         f'<text x="{line.label[0]}" y="{line.label[1]}" text-anchor="{anchor}">'
         f"{line.imports}</text></g>"
@@ -968,7 +852,7 @@ def _footer(system_map: SystemMap, hints: Mapping[str, str]) -> list[tuple[str, 
             f"Files outside the map: {system_map.left_out_files:,}. "
             f"Imports into foundations: {into:,}. "
             f"Connections that are not drawn, with their imports: "
-            f"{_clean(', '.join(named)) or 'none'}.",
+            f"{clean_text(', '.join(named)) or 'none'}.",
         ),
     ]
 
@@ -1075,14 +959,14 @@ def _swatches(system_map: SystemMap) -> list[str]:
 def _undrawn(system_map: SystemMap) -> list[str]:
     """What the map leaves out, closed until a reader asks for it."""
     into, named = _not_drawn(system_map)
-    items = [_escape(text) for text in named]
+    items = [escape_text(text) for text in named]
     if into:
-        items.append(f"Into foundations: {_number(into, 'import')}")
+        items.append(f"Into foundations: {counted(into, 'import')}")
     if system_map.left_out_files:
-        items.append(f"Outside the map: {_number(system_map.left_out_files, 'file')}")
+        items.append(f"Outside the map: {counted(system_map.left_out_files, 'file')}")
     if not items:
         return []
-    summary = f"Not drawn: {_number(len(named), 'connection')}" if named else "Not drawn"
+    summary = f"Not drawn: {counted(len(named), 'connection')}" if named else "Not drawn"
     return [
         f'<details class="undrawn"><summary>{summary}</summary>\n<ul>'
         + "".join(f"<li>{item}</li>" for item in items)

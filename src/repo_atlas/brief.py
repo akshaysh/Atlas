@@ -6,12 +6,11 @@ untrusted: every value is checked when an ``AtlasBrief`` is constructed.
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from repo_atlas.design import _resolve_local
-from repo_atlas.system_map import _load, _object, _text
+from repo_atlas.common.checks import as_object, as_text, check_choice
+from repo_atlas.common.files import read_json, read_repo_json, resolve_local
 
 BRIEF_FILENAME = ".atlas-brief.json"
 AUDIENCES = ("executive", "architect", "maintainer")
@@ -30,19 +29,19 @@ class AtlasBrief:
     design: str | None = None  # a preset or a profile file; None for the repository's own
 
     def __post_init__(self) -> None:
-        _check_choice("audience", self.audience, AUDIENCES)
-        _check_choice("target", self.target, TARGETS)
+        check_choice("audience", self.audience, AUDIENCES)
+        check_choice("target", self.target, TARGETS)
         if isinstance(self.scope, str) and self.scope.startswith(_AREA_PREFIX):
-            _text(self.scope.removeprefix(_AREA_PREFIX), "area name in scope")
+            as_text(self.scope.removeprefix(_AREA_PREFIX), "area name in scope")
         else:
-            _check_choice("scope", self.scope, SCOPES, f", {_AREA_PREFIX}<name>")
+            check_choice("scope", self.scope, SCOPES, f", {_AREA_PREFIX}<name>")
         if self.design is not None:
-            _text(self.design, "design")
+            as_text(self.design, "design")
 
     @classmethod
     def from_dict(cls, data: dict) -> AtlasBrief:
         """Build a brief from parsed JSON; a missing key takes its default."""
-        return cls(**_object(data, "brief", [field.name for field in fields(cls)]))
+        return cls(**as_object(data, "brief", [field.name for field in fields(cls)]))
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -98,34 +97,17 @@ def load_brief(path: str | Path | None = None, *, repo_root: Path | None = None)
     """
     data: dict | None
     if path is not None:
-        source, data = str(path), _read_json(path, "brief")
+        source, data = str(path), read_json(path, "brief")
     else:
         source = BRIEF_FILENAME
-        data = None if repo_root is None else _load(_resolve_local(Path(repo_root)), BRIEF_FILENAME)
+        data = (
+            None
+            if repo_root is None
+            else read_repo_json(resolve_local(Path(repo_root)), BRIEF_FILENAME)
+        )
         if data is None:
             return AtlasBrief()
     try:
         return AtlasBrief.from_dict(data)
     except ValueError as error:
         raise ValueError(f"invalid brief {source}: {error}") from error
-
-
-def _check_choice(key: str, value: object, choices: tuple[str, ...], also: str = "") -> None:
-    if not isinstance(value, str) or value not in choices:
-        raise ValueError(f"unknown {key} {value!r}; valid: {', '.join(choices)}{also}")
-
-
-def _check_positive(name: str, value: object) -> None:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"{name} must be a positive integer: {value!r}")
-
-
-def _read_json(path: str | Path, what: str) -> dict:
-    """The JSON object in a local file that the user named."""
-    if not str(path):
-        raise ValueError(f"{what} path must not be empty")
-    try:
-        data = json.loads(_resolve_local(Path(path)).read_bytes().decode("utf-8-sig"))
-    except (OSError, ValueError, RecursionError) as error:
-        raise ValueError(f"cannot read {what} {path}: {error}") from error
-    return _object(data, f"{what} {path}")

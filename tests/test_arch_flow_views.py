@@ -20,6 +20,7 @@ from repo_atlas.arch_view import (
     load_arch_spec,
     render_architecture_panel,
 )
+from repo_atlas.common.text import text_width
 from repo_atlas.design import BUILTIN_PRESETS, BrandMeta, load_profile
 from repo_atlas.flow_view import (
     FlowchartDiagram,
@@ -28,7 +29,6 @@ from repo_atlas.flow_view import (
     build_flowchart,
     render_flowchart_panel,
 )
-from repo_atlas.map_view import _text_width
 from repo_atlas.models import Dependency, Flow, Module, RepoGraph
 from repo_atlas.style_lint import lint_artifact
 from repo_atlas.system_map import build_map
@@ -771,7 +771,7 @@ class FlowchartTests(PanelTestCase):
                 self.assertLess(corner, shape.height / 2)
                 for style, _, line in lines:
                     size = 15 if style == "d-title" else 12
-                    self.assertLess(_text_width(line, size) / 2, shape.reach(corner))
+                    self.assertLess(text_width(line, size) / 2, shape.reach(corner))
 
     def test_untrusted_text_is_escaped(self):
         nodes = tuple(
