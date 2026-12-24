@@ -334,6 +334,28 @@ class TestDetailRules(DetailCase):
         self.open_from(self.detail, "wrap")
         self.assertEqual(self.rules(), [])
 
+    def test_a_step_that_a_reader_does_not_reach(self):
+        # The step leads into the chart, so it is no orphan, but no arrow leads to it.
+        self.flow["edges"][0]["target"] = "d"
+        self.assertIn("'pack'", self.message("error", "unopened-detail"))
+        # The same step is reached from a second start.
+        self.flow["nodes"].append({"id": "s2", "label": "Retry", "kind": "start"})
+        self.flow["edges"].append({"source": "s2", "target": "p", "kind": "happy"})
+        self.assertEqual(self.rules(), [])
+
+    def test_a_step_of_a_detail_that_a_reader_does_not_reach(self):
+        self.flow["details"].append(chart("wrap"))
+        self.open_from(self.detail, "wrap")
+        self.assertEqual(self.rules(), [])
+        self.detail["edges"][-1].update(source="pack-w", target="pack-d")
+        self.assertIn("'wrap'", self.message("error", "unopened-detail"))
+
+    def test_a_chart_without_a_start_opens_its_details(self):
+        self.flow["details"].append(chart("wrap"))
+        self.open_from(self.detail, "wrap")
+        self.detail["nodes"][0].update(kind="step", can_fail=False)
+        self.message("error", "detail-ends")
+
     def test_a_chart_that_opens_itself(self):
         self.open_from(self.detail, "pack")
         message = self.message("error", "unknown-detail")

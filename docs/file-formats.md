@@ -261,7 +261,7 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `flow-without-start`, `flow-without-end` | error | Add the missing node |
 | `detail-ends` | error | Give the detail chart a `start`, and an `end` or a `stop` |
 | `unknown-detail` | error | Name a detail chart in `opens` that does not lead back to the chart with the step |
-| `unopened-detail` | error | Name the detail chart in `opens` of a step that a reader reaches from the main chart |
+| `unopened-detail` | error | Name the detail chart in `opens` of a step that a reader reaches from the main chart, by following the arrows from a `start` |
 | `unknown-path` | error | Use the `id` of one of the `paths` |
 | `edge-without-path` | error | The blueprint has `paths`, so give the arrow the one that it belongs to |
 | `incomplete-decision`, `unlabeled-decision` | error | Give each decision two or more labeled arrows |

@@ -26,6 +26,7 @@ from atlas.blueprint.spec import (
     BlueprintNotes,
     FlowchartDiagram,
     FlowEdge,
+    FlowNode,
     FlowPath,
     architecture_from_blueprint,
     flow_from_blueprint,
@@ -555,7 +556,16 @@ def _detail_issues(flow: FlowchartDiagram) -> Iterator[ArchValidationIssue]:
             else:
                 continue
             yield from _in_chart(name, [issue])
-    opened = _reachable("", links)
+    # A step that no arrow leads a reader to opens nothing for them.
+    opened = _reachable(
+        "",
+        [
+            FlowEdge(name, node.opens)
+            for name, chart in _charts(flow)
+            for node in _read_nodes(chart)
+            if node.opens in details
+        ],
+    )
     for detail in flow.details:
         if detail.id not in opened:
             yield _error(
@@ -573,6 +583,18 @@ def _detail_issues(flow: FlowchartDiagram) -> Iterator[ArchValidationIssue]:
                 f"detail chart {detail.id!r} has no node of the kind "
                 f"{' and none of the kind '.join(missing)}",
             )
+
+
+def _read_nodes(diagram: FlowchartDiagram) -> list[FlowNode]:
+    """The nodes that a reader reaches from a start by following the arrows.
+
+    These are all nodes if there is no start, which is an error of its own.
+    """
+    starts = {node.id for node in diagram.nodes if node.kind == "start"}
+    if not starts:
+        return list(diagram.nodes)
+    read = starts.union(*(_reachable(start, diagram.edges) for start in starts))
+    return [node for node in diagram.nodes if node.id in read]
 
 
 def _chart_issues(
