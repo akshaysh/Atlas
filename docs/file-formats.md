@@ -95,6 +95,8 @@ The first three examples on this page belong together. They describe a small sho
 | `change` | Something is written or changed |
 | `danger` | A rejection or a risk |
 
+An arrow can also have a `path`, the `id` of one of the [paths](#paths).
+
 **`zones`** are frames with an `id` and a `label`.
 
 ### Flow
@@ -105,8 +107,84 @@ The first three examples on this page belong together. They describe a small sho
   - `actor`: `system` *(default)*, or `person` for a step that a person has to do.
   - `bypass`: how this check can be skipped, or `none`. A `step` or `decision` of a `person` needs it.
   - `can_fail`: `true` or `false`. Leave it out if it is not known.
-- Edge keys: `source`, `target`, `label` and `kind`, which is `happy` (the main path), `branch` *(default)*, `loop` or `stop`.
+  - `opens`: only for a `step`, the `id` of the [detail chart](#detail-charts) that shows what happens in it.
+- Edge keys: `source`, `target`, `label`, `path` (the `id` of one of the [paths](#paths)) and `kind`, which is `happy` (the main path), `branch` *(default)*, `loop` or `stop`.
 - It needs a `start` and an `end`. Each `decision` needs at least two arrows out of it, all with a label.
+- It can have `details`, which are charts for its busy steps.
+
+### Paths
+
+**`paths`** is a list at the top level with the few paths that a reader follows, at most 4. Choose them to suit the system, such as the main path, repair, the decisions of a person, or an automatic way around a person. The first one is the main path. The architecture and all flow charts share the list.
+
+| Key | Needed | Meaning |
+| --- | :---: | --- |
+| `id` | yes | The name that the arrows use in `path` |
+| `name` | yes | The name in the legend, at most 28 characters |
+
+With this list, every arrow needs a `path`. Only the kinds `stop` (flow) and `danger` (architecture) need none: they have a color of their own, which no path can have.
+
+### Detail charts
+
+A flow that shows every failure and decision in one chart is hard to read. **`details`** in the `flow` has at most 4 more charts, each for what happens in a busy step.
+
+| Key | Needed | Meaning |
+| --- | :---: | --- |
+| `id` | yes | The name that a step uses in `opens` |
+| `title` | yes | At most 40 characters |
+| `nodes`, `edges` | yes | As in the flow itself. An arrow connects two nodes of the same chart. |
+| `note` | | As in the flow itself |
+| `path` | | The `id` of the path that the chart is about |
+
+- The `id` of a node is unique across the flow and all its details, so `flow_node` of an omission can name a node of any chart.
+- Each detail chart needs a `start`, and an `end` or a `stop`.
+- A step of the main chart opens it, or a step of a detail chart that is itself opened. No chart may open itself, also not through others.
+- The rules for the flow apply to each detail chart too, and their messages name the chart.
+- Move a failure, an approval, a bypass or a write into a detail chart, but never drop it to make a chart smaller.
+
+This part of a blueprint has two paths, and a step with a chart of its own:
+
+```json
+{
+  "paths": [
+    { "id": "main", "name": "Main path" },
+    { "id": "repair", "name": "Repair" }
+  ],
+  "flow": {
+    "nodes": [
+      { "id": "start", "label": "Customer orders", "kind": "start" },
+      { "id": "pay", "label": "Take the payment", "opens": "payment" },
+      { "id": "done", "label": "Show the receipt", "kind": "end" }
+    ],
+    "edges": [
+      { "source": "start", "target": "pay", "kind": "happy", "path": "main" },
+      { "source": "pay", "target": "done", "kind": "happy", "path": "main" }
+    ],
+    "details": [
+      {
+        "id": "payment",
+        "title": "How a payment is taken",
+        "path": "repair",
+        "nodes": [
+          { "id": "pay-start", "label": "Card is entered", "kind": "start" },
+          { "id": "pay-valid", "label": "Card accepted?", "kind": "decision" },
+          { "id": "pay-again", "label": "Another try left?", "kind": "decision" },
+          { "id": "pay-declined", "label": "Stop: declined", "kind": "stop" },
+          { "id": "pay-done", "label": "Paid", "kind": "end" }
+        ],
+        "edges": [
+          { "source": "pay-start", "target": "pay-valid", "kind": "happy", "path": "main" },
+          { "source": "pay-valid", "target": "pay-done", "label": "yes", "kind": "happy", "path": "main" },
+          { "source": "pay-valid", "target": "pay-again", "label": "no", "path": "repair" },
+          { "source": "pay-again", "target": "pay-valid", "label": "yes", "kind": "loop", "path": "repair" },
+          { "source": "pay-again", "target": "pay-declined", "label": "no", "kind": "stop" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+For now, paths and detail charts are checked but not drawn.
 
 ### What is left out
 
@@ -120,7 +198,7 @@ A diagram cannot show everything. These lists at the top level say what it does 
 | `reason` | yes | Why |
 | `kind` | | `bypass`, `failure`, `step`, `component` *(default)* or `rule` |
 | `node` | | The `id` of the box that it concerns |
-| `flow_node` | | The `id` of the node of the flow that it concerns |
+| `flow_node` | | The `id` of the node of the flow, or of one of its detail charts, that it concerns |
 | `where` | | The file that shows it |
 
 **`guarantees`** has at most 12 rules that always hold, or hold by default. Each has a `text`, and optionally a `bypass` (what turns it off, such as a setting; leave it out if nothing does) and a `where`.
@@ -129,7 +207,7 @@ A diagram cannot show everything. These lists at the top level say what it does 
 
 **`written_by`** is `agent` or `person`. Leave it out if it is not known.
 
-With an `omitted` list, each `step` of the flow has to say how it fails, in one of three ways: a second arrow out of it with one of the kinds `branch`, `loop` or `stop`; an omission of the kind `failure` that names it as `flow_node`; or `"can_fail": false`, if the code shows that it cannot.
+With an `omitted` list, each `step` of the flow has to say how it fails, in one of four ways: a second arrow out of it with one of the kinds `branch`, `loop` or `stop`; a detail chart that it `opens` and that has an arrow of one of these kinds; an omission of the kind `failure` that names it as `flow_node`; or `"can_fail": false`, if the code shows that it cannot.
 
 A text in these fields has at most 200 characters.
 
@@ -181,6 +259,11 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `orphan-node` | error | Connect the box, or remove it |
 | `multiple-focal` | error | Keep one `focal` box |
 | `flow-without-start`, `flow-without-end` | error | Add the missing node |
+| `detail-ends` | error | Give the detail chart a `start`, and an `end` or a `stop` |
+| `unknown-detail` | error | Name a detail chart in `opens` that does not lead back to the chart with the step |
+| `unopened-detail` | error | Name the detail chart in `opens` of a step that a reader reaches from the main chart |
+| `unknown-path` | error | Use the `id` of one of the `paths` |
+| `edge-without-path` | error | The blueprint has `paths`, so give the arrow the one that it belongs to |
 | `incomplete-decision`, `unlabeled-decision` | error | Give each decision two or more labeled arrows |
 | `unmapped-area` | warning | An area with over 10% of the code has no box. Add one. |
 | `unbacked-edge` | warning | No import connects these two. Correct the arrow, or use `async` if they meet only while running. |
@@ -188,11 +271,13 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `gate-without-verdict` | warning | Give a `GATE` or `REVIEW` box an arrow such as `PASS` or one that leads back |
 | `gate-without-branch` | warning | Show in the flow what happens when a gate says no |
 | `too-many-nodes`, `crowded-column` | warning | Stay within 12 boxes and 4 boxes in a column |
+| `crowded-flow` | warning | A flow chart has more than 16 nodes. Move a busy path into a [detail chart](#detail-charts), without dropping a failure, an approval, a bypass or a write. |
+| `unused-path` | warning | Give the path to the arrows that belong to it, or remove it |
 | `long-label`, `long-subtitle` | warning | Shorten the text |
 | `undeclared-omissions` | warning | Add an [`omitted` list](#what-is-left-out). It is an error with `require_omissions=True` of `validate_arch_spec`. |
 | `unexplained-failure` * | error | Say how this step of the flow fails, or that it cannot |
 | `undeclared-bypass` * | error | Give the `GATE` or `REVIEW` box, or the step of a person, a `bypass` |
-| `unknown-omission-node` | error | Use the `id` of a box in `node`, and of a node of the flow in `flow_node` |
+| `unknown-omission-node` | error | Use the `id` of a box in `node`, and of a node of the flow or of a detail chart in `flow_node` |
 | `unknown-location` | error | Name a file of the repository in `where`, and a line that it has. Links, absolute paths and `..` are refused. |
 | `catch-all-area` * | warning | The box has the automatic area `Other`. Use a more exact area, or explain it with an omission that names it in `node`. |
 | `oversized-box` | warning | One box stands for over 30% of the code. Split it, or explain it with an omission that names it in `node`. |

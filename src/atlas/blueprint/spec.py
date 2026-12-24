@@ -1,6 +1,7 @@
 """Blueprints: the diagrams that a repository describes in ``.atlas-arch.json``.
 
-A blueprint has an architecture and a flow, and notes on what these leave out. This module
+A blueprint has an architecture and a flow, whose busy steps may have charts of their own,
+the paths that lead through both, and notes on what these leave out. This module
 says what each may contain, reads the file and turns it into the diagrams that ``arch_view``
 and ``flow_view`` draw. It comes from the analyzed repository and is therefore untrusted, so
 every item is checked.
@@ -8,8 +9,8 @@ every item is checked.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from atlas.common.checks import SENTENCE_CHARS, as_list, as_object, as_text, optional_text
@@ -22,6 +23,11 @@ _MAX_EDGES = 80
 _MAX_COLUMN = 7  # the highest that a blueprint may ask for
 _MAX_OMISSIONS = 40
 _MAX_GUARANTEES = 12
+_MAX_PATHS = 4
+_MAX_DETAILS = 4
+# Unlike the lengths below, these are refused.
+_MAX_PATH_NAME = 28
+_MAX_DETAIL_TITLE = 40
 
 # How many characters are sure to be drawn whole, for usual text. A longer text is valid,
 # but may be shortened in the drawing.
@@ -48,6 +54,14 @@ AUTHORS = ("agent", "person")
 
 
 @dataclass(frozen=True)
+class FlowPath:
+    """A way through the system that a reader can follow in all diagrams."""
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
 class ArchNode:
     id: str
     title: str
@@ -67,6 +81,7 @@ class ArchEdge:
     target: str
     label: str = ""
     kind: str = "primary"  # see ARCH_EDGE_KINDS; any other kind is drawn as primary
+    path: str = ""  # id of a FlowPath
 
 
 @dataclass(frozen=True)
@@ -93,6 +108,7 @@ class FlowNode:
     bypass: str = ""  # how this check can be skipped, or "none"; "" if not stated
     actor: str = "system"  # one of FLOW_ACTORS
     can_fail: bool | None = None  # None if not stated
+    opens: str = ""  # id of the DetailChart that shows what happens in this step
 
 
 @dataclass(frozen=True)
@@ -101,6 +117,7 @@ class FlowEdge:
     target: str
     label: str = ""
     kind: str = "branch"  # one of FLOW_EDGE_KINDS
+    path: str = ""  # id of a FlowPath
 
 
 @dataclass(frozen=True)
@@ -109,6 +126,17 @@ class FlowchartDiagram:
     edges: tuple[FlowEdge, ...]
     source: str = "automatic"  # automatic | story | blueprint
     note: str = ""
+    details: tuple[DetailChart, ...] = ()
+
+
+@dataclass(frozen=True)
+class DetailChart:
+    """What happens in a step of the flow, as a chart of its own."""
+
+    id: str
+    title: str
+    diagram: FlowchartDiagram  # without details of its own
+    path: str = ""  # id of the FlowPath that the chart is about
 
 
 @dataclass(frozen=True)
@@ -163,6 +191,7 @@ def load_arch_spec(repo_root: Path) -> dict | None:
         flow = as_object(spec["flow"], f"flow in {ARCH_FILENAME}")
         if flow:
             flow_from_blueprint(flow)
+    paths_from_blueprint(spec)
     notes_from_blueprint(spec)
     return spec
 
@@ -175,8 +204,10 @@ def arch_schema() -> dict:
     different known nodes cannot be said in a schema, so the descriptions tell it.
     """
 
-    def text(description: str = "", *, required: bool = False) -> dict:
-        schema: dict = {"type": "string", "maxLength": SENTENCE_CHARS}
+    def text(
+        description: str = "", *, required: bool = False, at_most: int = SENTENCE_CHARS
+    ) -> dict:
+        schema: dict = {"type": "string", "maxLength": at_most}
         if required:
             schema["pattern"] = r"\S"
         return {**schema, "description": description} if description else schema
@@ -208,9 +239,48 @@ def arch_schema() -> dict:
                 "target": text("The id of another node.", required=True),
                 "label": label(limit),
                 "kind": kind(kinds, default),
+                "path": text(
+                    "The id of a path. Needed if there are paths, except for the kinds stop "
+                    "(flow) and danger (architecture), which have a color of their own."
+                ),
             },
             ["source", "target"],
             _MAX_EDGES,
+        )
+
+    def flow_nodes() -> dict:
+        return items(
+            {
+                "id": text(
+                    "Unique among the nodes of the flow and of all its details.", required=True
+                ),
+                "label": label("flow_node_label", required=True),
+                "subtitle": label("flow_node_subtitle"),
+                "kind": kind(FLOW_NODE_KINDS, "step"),
+                "area": text(area),
+                "bypass": text(
+                    f"How this approval or check {bypass} Needed for a step or decision of a "
+                    "person."
+                ),
+                "actor": {
+                    **kind(FLOW_ACTORS, "system"),
+                    "description": "person for a step that a person has to do.",
+                },
+                "can_fail": {
+                    "type": "boolean",
+                    "description": "Whether this step can fail; leave it out if unknown. A step "
+                    "needs an edge of the kind branch, loop or stop besides another edge, or "
+                    "such an edge in the detail chart that it opens, or false here if the code "
+                    "shows that it cannot fail, or an omission of the kind failure.",
+                },
+                "opens": text(
+                    "Only for the kind step: the id of the detail chart that shows what happens "
+                    "in this step. No chart may open itself, also not through others."
+                ),
+            },
+            ["id", "label"],
+            _MAX_NODES,
+            1,
         )
 
     area = "The exact name of an area of the system map, which a click opens."
@@ -268,35 +338,47 @@ def arch_schema() -> dict:
                 "type": "object",
                 "properties": {
                     "note": text("Shown below the flowchart."),
-                    "nodes": items(
-                        {
-                            "id": text("Unique among the nodes of the flow.", required=True),
-                            "label": label("flow_node_label", required=True),
-                            "subtitle": label("flow_node_subtitle"),
-                            "kind": kind(FLOW_NODE_KINDS, "step"),
-                            "area": text(area),
-                            "bypass": text(
-                                f"How this approval or check {bypass} Needed for a step or "
-                                "decision of a person."
-                            ),
-                            "actor": {
-                                **kind(FLOW_ACTORS, "system"),
-                                "description": "person for a step that a person has to do.",
-                            },
-                            "can_fail": {
-                                "type": "boolean",
-                                "description": "Whether this step can fail; leave it out if "
-                                "unknown. A step needs an edge of the kind branch, loop or stop "
-                                "besides another edge, or false here if the code shows that it "
-                                "cannot fail, or an omission of the kind failure.",
-                            },
-                        },
-                        ["id", "label"],
-                        _MAX_NODES,
-                        1,
-                    ),
+                    "nodes": flow_nodes(),
                     "edges": edges(FLOW_EDGE_KINDS, "branch", "flow_edge_label"),
+                    "details": {
+                        **items(
+                            {
+                                "id": text("Unique among the detail charts.", required=True),
+                                "title": text(
+                                    "The title of the chart.",
+                                    required=True,
+                                    at_most=_MAX_DETAIL_TITLE,
+                                ),
+                                "nodes": flow_nodes(),
+                                "edges": edges(FLOW_EDGE_KINDS, "branch", "flow_edge_label"),
+                                "note": text("Shown below the chart."),
+                                "path": text("The id of the path that the chart is about."),
+                            },
+                            ["id", "title", "nodes", "edges"],
+                            _MAX_DETAILS,
+                        ),
+                        "description": "Charts for what happens in a busy step, which opens one "
+                        "of them with opens. Each has a start, and an end or a stop. Its edges "
+                        "connect only its own nodes. Never drop a failure, an approval, a bypass "
+                        "or a write to make a chart smaller: move it into one of these.",
+                    },
                 },
+            },
+            "paths": {
+                **items(
+                    {
+                        "id": text("Unique among the paths.", required=True),
+                        "name": text(
+                            "The name in the legend.", required=True, at_most=_MAX_PATH_NAME
+                        ),
+                    },
+                    ["id", "name"],
+                    _MAX_PATHS,
+                ),
+                "description": "The few paths that a reader follows through the architecture and "
+                "all flow charts, chosen to suit the system, such as the main path, repair, the "
+                "decisions of a person or an automatic way around a person. The first one is the "
+                "main path.",
             },
             "omitted": {
                 **items(
@@ -305,7 +387,10 @@ def arch_schema() -> dict:
                         "reason": text("Why it is left out.", required=True),
                         "kind": kind(OMISSION_KINDS, "component"),
                         "node": text("The id of the node of the architecture that it concerns."),
-                        "flow_node": text("The id of the node of the flow that it concerns."),
+                        "flow_node": text(
+                            "The id of the node of the flow, or of one of its "
+                            "details, that it concerns."
+                        ),
                         "where": where,
                     },
                     ["what", "reason"],
@@ -439,6 +524,7 @@ def architecture_from_blueprint(spec: dict) -> ArchitectureDiagram:
                 target,
                 _optional(item, "label", label),
                 _optional(item, "kind", label, "primary"),
+                _optional(item, "path", label),
             )
         )
     return ArchitectureDiagram(
@@ -446,25 +532,67 @@ def architecture_from_blueprint(spec: dict) -> ArchitectureDiagram:
     )
 
 
+def paths_from_blueprint(spec: dict) -> tuple[FlowPath, ...]:
+    """The paths of a blueprint, of which the first is the main one.
+
+    Whether each ``path`` is the id of one is for ``validate_arch_spec`` to say.
+    """
+    paths: dict[str, FlowPath] = {}
+    for item, label in _items(
+        spec, "paths", ARCH_FILENAME, tuple(FlowPath.__dataclass_fields__), _MAX_PATHS
+    ):
+        path_id = _new_id(item, label, paths)
+        paths[path_id] = FlowPath(
+            path_id, as_text(item.get("name"), f"name of {label}", _MAX_PATH_NAME)
+        )
+    return tuple(paths.values())
+
+
 def flow_from_blueprint(flow: dict) -> FlowchartDiagram:
+    """The flow of a blueprint with its detail charts.
+
+    Whether each ``opens`` is the id of one is for ``validate_arch_spec`` to say.
+    """
     where = f"flow in {ARCH_FILENAME}"
+    main = _flowchart(flow, where, ())
+    known = {node.id for node in main.nodes}
+    details: dict[str, DetailChart] = {}
+    keys = ("id", "title", "nodes", "edges", "note", "path")
+    for item, label in _items(flow, "details", where, keys, _MAX_DETAILS):
+        chart_id = _new_id(item, label, details)
+        title = as_text(item.get("title"), f"title of {label}", _MAX_DETAIL_TITLE)
+        if "edges" not in item:
+            raise ValueError(f"{label} has no edges")
+        diagram = _flowchart(item, label, known)
+        known.update(node.id for node in diagram.nodes)
+        details[chart_id] = DetailChart(chart_id, title, diagram, _optional(item, "path", label))
+    return replace(main, details=tuple(details.values()))
+
+
+def _flowchart(flow: dict, where: str, known: Collection[str]) -> FlowchartDiagram:
+    """One chart of the flow, where the nodes of the others have the ids ``known``."""
     nodes: dict[str, FlowNode] = {}
     for item, label in _items(
         flow, "nodes", where, tuple(FlowNode.__dataclass_fields__), _MAX_NODES
     ):
-        node_id = _new_id(item, label, nodes)
+        node_id = _new_id(item, label, {*known, *nodes})
         can_fail = item.get("can_fail")
         if "can_fail" in item and not isinstance(can_fail, bool):
             raise ValueError(f"can_fail of {label} must be true or false: {can_fail!r}")
+        kind = _choice(item, "kind", label, "step", FLOW_NODE_KINDS)
+        opens = _optional(item, "opens", label)
+        if opens and kind != "step":
+            raise ValueError(f"opens of {label} is only for the kind 'step', not {kind!r}")
         nodes[node_id] = FlowNode(
             node_id,
             as_text(item.get("label"), f"label of {label}", SENTENCE_CHARS),
             _optional(item, "subtitle", label),
-            _choice(item, "kind", label, "step", FLOW_NODE_KINDS),
+            kind,
             _optional(item, "area", label),
             _optional(item, "bypass", label),
             _choice(item, "actor", label, "system", FLOW_ACTORS),
             can_fail,
+            opens,
         )
     if not nodes:
         raise ValueError(f"nodes of {where} must not be empty")
@@ -479,6 +607,7 @@ def flow_from_blueprint(flow: dict) -> FlowchartDiagram:
                 target,
                 _optional(item, "label", label),
                 _choice(item, "kind", label, "branch", FLOW_EDGE_KINDS),
+                _optional(item, "path", label),
             )
         )
     return FlowchartDiagram(

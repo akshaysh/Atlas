@@ -94,12 +94,18 @@ This prints one deterministic JSON object:
    - **`flow`**: `{"note": "...", "nodes": [...], "edges": [...]}`
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
+     - Keep each flow chart to at most **16 nodes** (`crowded-flow`). Move a busy path into a detail chart; never drop a failure, an approval, a bypass, or a write for it.
+   - **`details`** in `flow`: `[{"id": "...", "title": "...", "nodes": [...], "edges": [...], "note": "...", "path": "<path_id>"}]` — at most 4 charts, titles of at most 40 characters; `note` and `path` are optional.
+     - A flow `step` opens one with `"opens": "<detail_id>"`. Every detail chart must be opened from the main chart, directly or through another detail chart, and no chart may lead back to itself.
+     - Each has its own `start`, and an `end` or a `stop`. Node ids are unique across the flow and all details, and an edge stays within its chart.
+   - **`paths`** at the top level: `[{"id": "main", "name": "Main path"}]` — at most 4 paths that a reader follows, names of at most 28 characters. Choose them to suit the system (main path, repair, decisions of a person, an automatic way around a person); the first is the main path.
+     - With `paths`, give every edge of the architecture and of all flow charts a `"path": "<path_id>"`. Only `stop` (flow) and `danger` (architecture) edges need none. Leave out a path that no edge has.
    - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
    - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
    - There is no fixed limit of edges. `too-many-edges` is only advice (more than 1.5 edges per node): merge edges that say the same, but never remove one that shows an approval, a bypass, a failure, or a write.
    - **`omitted`**: `[{"what": "...", "reason": "...", "kind": "bypass|failure|step|component|rule", "node": "<node_id>", "flow_node": "<flow_node_id>", "where": "src/app/config.py:41"}]`
      - Always give this list: whatever a reader would miss in the diagrams, with the reason. Only `what` and `reason` are needed. An empty list states that nothing is left out; never use it to silence a rule.
-     - Each flow `step` must say how it fails: a second edge out of it with a `branch`, `loop`, or `stop`, or an omission with `"kind": "failure"` and its id as `"flow_node"`, or `"can_fail": false` only if the code shows that it cannot fail.
+     - Each flow `step` must say how it fails: a second edge out of it with a `branch`, `loop`, or `stop`, or a detail chart that it `opens` with such an edge, or an omission with `"kind": "failure"` and its id as `"flow_node"`, or `"can_fail": false` only if the code shows that it cannot fail.
      - Explain a box that stands for more than 30% of the code, or for the automatic area `Other`, with an omission that names it as `"node"`, or split it.
    - **`bypass`** on each `GATE`/`REVIEW` node, and on each flow `step` or `decision` with `"actor": "person"`: how it can be skipped, such as the setting and its default, or `"none"` if the code has no way around it.
    - **`guarantees`**: `[{"text": "...", "bypass": "...", "where": "..."}]` — at most 12 rules that the code enforces; `bypass` is what turns the rule off.

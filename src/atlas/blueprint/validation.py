@@ -26,9 +26,11 @@ from atlas.blueprint.spec import (
     BlueprintNotes,
     FlowchartDiagram,
     FlowEdge,
+    FlowPath,
     architecture_from_blueprint,
     flow_from_blueprint,
     notes_from_blueprint,
+    paths_from_blueprint,
 )
 from atlas.common.checks import as_object
 from atlas.common.files import check_repo_location, is_reparse_point, read_repo_json
@@ -156,8 +158,8 @@ def _issues(
         checked = as_object(spec, ARCH_FILENAME)
         if session is not None:
             if session_names:
-                checked = renamed_links(checked, original_names(session)) or checked
-            checked = renamed_links(checked, dict(session.overrides.rename_areas)) or checked
+                checked = _with_new_names(checked, original_names(session))
+            checked = _with_new_names(checked, dict(session.overrides.rename_areas))
     except ValueError as error:
         yield _error("invalid-blueprint", str(error))
         return
@@ -188,6 +190,18 @@ def _issues(
         yield from _unmapped_issues((), system_map)
     if flow is not None:
         yield from _flow_issues(flow, system_map)
+        yield from _detail_issues(flow)
+    try:
+        paths = paths_from_blueprint(checked)
+    except ValueError as error:
+        yield _error("schema", str(error))
+    else:
+        yield from _path_issues(architecture, flow, paths)
+        # Nor can anything be said about the edges of a diagram that could not be read.
+        if (architecture is not None or not has_architecture) and (
+            flow is not None or not checked.get("flow")
+        ):
+            yield from _unused_path_issues(architecture, flow, paths)
 
     try:
         notes = notes_from_blueprint(checked)
@@ -207,9 +221,11 @@ def _issues(
         return
     # Nothing can be said about the nodes of a diagram that could not be read.
     if architecture is not None or not has_architecture:
-        yield from _omission_node_issues("node", architecture, notes)
+        boxes = [node.id for node in architecture.nodes] if architecture else []
+        yield from _omission_node_issues("node", boxes, notes)
     if flow is not None or not checked.get("flow"):
-        yield from _omission_node_issues("flow_node", flow, notes)
+        names = [node.id for _, chart in _charts(flow) for node in chart.nodes]
+        yield from _omission_node_issues("flow_node", names, notes)
     if architecture is not None:
         yield from _undeclared_gate_issues(architecture)
         # Only an area that nobody named is a catch-all: neither a file nor the session did.
@@ -217,6 +233,17 @@ def _issues(
             yield from _catch_all_issues(architecture, notes, system_map)
     if flow is not None:
         yield from _undeclared_flow_issues(flow, notes)
+
+
+def _with_new_names(spec: dict, renames: dict[str, str]) -> dict:
+    """``spec`` with other names for the areas that it links to, also in the detail charts."""
+    spec = renamed_links(spec, renames) or spec
+    flow = spec.get("flow")
+    if not renames or not isinstance(flow, dict) or not isinstance(flow.get("details"), list):
+        return spec
+    # A detail chart has its nodes where a blueprint has them.
+    details = [renamed_links(chart, renames) for chart in flow["details"]]
+    return {**spec, "flow": {**flow, "details": details}}
 
 
 # -- architecture ----------------------------------------------------------
@@ -400,14 +427,11 @@ def _gate_flow_issues(
 ) -> Iterator[ArchValidationIssue]:
     gates = [node.id for node in architecture.nodes if _is_gate(node.badge)]
     # "branch" is the kind of every edge without one, so only the shape of the flow tells.
-    sources = [edge.source for edge in flow.edges] if flow else []
+    edges = [edge for _, chart in _charts(flow) for edge in chart.edges]
     branches = (
-        len(set(sources)) < len(sources)
-        or flow is not None
-        and (
-            any(node.kind == "stop" for node in flow.nodes)
-            or any(edge.kind == "stop" for edge in flow.edges)
-        )
+        len({edge.source for edge in edges}) < len(edges)
+        or any(edge.kind == "stop" for edge in edges)
+        or any(node.kind == "stop" for _, chart in _charts(flow) for node in chart.nodes)
     )
     if gates and not branches:
         yield _warning(
@@ -417,15 +441,148 @@ def _gate_flow_issues(
         )
 
 
+# -- paths -----------------------------------------------------------------
+
+_KINDS_WITHOUT_PATH = {"stop", "danger"}  # they have a color of their own
+
+
+def _path_issues(
+    architecture: ArchitectureDiagram | None,
+    flow: FlowchartDiagram | None,
+    paths: Sequence[FlowPath],
+) -> Iterator[ArchValidationIssue]:
+    known = [path.id for path in paths]
+    if architecture is not None:
+        yield from _edge_path_issues("edge", architecture.edges, known)
+    for name, chart in _charts(flow):
+        yield from _in_chart(name, _edge_path_issues("flow edge", chart.edges, known))
+    for detail in flow.details if flow else ():
+        if detail.path and detail.path not in known:
+            yield _unknown_path(f"detail chart {detail.id!r}", detail.path, known)
+
+
+def _edge_path_issues(
+    what: str, edges: _Edges, known: Sequence[str]
+) -> Iterator[ArchValidationIssue]:
+    for edge in edges:
+        if edge.path and edge.path not in known:
+            yield _unknown_path(f"{what} {_edge_name(edge)}", edge.path, known)
+        elif known and not edge.path and edge.kind not in _KINDS_WITHOUT_PATH:
+            yield _error(
+                "edge-without-path",
+                f"{what} {_edge_name(edge)} has no path; give it the 'path' that it belongs to, "
+                f"one of: {', '.join(known)}",
+            )
+
+
+def _unknown_path(what: str, path: str, known: Sequence[str]) -> ArchValidationIssue:
+    valid = f"valid: {', '.join(known)}" if known else "the blueprint has no list 'paths'"
+    return _error("unknown-path", f"path of {what} is unknown: {path!r}; {valid}")
+
+
+def _unused_path_issues(
+    architecture: ArchitectureDiagram | None,
+    flow: FlowchartDiagram | None,
+    paths: Sequence[FlowPath],
+) -> Iterator[ArchValidationIssue]:
+    used = {edge.path for edge in architecture.edges} if architecture else set()
+    used.update(edge.path for _, chart in _charts(flow) for edge in chart.edges)
+    for path in paths:
+        if path.id not in used:
+            yield _warning(
+                "unused-path",
+                f"no edge has the path {path.id!r}; give it to the edges that belong to it, or "
+                "remove it from 'paths'",
+            )
+
+
 # -- flow ------------------------------------------------------------------
 
+_MAX_CHART_NODES = 16
 
-def _flow_issues(diagram: FlowchartDiagram, system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+
+def _charts(flow: FlowchartDiagram | None) -> list[tuple[str, FlowchartDiagram]]:
+    """The main chart, which has the name "", and the detail charts by their ids."""
+    if flow is None:
+        return []
+    return [("", flow), *((detail.id, detail.diagram) for detail in flow.details)]
+
+
+def _in_chart(name: str, issues: Iterable[ArchValidationIssue]) -> Iterator[ArchValidationIssue]:
+    """``issues`` with the name of the chart in their messages, if it is a detail chart."""
+    for issue in issues:
+        yield (
+            replace(issue, message=f"in the detail chart {name!r}: {issue.message}")
+            if name
+            else issue
+        )
+
+
+def _flow_issues(flow: FlowchartDiagram, system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    for name, chart in _charts(flow):
+        yield from _in_chart(name, _chart_issues(chart, system_map, is_main=not name))
+
+
+def _detail_issues(flow: FlowchartDiagram) -> Iterator[ArchValidationIssue]:
+    """Issues of the detail charts, and of the steps that open them."""
+    details = [detail.id for detail in flow.details]
+    # From one chart to another; the main one cannot be opened, whatever its name.
+    links = [
+        FlowEdge(name, node.opens)
+        for name, chart in _charts(flow)
+        for node in chart.nodes
+        if node.opens in details
+    ]
+    for name, chart in _charts(flow):
+        for node in chart.nodes:
+            if not node.opens:
+                continue
+            step = f"flow step {node.id!r}"
+            if node.opens not in details:
+                issue = _error(
+                    "unknown-detail",
+                    f"{step} opens an unknown detail chart: {node.opens!r}; "
+                    f"valid: {', '.join(details) or 'none'}",
+                )
+            elif node.opens == name:
+                issue = _error("unknown-detail", f"{step} opens the chart that it is in")
+            elif name in _reachable(node.opens, links):
+                issue = _error(
+                    "unknown-detail",
+                    f"{step} opens the detail chart {node.opens!r}, which leads back to the chart "
+                    "that the step is in",
+                )
+            else:
+                continue
+            yield from _in_chart(name, [issue])
+    opened = _reachable("", links)
+    for detail in flow.details:
+        if detail.id not in opened:
+            yield _error(
+                "unopened-detail",
+                f"no step that a reader reaches from the main chart opens the detail chart "
+                f"{detail.id!r}; name it in 'opens' of the step that it explains",
+            )
+        kinds = {node.kind for node in detail.diagram.nodes}
+        missing = [] if "start" in kinds else ["'start'"]
+        if not kinds & {"end", "stop"}:
+            missing.append("'end' or 'stop'")
+        if missing:
+            yield _error(
+                "detail-ends",
+                f"detail chart {detail.id!r} has no node of the kind "
+                f"{' and none of the kind '.join(missing)}",
+            )
+
+
+def _chart_issues(
+    diagram: FlowchartDiagram, system_map: SystemMap, *, is_main: bool
+) -> Iterator[ArchValidationIssue]:
     yield from _area_issues(
         "flow node", ((node.id, node.area) for node in diagram.nodes), system_map
     )
     kinds = {node.kind for node in diagram.nodes}
-    for kind in ("start", "end"):
+    for kind in ("start", "end") if is_main else ():  # see detail-ends for the others
         if kind not in kinds:
             yield _error(f"flow-without-{kind}", f"{_FLOW} has no node of the kind {kind!r}")
     starts = [node.id for node in diagram.nodes if node.kind == "start"]
@@ -458,6 +615,13 @@ def _flow_issues(diagram: FlowchartDiagram, system_map: SystemMap) -> Iterator[A
         "flow node", ((repr(node.id), node) for node in diagram.nodes), {"label": "flow_node_label"}
     )
     yield from _label_issues("flow edge", _named(diagram.edges), {"label": "flow_edge_label"})
+    if len(diagram.nodes) > _MAX_CHART_NODES:
+        yield _warning(
+            "crowded-flow",
+            f"the flow chart has {len(diagram.nodes)} nodes (recommended <= {_MAX_CHART_NODES}); "
+            "move a busy path into a detail chart in 'details' that a node opens with 'opens', "
+            "but never drop a failure, an approval, a bypass or a write for it",
+        )
 
 
 # -- what is left out ------------------------------------------------------
@@ -478,9 +642,8 @@ def _location_issues(root: Path, notes: BlueprintNotes) -> Iterator[ArchValidati
 
 
 def _omission_node_issues(
-    key: str, diagram: ArchitectureDiagram | FlowchartDiagram | None, notes: BlueprintNotes
+    key: str, known: Sequence[str], notes: BlueprintNotes
 ) -> Iterator[ArchValidationIssue]:
-    known = [node.id for node in diagram.nodes] if diagram else []
     for number, omission in enumerate(notes.omitted or (), 1):
         name = getattr(omission, key)
         if name and name not in known:
@@ -551,9 +714,25 @@ def _undeclared_gate_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValida
 
 
 def _undeclared_flow_issues(
-    diagram: FlowchartDiagram, notes: BlueprintNotes
+    flow: FlowchartDiagram, notes: BlueprintNotes
 ) -> Iterator[ArchValidationIssue]:
     explained = {o.flow_node for o in notes.omitted or () if o.kind == "failure"}
+    # A step is explained as well if the chart that it opens shows more than the happy path.
+    telling = {
+        detail.id
+        for detail in flow.details
+        if any(edge.kind in ("stop", "branch", "loop") for edge in detail.diagram.edges)
+    }
+    explained.update(
+        node.id for _, chart in _charts(flow) for node in chart.nodes if node.opens in telling
+    )
+    for name, chart in _charts(flow):
+        yield from _in_chart(name, _undeclared_chart_issues(chart, explained))
+
+
+def _undeclared_chart_issues(
+    diagram: FlowchartDiagram, explained: set[str]
+) -> Iterator[ArchValidationIssue]:
     for node in diagram.nodes:
         if node.actor == "person" and node.kind in ("step", "decision") and not node.bypass:
             yield _error(
