@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ElementTree
 from dataclasses import FrozenInstanceError
@@ -21,6 +22,7 @@ from repo_atlas.brief import AtlasBrief  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.export import ExportError  # noqa: E402
 from repo_atlas.hesperia import (  # noqa: E402
+    AgentAnswerError,
     AgentConfig,
     AgentRunError,
     AtlasToolset,
@@ -79,7 +81,10 @@ class ScriptedBackend:
 
     def generate_blueprint(self, context, **options):
         self.calls.append({"context": context, **options})
-        return copy.deepcopy(self.answers.pop(0))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return copy.deepcopy(answer)
 
 
 class FakeRun:
@@ -161,7 +166,11 @@ class LocalBackendTests(RepoCase):
         command = run.calls[0][0]
         self.assertEqual(command[command.index("--setting-sources") + 1], "user")
         self.assertIn("--strict-mcp-config", command)
-        self.assertIn("Read(**/.env)", command[command.index("--disallowedTools") + 1])
+        denied = command[command.index("--disallowedTools") + 1].split(",")
+        for rule in ("Read(**/.env)", "Read(**/.npmrc)", "Read(**/id_rsa)", "Read(**/.aws)"):
+            self.assertIn(rule, denied)
+        # Claude Code applies these to Grep and Glob, but would ignore rules named for those.
+        self.assertEqual([rule for rule in denied if not rule.startswith("Read(")], [])
 
     def test_strips_metered_keys(self):
         metered = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_API_KEY",
@@ -213,7 +222,8 @@ class LocalBackendTests(RepoCase):
 
     def test_parses_the_answer(self):
         text = json.dumps(SPEC, indent=2)
-        for answer in (text, f"\n{text}\n", json.dumps(SPEC)):
+        for answer in (text, f"\n{text}\n", json.dumps(SPEC), f"```json\n{text}\n```\n",
+                       f"```\n{text}\n```", f"```JSON\n{text}\n```"):
             with self.subTest(answer[:12]):
                 self.assertEqual(self.generate(FakeRun(answer)), SPEC)
         one = json.dumps(SPEC)
@@ -221,11 +231,12 @@ class LocalBackendTests(RepoCase):
                        '{"a":' * 100_000, f"[{one}]", f"[{one}", f"[{one},", f"{one}]",
                        f"{one}, {one}]", f"{one},", f"{one}\n{one}", f"```json\n[{one}]\n```",
                        f"```json\n[{one},\n```", f"Here it is:\n[{one}, {one[:-9]}",
-                       f'"nodes": [{one}]', f"```json\n{text}\n```", f"```\n{text}\n```\nDone.",
+                       f'"nodes": [{one}]', f"```\n{text}\n```\n```\n{text}\n```",
+                       f"```\n{text}\n```\nDone.",
                        f"Here it is:\n\n{text}", f"{text}\n\nTell me what to change.",
                        '{"nodes": NaN}'):
             with self.subTest(answer[:12] + answer[-12:]), \
-                    self.assertRaisesRegex(AgentRunError, "valid JSON"):
+                    self.assertRaisesRegex(AgentAnswerError, "valid JSON"):
                 self.generate(FakeRun(answer))
 
     def test_failures(self):
@@ -241,6 +252,41 @@ class LocalBackendTests(RepoCase):
         with (mock.patch("repo_atlas.hesperia.local_cli._find_program", return_value=None),
               self.assertRaisesRegex(AgentRunError, "not in PATH")):
             self.generate(FakeRun("{}"))
+
+
+class RunProgramTests(unittest.TestCase):
+    def run_program(self, code, *args, timeout=30):
+        from repo_atlas.hesperia.local_cli import _run_program
+
+        return _run_program([sys.executable, "-c", code, *args], input="ä", timeout=timeout,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+
+    def test_result(self):
+        done = self.run_program("import sys; sys.stdout.buffer.write(sys.stdin.buffer.read());"
+                                "sys.stderr.write('e'); sys.exit(3)")
+        self.assertEqual((done.stdout, done.stderr, done.returncode), ("ä", "e", 3))
+
+    def test_a_timeout_ends_what_the_program_started(self):
+        child = "import sys, time; time.sleep(4); open(sys.argv[1], 'w').close()"
+        parent = ("import subprocess, sys;"
+                  "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])")
+        with tempfile.TemporaryDirectory() as folder:
+            made, start = Path(folder, "made"), time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.run_program(parent, child, str(made), timeout=1.5)
+            self.assertLess(time.monotonic() - start, 3.5)
+            time.sleep(4.5)
+            self.assertFalse(made.exists())
+
+
+    def test_a_timeout_does_not_wait_for_who_keeps_the_pipes(self):
+        child = "import time; time.sleep(8)"
+        parent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]])"
+        start = time.monotonic()
+        with (mock.patch("repo_atlas.hesperia.local_cli._END_SECONDS", 1),
+              self.assertRaises(subprocess.TimeoutExpired)):
+            self.run_program(parent, child, timeout=1.5)
+        self.assertLess(time.monotonic() - start, 6)
 
 
 class FindProgramTests(unittest.TestCase):
@@ -412,9 +458,10 @@ class RunnerTests(RepoCase):
         with self.assertRaisesRegex(AgentRunError, "after 3 rounds.*unknown-area.*nowhere"):
             self.run_agent(BROKEN, BROKEN, BROKEN, SPEC, **options)
         self.assertEqual(len(self.backend.calls), 3)
-        for answer in (None, [], "x", {"nodes": {1, 2}}):
-            with self.subTest(answer), self.assertRaisesRegex(AgentRunError, "blueprint"):
-                self.run_agent(answer, **options)
+        for answer in (None, [], "x", {"nodes": {1, 2}}, {"nodes": float("nan")}):
+            with (self.subTest(answer),
+                  self.assertRaisesRegex(AgentRunError, "after 3 rounds.*not return a blueprint")):
+                self.run_agent(answer, answer, answer, **options)
         violation = StyleViolation("palette-compliance", "wrong color")
         with (mock.patch("repo_atlas.dione.lint_artifact", return_value=[violation]),
               self.assertRaisesRegex(AgentRunError, "report.html.*wrong color")):
@@ -428,6 +475,32 @@ class RunnerTests(RepoCase):
         result = self.run_agent(WARNED, WARNED, config=AgentConfig(max_repair_rounds=1))
         self.assertEqual((result.valid, result.validation_rounds), (True, 2))
         self.assertEqual([issue["rule"] for issue in result.summary["warnings"]], ["long-label"])
+
+    def test_keeps_a_usable_blueprint(self):
+        worse = copy.deepcopy(WARNED)
+        worse["edges"][1]["label"] = "ANOTHER LABEL THAT IS TOO LONG"
+        for later, notices in (([BROKEN, BROKEN], 1), ([AgentRunError("took too long")], 1),
+                               ([AgentAnswerError("no JSON")] * 2, 1),
+                               ([[], {"nodes": float("nan")}], 1), ([worse, worse], 0)):
+            with self.subTest(later):
+                result = self.run_agent(WARNED, *later, config=AgentConfig(max_repair_rounds=2))
+                self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), WARNED)
+                self.assertEqual([i["rule"] for i in result.summary["warnings"]], ["long-label"])
+                self.assertEqual(len(result.summary["notices"]), notices)
+        self.assertEqual(self.run_agent(WARNED, BROKEN, SPEC).summary["notices"], [])
+        with self.assertRaisesRegex(AgentRunError, "took too long"):
+            self.run_agent(BROKEN, AgentRunError("took too long"))
+
+    def test_asks_again_after_an_answer_that_is_no_blueprint(self):
+        result = self.run_agent(AgentAnswerError("no JSON"), SPEC)
+        self.assertEqual((result.validation_rounds, result.summary["notices"]), (2, []))
+        self.assertEqual(self.run_agent([], SPEC).validation_rounds, 2)
+        self.run_agent(AgentAnswerError("no JSON"), SPEC)
+        [issue] = self.backend.calls[1]["validation_feedback"]["errors"]
+        self.assertEqual((issue["rule"], issue["message"]), ("invalid-answer", "no JSON"))
+        with self.assertRaisesRegex(AgentRunError, "after 2 rounds: no JSON"):
+            self.run_agent(*[AgentAnswerError("no JSON")] * 2,
+                           config=AgentConfig(max_repair_rounds=1))
 
     def test_invalid_settings_do_not_reach_the_backend(self):
         for options in ({"brief": AtlasBrief(scope="area:nope")},

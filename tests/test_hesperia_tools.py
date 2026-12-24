@@ -74,7 +74,7 @@ class ConfigTests(RepoTestCase):
         config = AgentConfig()
         self.assertEqual(config.to_dict(), {
             "backend": "claude-cli", "profile": None,
-            "bedrock_model_id": "us.anthropic.claude-sonnet-4-20250514-v1:0",
+            "bedrock_model_id": "us.anthropic.claude-sonnet-5-6",
             "aws_region": None, "aws_profile": None,
             "max_repair_rounds": 3, "max_file_reads": 12, "timeout_seconds": 300})
         self.assertEqual(CONFIG_FILENAME, ".atlas-agent.json")
@@ -159,6 +159,28 @@ class RedactTests(unittest.TestCase):
             with self.subTest(before, value=value):
                 self.assertEqual(redact_secrets(before + value), before + "[REDACTED]")
 
+    def test_redacts_tokens_of_other_services(self):
+        for secret in ("AIza" + "Sy" + "a1B2-" * 6 + "xyz", "xoxb" + "-123456789012-abcdefGHIJ",
+                       "glpat" + "-abcdefghij1234567890", "sk_" + "live_abcdefghijklmnop1234",
+                       "npm_" + "abcdefghij" * 3 + "012345",
+                       "eyJ" + "hbGciOiJIUzI1NiJ9.eyJ" + "zdWIiOiIxMjM0In0.c2lnbmF0dXJl"):
+            for text in ("{}", "x = '{}'", "\\n{} b"):
+                with self.subTest(secret=secret, text=text):
+                    self.assertEqual(redact_secrets(text.format(secret)),
+                                     text.format("[REDACTED]"))
+
+    def test_redacts_passwords(self):
+        for before, value, after in (
+                ("postgres://admin:", "hunter2pass", "@db/prod"), ("redis://:", "hunter2", "@h"),
+                ('password = "', "hunter2pass", '"'), ("'db_password': '", "hunter2!", "',"),
+                ('\\"api_key\\": \\"', "abcdef123", '\\"'), ('clientSecret="', "abc123def", '"'),
+                ('passphrase = "', "correct horse battery staple", '"'),
+                ('token = "', "abcdef123456", '"'), ('"token": "', "abcdef123456", '",'),
+                ("DB_PASSWORD=", "hunter2pass", "\nA=1"), ("API_TOKEN=", "abcdef123", "")):
+            with self.subTest(before):
+                self.assertEqual(redact_secrets(before + value + after),
+                                 before + "[REDACTED]" + after)
+
     def test_redacts_a_private_key_without_an_end(self):
         self.assertEqual(redact_secrets(f"a\n{KEY_BEGIN}\n{KEY_BODY}<b>"),
                          "a\n[REDACTED]<b>")
@@ -167,7 +189,14 @@ class RedactTests(unittest.TestCase):
         for text in ("", "task-abcdefghijklmnopqrstuvwxyz", "risk-assessment-of-the-plan",
                      "It is a bearer.", 'f"Bearer {token}"', "Authorization: Bearer <token>",
                      KEY_BEGIN.replace("PRIVATE", "PUBLIC") + "\nabc", "AKIA", "sk-learn",
-                     "[REDACTED]"):
+                     "[REDACTED]", "password: str", "password = get_password()",
+                     "login(password=password)", 'f"password=\'{password}\'"',
+                     "PASSWORD=$SECRET_VALUE",
+                     'if password == "wrong-one":', "https://example.test:8080/a@b",
+                     "https://user:${PASSWORD}@host", "task_test_configuration",
+                     'token = "identifier"', 'connect(password="", user="somebody")',
+                     "login(user, password=default_password)",
+                     "TOKEN=os.environ['TOKEN']"):
             with self.subTest(text):
                 self.assertEqual(redact_secrets(text), text)
 
@@ -250,12 +279,14 @@ class ReadTests(RepoTestCase):
 
     def test_refuses_files_with_credentials(self):
         for name in (".env", ".env.local", "sub/.ENV", "server.pem", "id.KEY", "a.p12", "a.pfx",
-                     "aws_credentials.json", ".aws/credentials", ".git/config"):
+                     "aws_credentials.json", ".aws/credentials", ".git/config", ".aws/config",
+                     ".npmrc", ".netrc", ".pypirc", ".envrc", "prod.env", "id_rsa", "id_ed25519",
+                     "secrets.yaml", "Secrets.JSON", "terraform.tfstate", "prod.tfvars"):
             self.write(name, "x")
             self.assert_refused(name, "credentials")
         for name in (".env.", ".env ", ".env::$DATA"):  # Windows opens .env for these
             self.assert_refused(name)
-        for name in ("environment.py", "keys.py", ".envrc"):
+        for name in ("environment.py", "keys.py", "secrets.py", "tokens.json"):
             self.write(name, "x")
             self.assertEqual(read_repo_file(self.root, name)["content"], "x")
 

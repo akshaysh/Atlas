@@ -129,7 +129,7 @@ class BackendTests(StrandsCase):
                     lambda: agentcore_handler({"repo_path": str(self.repo)})):
             with self.assertRaises(AgentRunError) as caught:
                 run()
-            self.assertIn("pip install 'repo-atlas[strands]'", str(caught.exception))
+            self.assertIn("pip install '.[strands]'", str(caught.exception))
 
     def test_model(self):
         fake = self.install("{}")

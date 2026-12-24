@@ -56,13 +56,17 @@ class AgentRunError(RuntimeError):
     """The agent did not get to a result that passes all checks."""
 
 
+class AgentAnswerError(AgentRunError):
+    """The model answered, but not with a blueprint. Another try may do better."""
+
+
 @dataclass(frozen=True)
 class AgentRunResult:
     session_id: str
     rev_id: str
     backend: str
     valid: bool  # the blueprint has no errors; warnings that remain are in the summary
-    validation_rounds: int  # how many blueprints were checked
+    validation_rounds: int  # how often the backend was asked, also without a usable answer
     style_violations: int  # how many were found; a run with any fails, so this is 0
     artifacts: dict[str, str | bytes]
     publish_result: dict
@@ -93,7 +97,8 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     """Have ``backend`` write a blueprint, then check, render and publish the atlas.
 
     A refused blueprint goes back to the backend up to ``config.max_repair_rounds`` times.
-    Warnings count too, but only errors stop the run if they are still there after that.
+    Warnings count too, but do not stop the run: if no later round does better, or the
+    backend fails in one, the best blueprint without errors is used.
 
     By default, the config is that of ``load_agent_config``, the backend the one that it
     names, and the artifacts stay in memory. The session at ``session_path`` is continued,
@@ -123,9 +128,10 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     previous = _previous_blueprint(repo, session, session_path)
 
     context = toolset.get_context()
-    spec, warnings, rounds = _generate(backend, context, toolset, brief, previous, feedback,
-                                       config.max_repair_rounds)
+    spec, warnings, rounds, kept = _generate(backend, context, toolset, brief, previous,
+                                             feedback, config.max_repair_rounds)
     artifacts, notices = _render(repo, brief, profile, session, spec)
+    notices = kept + notices
     violations = _style_violations(artifacts, profile)
     if violations:
         raise AgentRunError("the artifacts do not follow the design profile: " + "; ".join(
@@ -229,24 +235,42 @@ def _hash(data: bytes) -> str:
 
 def _generate(backend: AgentBackend, context: dict, toolset: AtlasToolset, brief: AtlasBrief,
               previous: dict | None, feedback: str,
-              max_repairs: int) -> tuple[dict, list[dict], int]:
-    """A blueprint without errors, the warnings that remain, and how many were checked."""
-    result = None
+              max_repairs: int) -> tuple[dict, list[dict], int, list[str]]:
+    """A blueprint without errors, its warnings, the number of rounds, and notices."""
+    best: tuple[dict, list[dict]] | None = None
+    refusal: dict | None = None  # what the backend is told about its last answer
+    problem = ""  # why the last round gave no blueprint without errors
     for number in range(1, max_repairs + 2):
-        answer = backend.generate_blueprint(
-            context, toolset=toolset, brief=brief, previous_spec=previous,
-            validation_feedback=result, user_feedback=feedback or None)
         try:
-            previous = _redacted(_json_copy(answer, "the blueprint"))
-        except ValueError as error:
-            raise AgentRunError(f"the backend did not return a blueprint: {error}") from error
-        result = toolset.validate_arch(previous, strict=True)
-        if result["valid"]:
+            answer = backend.generate_blueprint(
+                context, toolset=toolset, brief=brief, previous_spec=previous,
+                validation_feedback=refusal, user_feedback=feedback or None)
+            try:
+                previous = _redacted(_json_copy(answer, "the blueprint"))
+            except ValueError as error:
+                raise AgentAnswerError(
+                    f"the backend did not return a blueprint: {error}") from error
+        except AgentAnswerError as error:
+            problem = str(error)
+            refusal = {"valid": False, "warnings": [], "errors": [
+                {"level": "error", "rule": "invalid-answer", "message": problem}]}
+            continue
+        except AgentRunError as error:
+            if best is None:
+                raise
+            problem = str(error)
             break
-    if result["errors"]:
-        raise AgentRunError(f"the blueprint is still not valid after {number} rounds: " + "; ".join(
-            f"[{issue['rule']}] {issue['message']}" for issue in result["errors"]))
-    return previous, result["warnings"], number
+        refusal = toolset.validate_arch(previous, strict=True)
+        errors, warnings = refusal["errors"], refusal["warnings"]
+        problem = "; ".join(f"[{issue['rule']}] {issue['message']}" for issue in errors)
+        if not errors and (best is None or len(warnings) <= len(best[1])):
+            best = previous, warnings
+        if refusal["valid"]:
+            break
+    if best is None:
+        raise AgentRunError(f"the blueprint is still not valid after {number} rounds: {problem}")
+    notices = [f"kept the blueprint of an earlier round, as the last one failed: {problem}"]
+    return *best, number, notices if problem else []
 
 
 # -- artifacts -------------------------------------------------------------

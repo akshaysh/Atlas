@@ -38,7 +38,7 @@ class AgentConfig:
     """Raises ``ValueError`` if constructed with an invalid value."""
     backend: str = "claude-cli"
     profile: str | None = None
-    bedrock_model_id: str = "us.anthropic.claude-sonnet-4-20250514-v1:0"
+    bedrock_model_id: str = "us.anthropic.claude-sonnet-5-6"
     aws_region: str | None = None
     aws_profile: str | None = None
     max_repair_rounds: int = 3

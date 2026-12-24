@@ -5,9 +5,12 @@ read, does not load settings from the repository, and never gets a key that is b
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -16,7 +19,7 @@ from typing import Literal, Protocol
 from repo_atlas.brief import AtlasBrief, _check_choice
 from repo_atlas.design import _resolve_local
 from repo_atlas.hesperia.config import AgentConfig
-from repo_atlas.hesperia.runner import AgentRunError
+from repo_atlas.hesperia.runner import AgentAnswerError, AgentRunError
 from repo_atlas.hesperia.tools import _SENSITIVE_NAMES, AtlasToolset, redact_secrets
 
 
@@ -30,8 +33,9 @@ class AgentBackend(Protocol):
         """A blueprint in the format of ``.atlas-arch.json``.
 
         ``previous_spec`` is the one to improve on. With ``validation_feedback``, the result
-        of ``AtlasToolset.validate_arch``, it is the one that was just refused. Raises
-        ``AgentRunError`` if there is no blueprint.
+        of ``AtlasToolset.validate_arch``, the last answer was refused for what that says.
+        Raises ``AgentAnswerError`` for an answer that is no blueprint, which is worth another
+        try, and ``AgentRunError`` if the backend fails.
         """
         ...
 
@@ -53,11 +57,14 @@ _ARGUMENTS = {
         "-p", "--output-format", "text", "--tools", "Read,Glob,Grep",
         # Settings and MCP servers of the repository could run commands.
         "--setting-sources", "user", "--strict-mcp-config", "--no-session-persistence",
+        # A Read rule also holds for Grep and Glob, and for all that is in a folder of that
+        # name. Claude Code accepts Grep(path) rules too, but does not apply them.
         "--disallowedTools", ",".join(f"Read(**/{name})" for name in _SENSITIVE_NAMES)),
     "codex-cli": ("exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                   "--color", "never", "-"),
 }
 _MAX_DETAIL = 500
+_END_SECONDS = 5
 
 
 def _find_program(name: str) -> str | None:
@@ -71,6 +78,49 @@ def _find_program(name: str) -> str | None:
                  and (found := shutil.which(os.path.join(folder, name)))), None)
 
 
+def _run_program(command: list[str], *, input: str, timeout: float,
+                 **options) -> subprocess.CompletedProcess:
+    """Like ``subprocess.run``, but a timeout also ends what the program has started.
+
+    ``claude`` and ``codex`` can be scripts that start the real program. That would go on, and
+    ``subprocess.run`` would wait for it, as it still has the pipes.
+    """
+    process = subprocess.Popen(command, stdin=subprocess.PIPE,
+                               start_new_session=os.name != "nt", **options)
+    try:
+        stdout, stderr = process.communicate(input, timeout=timeout)
+    except BaseException:  # also if the user interrupts it
+        _end_tree(process)
+        try:
+            process.communicate(timeout=_END_SECONDS)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            # Something still has the pipes, which is no reason to wait. On Windows, threads
+            # read them and close them at the end; to close them here would wait for that.
+            if os.name != "nt":
+                for pipe in (process.stdin, process.stdout, process.stderr):
+                    with contextlib.suppress(OSError, ValueError):
+                        pipe.close()
+        raise
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _end_tree(process: subprocess.Popen) -> None:
+    try:
+        if os.name == "nt":
+            system = os.environ.get("SystemRoot", r"C:\Windows")
+            subprocess.run([os.path.join(system, "System32", "taskkill.exe"), "/T", "/F",
+                            "/PID", str(process.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=_END_SECONDS, check=False)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)  # it leads a group of its own
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if process.poll() is None:
+        with contextlib.suppress(OSError):  # it may have ended since
+            process.kill()
+
+
 class LocalCLIBackend:
     """Runs ``claude`` or ``codex`` once per blueprint, in the folder of the repository.
 
@@ -78,7 +128,7 @@ class LocalCLIBackend:
     """
 
     def __init__(self, provider: Literal["claude-cli", "codex-cli"], *, config: AgentConfig,
-                 runner=subprocess.run) -> None:
+                 runner=_run_program) -> None:
         _check_choice("provider", provider, tuple(_PROGRAMS))
         self.provider = provider
         self._config = config
@@ -90,7 +140,7 @@ class LocalCLIBackend:
                            user_feedback: str | None = None) -> dict:
         prompt = _prompt(context, brief, self._config.max_file_reads, previous_spec,
                          validation_feedback, user_feedback)
-        return _parse(self.provider, self._run(prompt, toolset._root))
+        return _parse(_PROGRAMS[self.provider], self._run(prompt, toolset._root))
 
     def _run(self, prompt: str, root: Path) -> str:
         name = _PROGRAMS[self.provider]
@@ -101,8 +151,9 @@ class LocalCLIBackend:
         seconds = self._config.timeout_seconds
         try:
             done = self._runner([program, *_ARGUMENTS[self.provider]], input=prompt, cwd=root,
-                                env=environment, capture_output=True, encoding="utf-8",
-                                errors="replace", timeout=seconds, check=False)
+                                env=environment, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                                timeout=seconds)
         except subprocess.TimeoutExpired:
             raise AgentRunError(f"{name} took longer than {seconds} seconds") from None
         except OSError as error:
@@ -166,8 +217,8 @@ any file.
 Input:
 """
 _REPAIR = """
-"previous_spec" was refused for the errors and warnings in "validation_feedback". Correct all of \
-them from the facts in the code, and keep the rest.
+The last answer was refused for the errors and warnings in "validation_feedback". Correct all of \
+them from the facts in the code, and keep the rest of "previous_spec", if there is one.
 """
 _REVISE = """
 "previous_spec" is the present blueprint. Keep what is still true, and correct the rest.
@@ -193,18 +244,24 @@ def _prompt(context: dict, brief: AtlasBrief, max_file_reads: int, previous_spec
             + json.dumps({key: value for key, value in given.items() if value is not None}))
 
 
-def _parse(provider: str, text: str) -> dict:
-    """The answer, which has to be one JSON object and nothing else but whitespace.
+_FENCED = re.compile(r"```(?:json)?[ \t]*\r?\n(.*)\n[ \t]*```",
+                     re.DOTALL | re.IGNORECASE)
+
+
+def _parse(who: str, answer: str) -> dict:
+    """The answer, which has to be one JSON object, or one code fence with nothing else in it.
 
     Nothing is searched for in prose or Markdown: what is found there could be a part of
     something else, such as an item of an array or of a cut off answer.
     """
+    text = answer.strip()
+    fenced = _FENCED.fullmatch(text)
     try:
-        data = json.loads(text, parse_constant=_refuse_constant)
+        data = json.loads(fenced[1] if fenced else text, parse_constant=_refuse_constant)
     except (ValueError, RecursionError):
         data = None
     if not isinstance(data, dict):
-        raise AgentRunError(f"{_PROGRAMS[provider]} did not answer with a valid JSON object")
+        raise AgentAnswerError(f"{who} did not answer with a valid JSON object")
     return data
 
 

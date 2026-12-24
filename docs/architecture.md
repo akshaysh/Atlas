@@ -31,7 +31,7 @@ Atlas (CLI & Public API)
 - **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:
   - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches.
   - *Quality warnings (enforced under `--strict`):* Missing return path on external actors, `GATE`/`REVIEW` nodes without verdict/feedback paths, unmapped major areas (>10% of lines), overlong labels, and crowded architecture blueprints (>12 nodes, >18 edges, or >4 nodes in one column).
-- **`lint_artifact` (`check-style`):** Deterministically audits HTML/SVG/CSS files for external network assets, forbidden shadows/filters, and off-palette hex colors.
+- **`lint_artifact` (`check-style`):** Deterministically audits HTML/SVG/CSS files for external network assets (scripts, images, frames, fonts, CSS URLs), forbidden shadows/filters, and off-palette colors (hex, `rgb()`, named; `hsl()` and similar functions are always reported).
 - **`AtlasBrief` & `AtlasSession`:** Closed 4-field intake (`audience`, `target`, `scope`, `design`) and append-only revision history (`rev-1`, `rev-2`, …) that store declarative refinements instead of patching generated HTML.
 
 ### Maia — Editorial Rendering & Design Language (`repo_atlas.maia`)
@@ -50,6 +50,10 @@ Atlas (CLI & Public API)
 
 1. **Static analysis only:** Target repositories are treated as untrusted input—parsed via `ast`, never imported or executed.
 2. **Untrusted text escaping & CSS injection defense:** All repository paths, labels, docstrings, and profile tokens are validated and HTML-escaped.
-3. **Secret redaction before LLM exposure:** `hesperia.tools.read_repo_file` blocks path traversal, symlinks/reparse points, binary files, and sensitive filenames (`.env`, `*.pem`, `*.key`, `*credentials*`), and redacts AWS keys, Bearer tokens, private key blocks, and API tokens before content reaches any model.
+3. **Secret handling depends on the backend:**
+   - *Every backend:* The static context packet, the validation feedback, and `--feedback` text are redacted before they reach a model, and the blueprint and artifacts are redacted again before publishing.
+   - *`bedrock-strands`:* The model reads files only through `hesperia.tools.read_repo_file`, which blocks path traversal, symlinks/reparse points, binary files, git-ignored files, and sensitive names (`.env`, `.npmrc`, `.netrc`, `id_rsa`, `*.pem`, `*.key`, `*credentials*`, `secrets.yaml`, `*.tfstate`, and similar), enforces `max_file_reads`, and redacts common key, token, and password formats.
+   - *`claude-cli` and `codex-cli`:* The CLI reads files **directly**, so their content is **not redacted**, git-ignored files are not blocked, and `max_file_reads` is only an instruction to the model. Claude Code gets `Read` deny rules for the same sensitive names, which it also applies to its Grep and Glob tools on a best-effort basis (`Grep(path)` rules have no effect). Codex has no such rules, only its read-only sandbox. Do not use these backends on a checkout that holds secrets you would not send to the provider.
+   - Redaction matches known patterns and cannot recognize every secret. For example, an unquoted password is only found after an upper-case name, as in `DB_PASSWORD=...`, and not in YAML or as `password=...`, which looks like code.
 4. **No static API keys:** Local CLI backends strip metered API key environment variables; the Bedrock backend uses IAM/profiles and refuses `AWS_BEARER_TOKEN_BEDROCK`.
 5. **Safe output publishing:** `LocalDirPublisher` refuses symlinked or hard-linked targets, prevents session-file overwrite collisions, and writes atomically via temporary files and replace.

@@ -72,7 +72,7 @@ Generated directly by running Atlas on this repository (`atlas agent . --out ./a
 | **Calypso** | Static AST discovery, docstrings, views, Mermaid import, and compact LLM grounding packet | `repo_atlas.calypso` |
 | **Dione** | Blueprint AST-grounding validation, density gates, style linting, closed `AtlasBrief`, and declarative `AtlasSession` | `repo_atlas.dione` |
 | **Maia** | Editorial design profiles (`yggdrasil`, `parchment`, `claude-editorial`, `cool-editorial`, custom), 6-tab HTML, and SVG/PNG exports | `repo_atlas.maia` |
-| **Hesperia** | Standalone dual-backend agent (local CLI subscriptions + AWS Bedrock Strands / AgentCore), secret-redacted file reader, and publishers | `repo_atlas.hesperia` |
+| **Hesperia** | Standalone dual-backend agent (local CLI subscriptions + AWS Bedrock Strands / AgentCore), secret-redacted file reader (Bedrock backend; local CLIs read files directly), and publishers | `repo_atlas.hesperia` |
 
 ## Documentation
 

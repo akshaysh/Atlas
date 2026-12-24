@@ -50,7 +50,7 @@ On AWS compute, leave `AWS_PROFILE` unset so the instance or runtime execution r
 | Environment Variable | `.atlas-agent.json` Key | Default |
 | --- | --- | --- |
 | `ATLAS_BACKEND` | `backend` | `claude-cli` |
-| `ATLAS_BEDROCK_MODEL` | `bedrock_model_id` | `us.anthropic.claude-sonnet-4-20250514-v1:0` |
+| `ATLAS_BEDROCK_MODEL` | `bedrock_model_id` | `us.anthropic.claude-sonnet-5-6` |
 | `AWS_REGION` | `aws_region` | AWS profile region, else Strands default |
 | `AWS_PROFILE` | `aws_profile` | Default AWS credential chain |
 

@@ -61,12 +61,36 @@ _SECRET = re.compile(
     r"|github_pat_\w{10,}"
     r"|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk-[\w-]{16,}"
     # Whatever follows "Bearer", even in prose: a short token looks like any other word.
-    r"|(?P<scheme>(?i:bearer)\s+)[\w.~+/=-]+",
+    r"|(?P<scheme>(?i:bearer)\s+)[\w.~+/=-]+"
+    # Tokens of Google, Slack, GitLab, Stripe and npm, and JSON Web Tokens.
+    r"|AIza[\w-]{35}"
+    r"|xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,}"
+    r"|glpat-[\w-]{16,}"
+    r"|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))[rs]k_(?:live|test)_[A-Za-z0-9]{10,}"
+    r"|npm_[A-Za-z0-9]{30,}"
+    r"|eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]+"
+    # The password in a URL.
+    r"|(?P<url>\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"'<>]{0,100}:)[^\s/@\"'<>${}]+(?=@)"
+    # A literal that is assigned to a telling name, in quotes or as in an .env file. Without
+    # either it could be a type or a variable, which is no secret.
+    r"|(?P<phrase>(?i:passw(?:or)?d|passphrase)(?:\\?[\"'])?\s*[:=]\s*\\?[\"'])"
+    r"[^\r\n\"'\\<>${}]{6,}(?=\\?[\"'])"
+    r"|(?P<quoted>(?i:secret(?:_?key)?|(?:api|access|private)_?key"
+    r"|(?:access|api|auth|bot|refresh)_?token)(?:\\?[\"'])?\s*[:=]\s*\\?[\"'])"
+    r"[^\s\"'\\<>${}]{6,}(?=\\?[\"'])"
+    # "token" alone is also a word of parsers, so here the value needs a digit.
+    r"|(?P<token>(?i:token)(?:\\?[\"'])?\s*[:=]\s*\\?[\"'])(?=[^\s\"'\\\d]*\d)"
+    r"[^\s\"'\\<>${}]{8,}(?=\\?[\"'])"
+    r"|(?P<env>(?:PASSW(?:OR)?D|SECRET(?:_KEY)?|(?:API|ACCESS|PRIVATE)_KEY|TOKEN)=)"
+    r"[^\s\"'\\()\[\]<>${},;]{6,}(?=[\s\\<\"']|\Z)",
     re.DOTALL)
 
 
 def redact_secrets(text: str) -> str:
-    """Replace AWS keys, private keys, API tokens and bearer tokens with ``[REDACTED]``."""
+    """Replace keys, API and bearer tokens and literal passwords with ``[REDACTED]``.
+
+    Only what looks like one is found, so this is no reason to read a file with secrets.
+    """
     return _redact(text, len(text))
 
 
@@ -76,7 +100,7 @@ def _redact(text: str, end: int) -> str:
     for match in _SECRET.finditer(text):
         if match.start() >= end:
             break
-        kept = match["name"] or match["scheme"] or ""
+        kept = match[match.lastgroup] if match.lastgroup else ""  # what tells of the secret
         parts += (text[position:match.start()], kept, _REDACTED)
         position = match.end()
     return "".join([*parts, text[position:end]])
@@ -107,7 +131,16 @@ def _redacted_errors() -> Iterator[None]:
 
 # -- files -----------------------------------------------------------------
 
-_SENSITIVE_NAMES = (".env", ".env.*", "*.pem", "*.key", "*credentials*", "*.p12", "*.pfx")
+# In lower case, of files and of folders.
+_SENSITIVE_NAMES = (
+    ".env", ".env.*", "*.env", ".envrc", "*credentials*",
+    "secret.yaml", "secret.yml", "secret.json", "secret.toml",
+    "secrets.yaml", "secrets.yml", "secrets.json", "secrets.toml",
+    "*.pem", "*.key", "*.p12", "*.pfx", "*.ppk", "*.jks", "*.keystore", "*.kdbx",
+    "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".ssh", ".aws", ".gnupg",
+    ".npmrc", ".pypirc", ".netrc", "_netrc", ".pgpass", ".htpasswd",
+    "*.tfstate", "*.tfstate.*", "*.tfvars",
+)
 
 
 def _locate(root: Path, rel_path: str) -> tuple[Path, str]:

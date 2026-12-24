@@ -20,12 +20,18 @@ from repo_atlas.hesperia.publish import (
     InMemoryPublisher,
     LocalDirPublisher,
 )
-from repo_atlas.hesperia.runner import AgentRunError, AgentRunResult, run_atlas_agent
+from repo_atlas.hesperia.runner import (
+    AgentAnswerError,
+    AgentRunError,
+    AgentRunResult,
+    run_atlas_agent,
+)
 from repo_atlas.hesperia.tools import AtlasToolset, read_repo_file, redact_secrets
 
 __all__ = [
     "BACKENDS",
     "CONFIG_FILENAME",
+    "AgentAnswerError",
     "AgentBackend",
     "AgentConfig",
     "AgentRunError",

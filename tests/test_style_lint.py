@@ -69,7 +69,19 @@ class TestExternalAssets(LintCase):
                 '<style>@import "https://cdn.test/a.css";</style>',
                 "<style>@import/**/url(https://cdn.test/a.css)",
                 "<svg><style><![CDATA[@import url(https://cdn.test/a.css);]]></style></svg>",
-                "@import url(https://cdn.test/a.css);"):
+                "@import url(https://cdn.test/a.css);",
+                '<img src="https://cdn.test/a.png">',
+                '<img srcset="a.png 1x, //cdn.test/b.png 2x">',
+                '<iframe src="https://cdn.test"></iframe>',
+                '<video poster="https://cdn.test/a.png"></video>',
+                '<object data="https://cdn.test/a.svg"></object>',
+                '<svg><image href="https://cdn.test/a.png"/></svg>',
+                '<svg><use xlink:href="https://cdn.test/a.svg#b"/></svg>',
+                '<svg><rect fill="url(https://cdn.test/a.svg#b)"/></svg>',
+                '<svg><rect mask="url(//cdn.test/a.svg#b)"/></svg>',
+                "<style>a { background: url(https://cdn.test/a.png) }</style>",
+                "<style>@font-face { src: URL( '//cdn.test/a.woff2' ) }</style>",
+                '<p style="background-image:url(https://cdn.test/a.png)">x</p>'):
             self.check(content, "no-external-assets")
 
     def test_local_or_inert(self):
@@ -79,7 +91,12 @@ class TestExternalAssets(LintCase):
                 "<script>var s = '<link href=\"https://x.test\">';</script>",
                 '<a href="https://x.test">https://x.test</a>',
                 '<!-- <script src="https://x.test"></script> -->',
-                '<svg xmlns="http://www.w3.org/2000/svg"></svg>'):
+                '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+                '<img src="a.png" srcset="b.png 2x" alt="https://x.test">',
+                '<img src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\'/%3E">',
+                "@namespace url(http://www.w3.org/1999/xhtml);",
+                "@namespace svg url(http://www.w3.org/2000/svg);",
+                "a { background: url(a.png); content: 'url(https://x.test)' }"):
             self.check(content)
 
 
@@ -150,6 +167,24 @@ class TestPalette(LintCase):
         self.check('<p style="color: RGBA(1 2 3 / 50%)">x</p>', "palette-compliance")
         self.check('<svg><rect fill="rgb(1,2,3)"/></svg>', "palette-compliance")
         self.check("a { color: rgb(var(--r), var(--g), var(--b)) }")
+
+    def test_named_colors_and_other_functions(self):
+        for content in ("a { color: red }", "a { border: 1px solid Tomato }",
+                        "a { background: linear-gradient(red, var(--ink)) }", ":root { --x: red }",
+                        '<svg><rect fill="red"/></svg>', '<p style="color:red">x</p>',
+                        "a { color: hsl(0 100% 50%) }", "a { color: oklch(0.6 0.2 20 / 50%) }",
+                        '<svg><rect fill="hsl(0, 100%, 50%)"/></svg>'):
+            self.check(content, "palette-compliance")
+        for content in ("a { filter: drop-shadow(0 2px 4px red) }", ":root { --x: red !important }",
+                        "a { -webkit-text-stroke-color: red }",
+                        '<svg><g filter="drop-shadow(0 0 2px red)"/></svg>'):
+            self.check(content, "palette-compliance", profile=SHADOWS)
+        for content in ("a { color: black; background: White }",  # ink_strong of each theme
+                        "a { color: currentColor; background: transparent; border: none }",
+                        "a { color: var(--red); font-family: Linen, Snow; animation: red 1s }",
+                        "a { width: tan(45deg); --font: Red Hat }", ".red { margin: 0 }",
+                        "a { color: hsl(var(--h), 1%, 2%) }"):
+            self.check(content)
 
     def test_unusual_rgb_numbers(self):
         # Browsers clamp these to white and black, which only the first palette has.
