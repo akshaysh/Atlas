@@ -1,0 +1,115 @@
+# CLI & API Reference
+
+Factual reference for Atlas commands, configuration files, environment variables, and Python facades. Both `atlas` and `repo-atlas` invoke the same CLI entrypoint (`repo_atlas.cli:main`).
+
+---
+
+## CLI Commands
+
+### `atlas <target_repo> --out <dir>`
+Analyze a Python repository and write `graph.json`, `report.md`, and `report.html` (plus `architecture.svg`, `flowchart.svg`, and PNGs when `--target` is `design-doc` or `slides`).
+
+| Option | Values / Type | Default | Description |
+| --- | --- | --- | --- |
+| `--out DIR` | path (required) | — | Output directory for generated artifacts |
+| `--audience` | `executive`, `architect`, `maintainer` | brief or `architect` | Controls visible tabs and detail density |
+| `--target` | `web`, `design-doc`, `slides`, `agent` | brief or `web` | Target medium and figure dimensions |
+| `--scope` | `package`, `full-repo`, `area:<name>` | brief or `package` | Limits primary views to main package, full repo, or one area |
+| `--design` | preset or JSON path | brief → `.atlas-design.json` → `yggdrasil` | Built-in preset (`yggdrasil`, `parchment`, `claude-editorial`, `cool-editorial`) or profile JSON |
+| `--brief PATH` | JSON path | `<repo>/.atlas-brief.json` | Closed 4-field brief file |
+| `--max-depth N` | integer ≥ 0 | `4` | Max call-trace depth for flow discovery |
+| `--detail` | `overview`, `standard` | `overview` | File listing level on Code Map cards |
+| `--expand AREA` | area name (repeatable) | `[]` | Expand all files of named area(s) on Code Map |
+| `--gif` | flag | off | Also generate animated `architecture.gif` and `flow.gif` |
+
+---
+
+### `atlas agent <target_repo> --out <dir>`
+Run the standalone **Hesperia** agent: builds AST context, evaluates key files with an LLM, self-repairs the JSON blueprint against `validate-arch --strict`, renders artifacts, verifies `check-style`, saves session state, and publishes outputs.
+
+| Option | Values / Type | Default | Description |
+| --- | --- | --- | --- |
+| `--out DIR` | path (required) | — | Output directory (must not be a symlink/junction) |
+| `--backend` | `claude-cli`, `codex-cli`, `bedrock-strands` | config/env or `claude-cli` | LLM backend runtime |
+| `--profile DIR` | path | config/env | Local CLI config dir (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`, must be outside repo) |
+| `--audience`, `--target`, `--scope`, `--design` | same as main command | session → brief → defaults | Closed brief overrides |
+| `--session-file PATH` | JSON path | none | Persists/resumes `AtlasSession` revisions (must not collide with output artifact names) |
+| `--feedback TEXT` | string | none | Refinement instructions applied to the blueprint/session |
+| `--write-blueprint` | flag | off | Also write the validated blueprint to `<target_repo>/.atlas-arch.json` |
+| `--json` | flag | off | Print structured `AgentRunResult` JSON to stdout |
+
+---
+
+### `atlas context <target_repo> [--json]`
+Print the compact **Calypso** AST grounding packet (project info, valid area names, top connections, production entrypoints, external signals, and `arch_schema()`).
+
+### `atlas validate-arch <target_repo> [--arch FILE] [--strict] [--json]`
+Validate an `.atlas-arch.json` blueprint against the repository's AST via **Dione**. Exits `0` if valid, `1` if invalid.
+- `--arch FILE`: Blueprint file to check (default: `<target_repo>/.atlas-arch.json`).
+- `--strict`: Treat quality warnings (`missing-return-path`, `gate-without-verdict`, `unmapped-area`, `too-many-nodes`, `too-many-edges`, `crowded-column`, overlong labels) as exit `1`.
+
+### `atlas export-images <target_repo> --out <dir>`
+Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNGs when Edge or Chrome is installed).
+- `--format`: `svg` or `png`
+- `--target`: `design-doc` (`1200px` wide) or `slides` (`1600×900`, `16:9`)
+- `--theme`: `light` *(default)* or `dark`
+- `--design`: preset name or profile JSON path
+
+### `atlas init-profile <path> [--name NAME] [--extends PRESET|PATH]`
+Write a starter `.atlas-design.json` profile extending a built-in preset or company profile.
+
+### `atlas export-style --out <dir> [--design PRESET|PATH]`
+Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) for the selected profile.
+
+### `atlas check-style <file> [--design PRESET|PATH] [--json]`
+Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). Exits `0` on 0 violations, `1` otherwise.
+
+### `atlas import-mermaid <file.mmd> [--out PATH] [--mode auto|arch|flow]`
+Convert a standard Mermaid `flowchart` / `graph` file into a validated `.atlas-arch.json` blueprint.
+
+### `atlas session <start|refine|export>`
+Manage deterministic, zero-LLM refinement sessions:
+- `atlas session start <repo> --out <dir> [--session-file PATH] [--audience ...] [--target ...] [--scope ...] [--design ...]`
+- `atlas session refine <session_file> --feedback TEXT --out <dir> [--audience ...] [--target ...] [--scope ...] [--design ...] [--exclude PATH] [--rename OLD=NEW] [--focus AREA]`
+- `atlas session export <session_file> --repo <dir>`
+
+---
+
+## Repository Configuration Files
+
+All files are optional and auto-discovered at the repository root:
+
+| File | Purpose |
+| --- | --- |
+| `.atlas-brief.json` | Default closed brief (`audience`, `target`, `scope`, `design`) |
+| `.atlas-design.json` | Project or company visual design profile (supports `"extends"`) |
+| `.atlas-arch.json` | Curated or agent-authored Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
+| `.atlas-areas.json` | Optional manual grouping of repository paths into named Code Map areas |
+| `.atlas-story.json` | Optional subject title, one-sentence summary, band labels, and named routes |
+| `.atlas-agent.json` | Default Hesperia agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
+
+---
+
+## Environment Variables
+
+| Variable | Used By | Purpose |
+| --- | --- | --- |
+| `ATLAS_BACKEND` | `Hesperia` | Overrides `backend` (`claude-cli`, `codex-cli`, `bedrock-strands`) |
+| `ATLAS_PROFILE` | `Hesperia` | Overrides local CLI config directory (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`) |
+| `ATLAS_BEDROCK_MODEL` | `Hesperia` | Overrides Amazon Bedrock model / inference profile ID |
+| `AWS_REGION` | `Hesperia` | AWS region for `bedrock-strands` |
+| `AWS_PROFILE` | `Hesperia` | Local AWS profile for `bedrock-strands` (leave unset on AWS compute) |
+| `ATLAS_BROWSER` | `Maia` | Explicit path to Microsoft Edge or Google Chrome binary for PNG rasterization |
+
+---
+
+## Python Facade APIs
+
+All core facades are pure Python (no `print()`, `input()`, or `sys.exit()`):
+
+| Facade | Key Exports |
+| --- | --- |
+| `repo_atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid` |
+| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file` |
+| `repo_atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
+| `repo_atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError` (`StrandsBedrockBackend` and `agentcore_handler` in `repo_atlas.hesperia.strands_backend`) |

@@ -1,0 +1,55 @@
+# Architecture & Concepts
+
+This document explains how Atlas works, why its responsibilities are separated into four subsystems, and the guarantees it enforces.
+
+## Core problem Atlas solves
+
+Codebase diagrams typically fail in one of two ways:
+
+1. **Pure static tools** dump raw import graphs and file trees that are useful to developers navigating code, but too noisy for architects or leadership trying to understand system boundaries and runtime flow.
+2. **Pure LLM diagram prompts** produce inconsistent aesthetics across models, drift from the real codebase, and cannot be verified deterministically in CI.
+
+Atlas bridges both by separating **semantic code evaluation** (structured JSON data only) from **deterministic AST grounding and visual rendering**.
+
+## The four subsystems (Children of Atlas)
+
+```text
+Atlas (CLI & Public API)
+ ├── Calypso   — Static AST discovery, docstrings, views, Mermaid import, LLM context packet
+ ├── Dione     — AST-grounded blueprint validator, density gates, style linter, brief & session
+ ├── Maia      — Design language profiles, 6-tab HTML viewer, SVG & 2x PNG/JPEG exports
+ └── Hesperia  — Standalone dual-backend agent (local CLI subscriptions | AWS Bedrock Strands)
+```
+
+### Calypso — Discovery & Grounding (`repo_atlas.calypso`)
+- Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
+- Respects root `.gitignore` patterns and skips hidden/virtual-environment folders.
+- Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
+- Produces a compact (~2–4 KB) JSON grounding packet (`build_llm_context`) containing exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
+
+### Dione — Validation, Linting & State (`repo_atlas.dione`)
+- **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:
+  - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches.
+  - *Quality warnings (enforced under `--strict`):* Missing return path on external actors, `GATE`/`REVIEW` nodes without verdict/feedback paths, unmapped major areas (>10% of lines), overlong labels, and crowded architecture blueprints (>12 nodes, >18 edges, or >4 nodes in one column).
+- **`lint_artifact` (`check-style`):** Deterministically audits HTML/SVG/CSS files for external network assets, forbidden shadows/filters, and off-palette hex colors.
+- **`AtlasBrief` & `AtlasSession`:** Closed 4-field intake (`audience`, `target`, `scope`, `design`) and append-only revision history (`rev-1`, `rev-2`, …) that store declarative refinements instead of patching generated HTML.
+
+### Maia — Editorial Rendering & Design Language (`repo_atlas.maia`)
+- **Design Profiles (`.atlas-design.json`):** Semantic token palettes (`paper`, `surface`, `ink`, `muted`, `accent`, `focus`, `structure`, `danger`), light/dark modes, typography, and layout rules. Built-in presets are `yggdrasil` (default), `parchment`, `claude-editorial`, and `cool-editorial`. Projects can inherit a company profile via `"extends"` and override only accent colors or project title/subtitle.
+- **Six question-driven views:**
+  - *Architect & leadership views:* **Architecture** (landscape 5-column left-to-right diagram with zones, role badges, orthogonal pill-labeled edges, and swatch legend) and **Flow** (shape-carries-type flowchart with ovals, rectangles, decision diamonds, and retry/stop branches).
+  - *Developer views:* **Code Map** (component-to-code overview with capped Foundations), **Areas** (region view: callers, files + docstrings, dependencies), **Health** (tangles, parse errors, large files, apparently unused files), and **Index** (searchable file and import table).
+- **Machine-friendly backup:** `report.md` always emits clean, unadorned Mermaid without theme directives so GitHub, editors, and coding agents can consume it directly.
+
+### Hesperia — Standalone Dual-Backend Agent (`repo_atlas.hesperia`)
+- Orchestrates the closed loop: `get_context` → LLM blueprint generation → `validate_arch --strict` (up to `max_repair_rounds` self-repairs) → `build_atlas` → `check_style` → session persistence → artifact publication.
+- **Local subscription backends (`claude-cli`, `codex-cli`):** Run non-interactively in read-only mode on your existing CLI login while stripping metered API key environment variables.
+- **Hosted AWS backend (`bedrock-strands`):** Lazily imports AWS Strands under the optional `[strands]` extra, authenticates via AWS IAM role or `AWS_PROFILE`, and exposes `agentcore_handler` for Amazon Bedrock AgentCore Runtime.
+
+## Security & Trust Boundaries
+
+1. **Static analysis only:** Target repositories are treated as untrusted input—parsed via `ast`, never imported or executed.
+2. **Untrusted text escaping & CSS injection defense:** All repository paths, labels, docstrings, and profile tokens are validated and HTML-escaped.
+3. **Secret redaction before LLM exposure:** `hesperia.tools.read_repo_file` blocks path traversal, symlinks/reparse points, binary files, and sensitive filenames (`.env`, `*.pem`, `*.key`, `*credentials*`), and redacts AWS keys, Bearer tokens, private key blocks, and API tokens before content reaches any model.
+4. **No static API keys:** Local CLI backends strip metered API key environment variables; the Bedrock backend uses IAM/profiles and refuses `AWS_BEARER_TOKEN_BEDROCK`.
+5. **Safe output publishing:** `LocalDirPublisher` refuses symlinked or hard-linked targets, prevents session-file overwrite collisions, and writes atomically via temporary files and replace.

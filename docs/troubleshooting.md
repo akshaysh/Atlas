@@ -1,0 +1,88 @@
+# Troubleshooting
+
+Common errors and how to resolve them.
+
+---
+
+## PNG files are not generated (only `.svg` files appear)
+
+**Symptom:** Running `atlas <repo> --out ./out --target design-doc` or `atlas export-images` creates `architecture.svg` and `flowchart.svg`, with a notice that PNGs were skipped.
+
+**Cause:** Atlas uses locally installed Microsoft Edge or Google Chrome to rasterize SVGs at 2× retina without external Python dependencies. No browser binary was found in standard paths.
+
+**Resolution:**
+1. Install Microsoft Edge or Google Chrome, **or** point `ATLAS_BROWSER` to an existing Chromium-based binary:
+   ```bash
+   export ATLAS_BROWSER=/path/to/chrome
+   ```
+2. Re-run `atlas export-images <repo> --out ./out --format png`.
+
+---
+
+## `validate-arch --strict` fails with `too-many-nodes`, `too-many-edges`, or `crowded-column`
+
+**Symptom:** `atlas validate-arch <repo> --strict` exits `1` reporting architecture density or column stacking warnings.
+
+**Cause:** Blueprints with more than 12 nodes, more than 18 edges, or more than 4 nodes stacked in one column shrink typography and tangle edges in landscape layouts.
+
+**Resolution:**
+- Group fine-grained classes into **7–11 logical subsystems** in `Architecture` and move step-by-step details into `flow`.
+- Assign explicit integer `"column"` values (`0` through `4`) left-to-right on every architecture node, with at most 4 nodes per column.
+- When running `atlas agent`, the agent automatically receives these warnings and self-repairs on the next round.
+
+---
+
+## `validate-arch` reports `unknown-area` or `unmapped-area`
+
+**Symptom:** Validation fails because a node's `"area"` is not recognized or a major area is missing.
+
+**Cause:** The repository was refactored (an area was renamed or added), or the blueprint invented an area name that does not exist in the AST map.
+
+**Resolution:**
+1. Inspect the exact valid area names:
+   ```bash
+   atlas context <repo> --json
+   ```
+2. Update `"area"` values in `.atlas-arch.json` to match `areas[].name` verbatim (and omit `"area"` on `kind: "external"` nodes).
+
+---
+
+## `atlas agent` fails with `claude` / `codex` authentication or missing binary
+
+**Symptom:** `atlas agent --backend claude-cli` (or `codex-cli`) exits non-zero reporting the program is not in `PATH` or not signed in, even though `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set.
+
+**Cause:** By design, `LocalCLIBackend` strips metered API key environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.) so local runs never silently bill a metered API key instead of your CLI subscription.
+
+**Resolution:**
+1. Install the `claude` or `codex` CLI on an absolute directory in `PATH`.
+2. Sign in to your subscription directly via the CLI (`claude` or `codex`), or pass `--profile <config-dir>` pointing to a signed-in config directory outside the target repository.
+
+---
+
+## `bedrock-strands` fails with `AWS_BEARER_TOKEN_BEDROCK is set` or missing Strands
+
+**Symptom:** `atlas agent --backend bedrock-strands` refuses to run with a static-key or missing-package error.
+
+**Cause:**
+- Static Bedrock bearer tokens (`AWS_BEARER_TOKEN_BEDROCK`) are refused; Atlas requires IAM roles or `AWS_PROFILE`.
+- The optional Strands dependency is not installed in the active environment.
+
+**Resolution:**
+1. Install the optional extra:
+   ```bash
+   pip install ".[strands]"
+   ```
+2. Unset `AWS_BEARER_TOKEN_BEDROCK` and authenticate via `aws sso login --profile <name>` (`export AWS_PROFILE=<name>`) locally, or an IAM execution role on AWS compute.
+
+---
+
+## `read_repo_file` or `LocalDirPublisher` refuses a path
+
+**Symptom:** An agent run or export refuses a file or output directory citing symlinks, reparse points, hard links, sensitive filenames, or session collisions.
+
+**Cause:** Atlas enforces strict filesystem boundaries on untrusted repositories and output directories:
+- `.env`, `*.pem`, `*.key`, `*credentials*`, binary files, and symlinks/reparse points are never read by the agent.
+- `--out` cannot be a symlink or junction, and existing output files cannot be hard-linked outside `--out`.
+- `--session-file` cannot point to a generated artifact filename (such as `atlas-arch.json` or `graph.json`) inside `--out`.
+
+**Resolution:** Use a normal directory for `--out` and a distinct filename such as `--session-file ./out/atlas-session.json`.

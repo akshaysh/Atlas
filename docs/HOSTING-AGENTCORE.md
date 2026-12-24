@@ -1,63 +1,74 @@
-# Running the Atlas agent: local, Bedrock and AgentCore
+# Hosting Atlas on AWS Bedrock & AgentCore
 
-The agent only writes the blueprint of a repository. Atlas checks and renders it in the same
-way for every backend.
+Run the **Hesperia** standalone agent locally on your CLI subscription, locally against Amazon Bedrock via an AWS profile, or hosted on Amazon Bedrock AgentCore Runtime.
 
-| Mode | Backend | Pays and authenticates with | Needs |
+The agent produces only the structured JSON blueprint (`.atlas-arch.json`). **Calypso**, **Dione**, and **Maia** validate and render it identically across every backend.
+
+| Mode | Backend | Authentication / Billing | Requirements |
 | --- | --- | --- | --- |
-| Local subscription | `claude-cli`, `codex-cli` | the login of the command line | `claude` or `codex` in `PATH` |
-| AWS Bedrock | `bedrock-strands` | an IAM role or AWS profile | `repo-atlas[strands]` |
-| AgentCore Runtime | `agentcore_handler` | the execution role of the runtime | `repo-atlas[strands]`, `bedrock-agentcore` |
+| Local subscription | `claude-cli`, `codex-cli` | Logged-in CLI subscription | `claude` or `codex` in `PATH` |
+| AWS Bedrock (CLI / local) | `bedrock-strands` | IAM role or `AWS_PROFILE` | `pip install '.[strands]'` |
+| AgentCore Runtime (hosted) | `agentcore_handler` | Runtime IAM execution role | `pip install '.[strands]'`, `bedrock-agentcore` |
 
-`repo-atlas` itself has no runtime dependencies. No mode takes a static API key.
+Core Atlas has zero mandatory runtime dependencies. No mode accepts static API keys.
 
-## 1. Local subscription
+---
 
-Install Claude Code or Codex, log in once, and run:
+## 1. Local subscription mode
 
-```bash
-atlas agent path/to/repo --out atlas-out --backend claude-cli   # or codex-cli
-```
-
-API keys in the environment are not passed on, so the subscription is used. To improve a
-result, keep a session in the output directory:
+Sign in to Claude Code or Codex once, then run:
 
 ```bash
-atlas agent path/to/repo --out atlas-out --session-file atlas-out/session.json \
-  --feedback "Show the retry loop"
+atlas agent path/to/repo --out ./atlas-out --backend claude-cli   # or codex-cli
 ```
+
+Metered API keys in the environment are stripped automatically so your CLI subscription is used. Keep a session file in the output directory to iterate with feedback:
+
+```bash
+atlas agent path/to/repo --out ./atlas-out \
+  --session-file ./atlas-out/atlas-session.json \
+  --feedback "Show the retry loop between review and build"
+```
+
+---
 
 ## 2. AWS Bedrock with Strands
 
 ```bash
-pip install 'repo-atlas[strands]'      # from a checkout: pip install '.[strands]'
+pip install ".[strands]"
 aws sso login --profile work
 export AWS_PROFILE=work AWS_REGION=us-east-1
-atlas agent path/to/repo --out atlas-out --backend bedrock-strands
+atlas agent path/to/repo --out ./atlas-out --backend bedrock-strands --target design-doc
 ```
 
-On AWS, leave `AWS_PROFILE` unset: the role of the compute is used. The run is refused if
-`AWS_BEARER_TOKEN_BEDROCK`, a Bedrock API key, is set. Do not use long-lived access keys either.
+On AWS compute, leave `AWS_PROFILE` unset so the instance or runtime execution role is used. Runs are refused if `AWS_BEARER_TOKEN_BEDROCK` is set; avoid long-lived static AWS access keys as well.
 
-| Environment | `.atlas-agent.json` | Default |
+### Configuration precedence
+
+`.atlas-agent.json` in the current directory sets defaults; environment variables override it:
+
+| Environment Variable | `.atlas-agent.json` Key | Default |
 | --- | --- | --- |
 | `ATLAS_BACKEND` | `backend` | `claude-cli` |
 | `ATLAS_BEDROCK_MODEL` | `bedrock_model_id` | `us.anthropic.claude-sonnet-4-20250514-v1:0` |
-| `AWS_REGION` | `aws_region` | that of the AWS profile, else the default of Strands |
-| `AWS_PROFILE` | `aws_profile` | the default AWS credential chain |
+| `AWS_REGION` | `aws_region` | AWS profile region, else Strands default |
+| `AWS_PROFILE` | `aws_profile` | Default AWS credential chain |
 
-`.atlas-agent.json` is read from the current directory, and the environment overrides it. It can
-also set `max_file_reads`, `max_repair_rounds` and `timeout_seconds`, the time for each blueprint.
-Set a model that is active and enabled for your account in that region.
+`.atlas-agent.json` can also set `max_file_reads` (default `12`), `max_repair_rounds` (default `3`), and `timeout_seconds` (default `300`).
 
-The role or profile needs to call that model:
+### Minimal IAM policy
+
+Grant the role or profile invoke access to your enabled model or inference profile:
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+    "Action": [
+      "bedrock:InvokeModel",
+      "bedrock:InvokeModelWithResponseStream"
+    ],
     "Resource": [
       "arn:aws:bedrock:*::foundation-model/anthropic.*",
       "arn:aws:bedrock:*:ACCOUNT_ID:inference-profile/us.anthropic.*"
@@ -66,12 +77,13 @@ The role or profile needs to call that model:
 }
 ```
 
-Narrow the resources to the model you use. An id that starts with `us.` is an inference profile:
-it needs the profile and the foundation model in each region that it routes to.
+Narrow `Resource` to the exact model ID you enable. IDs prefixed with `us.` are cross-region inference profiles and require permission on both the inference profile and the underlying foundation model in routed regions.
 
-## 3. AgentCore Runtime
+---
 
-`agentcore_handler` takes and returns JSON-serializable dicts. The entrypoint, `app.py`:
+## 3. Deploying on Bedrock AgentCore Runtime
+
+`agentcore_handler` accepts and returns JSON-serializable dicts. Example `app.py`:
 
 ```python
 from bedrock_agentcore import BedrockAgentCoreApp
@@ -79,13 +91,14 @@ from bedrock_agentcore import BedrockAgentCoreApp
 from repo_atlas.hesperia.strands_backend import agentcore_handler
 
 app = BedrockAgentCoreApp()
-CHECKOUTS = {"shop": "/work/shop"}  # what callers may ask for
+CHECKOUTS = {"payments": "/work/payments"}  # allowlist of mapped checkouts
 
 
 @app.entrypoint
 def invoke(payload):
-    repo_path = CHECKOUTS[payload.pop("repo")]
-    # Clone or update the repository at repo_path here.
+    repo_key = payload.pop("repo")
+    repo_path = CHECKOUTS[repo_key]
+    # Clone or refresh the allowlisted repository at repo_path here.
     return agentcore_handler({**payload, "repo_path": repo_path})
 
 
@@ -93,51 +106,46 @@ if __name__ == "__main__":
     app.run()  # POST /invocations and GET /ping on port 8080
 ```
 
-Do not let callers choose `repo_path`: the agent could then read any directory of the container.
+> **Security:** Never let untrusted callers pass arbitrary `repo_path` values directly—map a logical repository name to a fixed checkout path on the container. In multi-user deployments, bind persisted `session_id` keys to the authenticated caller identity before loading or writing session state.
 
-To deploy:
+### Deployment steps
 
-1. Package `app.py` with `repo-atlas[strands]` and `bedrock-agentcore`, and with git if it clones.
-   Python 3.12 or newer is required.
-2. Give the execution role the policy above, and access to the storage you use. Set `AWS_REGION`
-   and `ATLAS_BEDROCK_MODEL` in the environment of the runtime.
-3. Test it locally with `python app.py` and
-   `curl localhost:8080/invocations -H 'Content-Type: application/json' -d '{"repo": "shop"}'`.
-4. Deploy it with the [AgentCore CLI](https://github.com/aws/agentcore-cli) or your own
-   infrastructure code.
+1. Package `app.py` with `atlas` (`pip install '.[strands]'`), `bedrock-agentcore`, and Python 3.12+ (plus `git` if cloning repositories, and Chromium/Edge if you want 2× PNGs alongside SVGs).
+2. Attach the IAM execution role above (plus S3 / AgentCore Memory permissions for persistence) and set `AWS_REGION` and `ATLAS_BEDROCK_MODEL`.
+3. Test locally with `python app.py` and:
+   ```bash
+   curl localhost:8080/invocations -H "Content-Type: application/json" -d '{"repo": "payments"}'
+   ```
+4. Deploy with the [AgentCore CLI](https://github.com/aws/agentcore-cli) or your infrastructure-as-code pipeline.
 
-### Payload
+### Request payload
 
-| Key | Type | Meaning |
+| Key | Type | Description |
 | --- | --- | --- |
-| `repo_path` | string, required | the directory of the checkout |
-| `brief` | object | `audience`, `target`, `scope`, `design`; default: that of the session, else of the repository |
-| `feedback` | string | what the agent should change |
-| `session_state` | object | that of an earlier result |
-| `design` | string | a preset, or a profile file in the repository; replaces that of the brief |
-| `aws_region`, `bedrock_model_id` | string | replace the settings of the environment |
+| `repo_path` | string (required) | Directory of the repository checkout |
+| `brief` | object | Closed brief (`audience`, `target`, `scope`, `design`) |
+| `feedback` | string | Iterative refinement request |
+| `session_state` | object | Saved `session_state` from a prior response |
+| `design` | string | Preset name or profile JSON path inside the repository |
+| `aws_region`, `bedrock_model_id` | string | Per-request overrides |
 
-Other keys are refused. A key that is `null` counts as missing.
+Unknown keys raise `ValueError`. Failed agent runs raise `AgentRunError`.
 
-### Result
+### Response payload
 
-| Key | Meaning |
+| Key | Description |
 | --- | --- |
-| `session_id`, `rev_id` | the session, and its new revision: `rev-1`, `rev-2`, ... |
-| `valid` | always `true`: a blueprint that is still invalid after the repairs raises an error |
-| `session_state` | the session with its last blueprint, to be stored |
-| `summary` | `project`, `brief`, `warnings` of the blueprint, and `notices` such as missing PNGs |
-| `artifacts` | by name, `{"encoding": "utf-8" or "base64", "content": "..."}` |
+| `session_id`, `rev_id` | Session identifier and sequential revision (`rev-1`, `rev-2`, …) |
+| `valid` | `true` (persistent validation errors raise `AgentRunError`) |
+| `session_state` | Opaque JSON state (including the last blueprint) to persist for follow-up feedback |
+| `summary` | `project`, `brief`, remaining blueprint `warnings`, and `notices` |
+| `artifacts` | Map of filename → `{"encoding": "utf-8" | "base64", "content": "..."}` |
 
-There are always `graph.json`, `report.md`, `report.html` and `atlas-arch.json`. The targets
-`design-doc` and `slides` add SVG figures, and PNG ones if Edge or Chrome is in the container.
+Always includes `graph.json`, `report.md`, `report.html`, and `atlas-arch.json`, plus `architecture.svg`, `flowchart.svg` (and PNGs when Chromium/Edge is present) for `design-doc` and `slides` targets.
 
-`ValueError` stands for an invalid payload, and `AgentRunError` for a failed run.
+### Persisting sessions and artifacts (S3 example)
 
-### Persistence
-
-The handler stores nothing. Keep `session_state` under its `session_id`, in S3 or AgentCore
-Memory, and send it back with the next `feedback`. The repository must then be at the same path.
+`agentcore_handler` is stateless. Store `session_state` and artifacts in S3 or AgentCore Memory, scoped by caller identity in multi-user environments:
 
 ```python
 import base64
@@ -148,13 +156,22 @@ import boto3
 s3 = boto3.client("s3")
 
 
-def store(result, bucket):
-    prefix = f"{result['session_id']}/{result['rev_id']}"
-    s3.put_object(Bucket=bucket, Key=f"{result['session_id']}/session.json",
-                  Body=json.dumps(result["session_state"]).encode())
+def store(result, bucket, caller_id):
+    base = f"{caller_id}/{result['session_id']}"
+    rev_prefix = f"{base}/{result['rev_id']}"
+    s3.put_object(
+        Bucket=bucket,
+        Key=f"{base}/session.json",
+        Body=json.dumps(result["session_state"]).encode("utf-8"),
+    )
     for name, artifact in result["artifacts"].items():
         content = artifact["content"]
-        body = (base64.b64decode(content) if artifact["encoding"] == "base64"
-                else content.encode("utf-8"))
-        s3.put_object(Bucket=bucket, Key=f"{prefix}/{name}", Body=body)
+        body = (
+            base64.b64decode(content)
+            if artifact["encoding"] == "base64"
+            else content.encode("utf-8")
+        )
+        s3.put_object(Bucket=bucket, Key=f"{rev_prefix}/{name}", Body=body)
 ```
+
+For offline integration testing of S3 and session persistence without touching AWS, use [Moto](https://docs.getmoto.org/en/latest/) (`@mock_aws`) alongside a scripted Strands model stub.
