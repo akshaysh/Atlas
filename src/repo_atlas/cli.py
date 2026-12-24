@@ -4,6 +4,7 @@
 and ``check-style`` checks an artifact against one. ``session`` keeps the choices behind
 the reports in a file, so that they can be refined step by step. ``context`` prints what
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
+``export-images`` writes the diagrams as figures for a document or for slides.
 """
 from __future__ import annotations
 
@@ -30,8 +31,21 @@ from repo_atlas.design import (
     weak_contrast,
 )
 from repo_atlas.dione import validate_arch_spec
+from repo_atlas.export import (
+    TARGET_SIZES,
+    THEMES,
+    ExportError,
+    export_static_artifacts,
+    find_headless_browser,
+)
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
-from repo_atlas.render import atlas_profile, render_atlas
+from repo_atlas.render import (
+    AtlasContent,
+    atlas_profile,
+    load_content,
+    render_atlas,
+    render_reports,
+)
 from repo_atlas.session import (
     AtlasSession,
     create_session,
@@ -69,8 +83,7 @@ def _add_brief(parser: argparse.ArgumentParser, default: str) -> None:
                         help=f"who the report is for: {', '.join(AUDIENCES)} "
                              f"(default: {default})")
     parser.add_argument("--target", metavar="TARGET",
-                        help=f"where the atlas is shown: {', '.join(TARGETS)}; kept in the "
-                             "brief, but the reports are the same for every target so far "
+                        help=f"where the atlas is shown: {', '.join(TARGETS)} "
                              f"(default: {default})")
     parser.add_argument("--scope", metavar="SCOPE",
                         help=f"what it is about: {', '.join(SCOPES)} or {_AREA_SCOPE}<name> "
@@ -84,6 +97,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog="Other commands: 'repo-atlas init-profile' writes a starter design profile, "
                "'repo-atlas export-style' writes a profile's CSS and style guide, "
                "'repo-atlas check-style' checks a file against a profile, "
+               "'repo-atlas export-images' writes the diagrams as SVG or PNG figures, "
                "'repo-atlas session' refines the reports step by step, "
                "'repo-atlas context' prints the facts for a blueprint and "
                "'repo-atlas validate-arch' checks one. "
@@ -94,7 +108,10 @@ def _parser() -> argparse.ArgumentParser:
                              "and the words of the system map, and "
                              f"{ARCH_FILENAME} the architecture and flow diagrams")
     parser.add_argument("--out", required=True, metavar="DIR",
-                        help="directory for graph.json, report.md and report.html")
+                        help="directory for graph.json, report.md and report.html; for the "
+                             f"targets {' and '.join(TARGET_SIZES)} also architecture.svg "
+                             "and flowchart.svg, and a PNG of each if Edge or Chrome is "
+                             "installed")
     parser.add_argument("--max-depth", type=_depth, default=4, metavar="N",
                         help="how many calls deep to trace each flow (default: %(default)s)")
     # build_map checks both names: a wrong one is an error in the content, not in the usage.
@@ -149,6 +166,27 @@ def _check_parser() -> argparse.ArgumentParser:
     _add_design(parser, DEFAULT_PRESET)
     parser.add_argument("--json", action="store_true",
                         help="print the violations as a JSON list")
+    return parser
+
+
+def _images_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas export-images",
+        description="Write the architecture and the flow of a repository as standalone "
+                    "figures: architecture.svg and flowchart.svg, and a PNG of each.")
+    parser.add_argument("target_repo", help="directory of the repository to analyze")
+    parser.add_argument("--out", required=True, metavar="DIR", help="directory for the figures")
+    parser.add_argument("--format", choices=("svg", "png"),
+                        help="svg for the SVG files only, png for a PNG of each as well, which "
+                             "needs Edge or Chrome (default: png if --target or the brief names "
+                             "a target for figures and a browser is installed, else svg)")
+    parser.add_argument("--target", choices=tuple(TARGET_SIZES),
+                        help="what the figures are sized for (default: that of the "
+                             f"repository's {BRIEF_FILENAME}, else design-doc)")
+    parser.add_argument("--theme", choices=THEMES, default=THEMES[0],
+                        help="colors of the figures (default: %(default)s)")
+    _add_design(parser, f"that of the brief, else the repository's {PROFILE_FILENAME}, "
+                        f"else {DEFAULT_PRESET}")
     return parser
 
 
@@ -288,16 +326,61 @@ def _analyze(args: argparse.Namespace) -> int:
     try:
         brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
         profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
-        graph, reports = render_atlas(repo, brief=brief, profile=profile,
-                                      max_depth=args.max_depth, detail=args.detail,
-                                      expand=args.expand)
+        content = load_content(repo, brief=brief, max_depth=args.max_depth,
+                               detail=args.detail, expand=args.expand)
+        files: dict[str, str | bytes] = {**render_reports(content, profile)}
+        if brief.target in TARGET_SIZES:
+            files |= _figures(content, profile)
     except ValueError as error:
         return _fail(_printable(error))  # it may quote names from the repository
     _warn_contrast(profile)
-    files: dict[str, str | bytes] = {**reports}
     if args.gif:
+        graph = content.graph
         files["architecture.gif"] = render_architecture_gif(graph, profile=profile)
         files["flow.gif"] = render_flow_gif(graph, profile=profile)
+    return _write(Path(args.out), files)
+
+
+def _figures(content: AtlasContent, profile: DesignProfile, *, theme: str = THEMES[0],
+             png: bool = True) -> dict[str, bytes]:
+    """The figures of ``content``; only the SVG files, with a notice, if no PNG can be made."""
+    def export(*formats: str, browser: Path | None = None) -> dict[str, bytes]:
+        return export_static_artifacts(
+            content.graph, content.system_map, profile=profile, brief=content.brief,
+            arch_spec=content.arch_spec, views=content.views, theme=theme, formats=formats,
+            browser=browser)
+
+    if not png:
+        return export("svg")
+    browser = find_headless_browser()
+    if browser is None:
+        reason = ("no Edge or Chrome was found; install one or set ATLAS_BROWSER to the path "
+                  "of its program")
+    else:
+        try:
+            return export("svg", "png", browser=browser)
+        except ExportError as error:
+            reason = str(error)
+    print(f"repo-atlas: notice: only SVG figures, no PNG: {_printable(reason)}", file=sys.stderr)
+    return export("svg")
+
+
+def _export_images(args: argparse.Namespace) -> int:
+    if not args.target_repo or not Path(args.target_repo).is_dir():
+        return _fail(f"target is not a directory: {args.target_repo!r}")
+    if not args.out:
+        return _fail("--out must not be empty")
+    repo = Path(args.target_repo)
+    try:
+        brief = load_brief(repo_root=repo)
+        if args.target is not None:
+            brief = replace(brief, target=args.target)
+        profile = atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
+        png = brief.target in TARGET_SIZES if args.format is None else args.format == "png"
+        files = _figures(load_content(repo, brief=brief), profile, theme=args.theme, png=png)
+    except (ValueError, ExportError) as error:
+        return _fail(_printable(error))
+    _warn_contrast(profile)
     return _write(Path(args.out), files)
 
 
@@ -540,6 +623,7 @@ def _session(args: argparse.Namespace) -> int:
 _COMMANDS = {
     "init-profile": (_init_parser, _init_profile),
     "export-style": (_export_parser, _export_style),
+    "export-images": (_images_parser, _export_images),
     "check-style": (_check_parser, _check_style),
     "session": (_session_parser, _session),
     "context": (_context_parser, _context),
