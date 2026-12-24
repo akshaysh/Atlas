@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="216" viewBox="-99.5 0 1200 216" role="img" aria-label="Architecture">
+<style>
+.canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
+.canvas-card .d-title { font-size: 15px; font-weight: 600; }
+.canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
+.canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; stroke-width: 1.25; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; stroke-width: 2; }
+.canvas-card .d-focal text { fill: #14202a; }
+.canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-head { fill: #8c6a33; }
+.canvas-card .d-strong .d-line { stroke-width: 2.25; }
+.canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
+.canvas-card .d-change .d-line { stroke: #2c6a70; }
+.canvas-card .d-change .d-head { fill: #2c6a70; }
+.canvas-card .d-danger .d-line { stroke: #883e35; }
+.canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .a-zone { fill: #e8e5da; stroke: #7d7663; stroke-width: 1; stroke-dasharray: 3 4; }
+.canvas-card .a-zone-label { font: 600 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; letter-spacing: 0.08em; fill: #4f5a5e; }
+.canvas-card .a-badge { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
+.canvas-card .a-entry .d-box { stroke: #14202a; }
+.canvas-card .a-store .d-box { fill: #e8e5da; stroke: #8c6a33; }
+.canvas-card .a-external .d-box { fill: #f2f0e8; stroke: #8c6a33; stroke-dasharray: 5 4; }
+</style>
+<rect x="-99.5" y="0" width="1200" height="216" fill="#f2f0e8"/>
+<rect class="a-zone" x="737" y="40" width="240" height="136" rx="4"/><text class="a-zone-label" x="753" y="60">SUBSYSTEMS</text>
+<g class="d-primary"><title>From Entry points to hesperia: 2 imports</title><path class="d-line" d="M248 108L385 108"/><path class="d-head" d="M393 108L385 104L385 112z"/><rect class="d-pill" x="292" y="100" width="73" height="16" rx="8"/><text class="d-mono" x="328.5" y="112" text-anchor="middle">2 imports</text></g>
+<g class="d-primary"><title>From hesperia to Shared files: 27 imports</title><path class="d-line" d="M601 108L629 108L629 116L745 116"/><path class="d-head" d="M753 116L745 112L745 120z"/><rect class="d-pill" x="645" y="108" width="80" height="16" rx="8"/><text class="d-mono" x="685" y="120" text-anchor="middle">27 imports</text></g>
+<g class="a-entry"><title>Entry points: 2 files, 901 lines</title><rect class="d-box" x="40" y="64" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="76" width="47" height="16" rx="2"/><text class="d-mono" x="77.5" y="88" text-anchor="middle">ENTRY</text><text class="d-mono" x="234" y="88" text-anchor="end">01</text><text class="d-title" x="54" y="115">Entry points</text><text class="d-sub" x="54" y="135">2 files, 901 lines</text></g>
+<g class="d-focal"><title>hesperia: 7 files, 1,688 lines</title><rect class="d-box" x="393" y="64" width="208" height="88" rx="4"/><rect class="a-badge" x="407" y="76" width="40" height="16" rx="2"/><text class="d-mono" x="427" y="88" text-anchor="middle">CORE</text><text class="d-mono" x="587" y="88" text-anchor="end">02</text><text class="d-title" x="407" y="115">hesperia</text><text class="d-sub" x="407" y="135">7 files, 1,688 lines</text></g>
+<g class="a-service"><title>Shared files: 18 files, 10,679 lines</title><rect class="d-box" x="753" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="767" y="84" width="40" height="16" rx="2"/><text class="d-mono" x="787" y="96" text-anchor="middle">AREA</text><text class="d-mono" x="947" y="96" text-anchor="end">03</text><text class="d-title" x="767" y="123">Shared files</text><text class="d-sub" x="767" y="143">18 files, 10,679 lines</text></g>
+</svg>

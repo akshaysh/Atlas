@@ -5,150 +5,196 @@
   </picture>
 </p>
 
-# How-To Guides
+# How-to guides
 
-Goal-oriented procedures for common Atlas workflows.
+One recipe for each task. To learn Atlas from the start, read [Using Atlas](using-atlas.md).
+
+- [Make images for docs and slides](#make-images-for-docs-and-slides)
+- [Make a version for leadership or for maintainers](#make-a-version-for-leadership-or-for-maintainers)
+- [Use one company style](#use-one-company-style)
+- [Improve a diagram with an agent](#improve-a-diagram-with-an-agent)
+- [Rename areas and leave files out, without AI](#rename-areas-and-leave-files-out-without-ai)
+- [Import a Mermaid flowchart](#import-a-mermaid-flowchart)
+- [Check the blueprint in CI](#check-the-blueprint-in-ci)
+
+The commands work the same in Bash and PowerShell. To break a long command over several lines, end a line with `\` in Bash or with a backtick in PowerShell.
 
 ---
 
-## Standardize diagrams with a design profile
+## Make images for docs and slides
 
-Use a shared company profile so every repository and AI-generated diagram uses the same visual family.
+With the report:
 
-1. Create a starter profile file:
+```bash
+atlas path/to/repo --out ./out --target design-doc
+```
+
+Images only:
+
+```bash
+atlas export-images path/to/repo --out ./out --target slides --format png
+```
+
+You get `architecture` and `flowchart`, each as `.svg` and `.png`. `design-doc` makes them 1200 px wide and `slides` 1600 × 900; the PNGs have twice as many pixels, so they stay sharp. For dark images, add `--theme dark` to `export-images`.
+
+PNG and JPEG need Microsoft Edge or Google Chrome. Without one, you get the SVG files and a notice.
+
+---
+
+## Make a version for leadership or for maintainers
+
+| Reader | Option | Shows |
+| --- | --- | --- |
+| Leadership | `--audience executive` | Architecture, Flow and Health only |
+| Architects *(default)* | `--audience architect` | All six tabs |
+| Maintainers | `--audience maintainer --scope full-repo` | All tabs, with module names, imports, tests and docs |
+
+```bash
+atlas path/to/repo --out ./out-exec --audience executive
+```
+
+---
+
+## Use one company style
+
+1. Create a profile and edit its colors, fonts and `brand`:
    ```bash
-   atlas init-profile ./company-design.json --name company-standard --extends yggdrasil
+   atlas init-profile ./company-design.json --name company --extends yggdrasil
    ```
-2. Edit `./company-design.json` to customize your light/dark accent colors, typography, and `brand.label` / `brand.subtitle`.
-3. In any project repository, create `.atlas-design.json` that inherits the company profile:
+2. **Copy** the file into each repository, for example to `design/company.json`. A path outside of the repository, such as `../company-design.json`, works on your machine but fails in CI, where only the repository is checked out.
+3. Add `.atlas-design.json` to each repository:
    ```json
    {
      "schema_version": 2,
      "name": "payments-service",
-     "extends": "../company-design.json",
-     "brand": {
-       "label": "Payments Service",
-       "subtitle": "Checkout ledger and settlement API"
-     }
+     "extends": "design/company.json",
+     "brand": { "label": "Payments", "subtitle": "Checkout and settlement" }
    }
    ```
-4. Export a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) so other tools or agents follow the same tokens:
+4. Make the report, then check it. `check-style` does not look for the repository's profile, so name it:
    ```bash
-   atlas export-style --out ./style-kit --design ./company-design.json
+   atlas . --out ./out
+   atlas check-style ./out/report.html --design .atlas-design.json
    ```
-5. Audit any HTML, SVG, or CSS artifact against the profile:
-   ```bash
-   atlas check-style ./artifact.html --design ./company-design.json
-   ```
+
+To give the style to other tools, `atlas export-style --out ./style-kit --design ./company-design.json` writes CSS variables, a style guide and the full profile.
 
 ---
 
-## Export 2× PNG and SVG figures for design docs or slides
+## Improve a diagram with an agent
 
-Atlas sizes figures specifically for document columns (`1200px` wide) or presentation decks (`1600×900`, `16:9`) in light mode by default.
+Read the [privacy note](quickstart.md#3-get-a-real-architecture-diagram) first.
 
-1. Generate standalone figures alongside the HTML report:
-   ```bash
-   atlas path/to/repo --out ./doc-out --target design-doc
-   ```
-   Or export figures only:
-   ```bash
-   atlas export-images path/to/repo --out ./slides-out --target slides --format png
-   ```
-2. Insert `architecture.png` and `flowchart.png` into Confluence, Notion, Google Docs, or PowerPoint, or embed `architecture.svg` and `flowchart.svg` directly in Markdown/HTML.
-3. *(Optional)* Export dark-theme figures with `--theme dark`.
-
-> **Note:** PNG rasterization uses locally installed Microsoft Edge or Google Chrome (no extra Python packages). If no browser is installed, Atlas writes the standalone `.svg` files and prints a non-fatal notice.
-
----
-
-## Tailor output for executive vs. developer audiences
-
-Use `--audience` (or `.atlas-brief.json`) to control tab visibility and detail density:
-
-- **Executive / leadership** (`Architecture`, `Flow`, and `Health` only—no developer code noise):
-  ```bash
-  atlas path/to/repo --out ./exec-out --audience executive --target design-doc
-  ```
-- **Architect** *(default)* — all 6 tabs (`Architecture`, `Flow`, `Code Map`, `Areas`, `Health`, `Index`):
-  ```bash
-  atlas path/to/repo --out ./arch-out --audience architect
-  ```
-- **Maintainer** — all 6 tabs with full module names and import lists:
-  ```bash
-  atlas path/to/repo --out ./maint-out --audience maintainer --scope full-repo
-  ```
-
----
-
-## Iterate on diagrams with sessions
-
-Use a session file to refine framing, audience, exclusions, area names, or architecture feedback without ever hand-editing `report.html`.
-
-### With the standalone agent (`atlas agent`)
-1. Run an initial session:
+1. Run the agent, and keep the session file in the `--out` directory, so that the next run improves the last blueprint:
    ```bash
    atlas agent path/to/repo --out ./out --session-file ./out/session.json --target design-doc
    ```
-2. Iterate with natural-language feedback:
+2. Say what to change:
    ```bash
-   atlas agent path/to/repo --out ./out --session-file ./out/session.json \
-     --feedback "Group storage and safety into one zone and emphasize the approval gate"
+   atlas agent path/to/repo --out ./out --session-file ./out/session.json --feedback "Put storage and safety in one zone"
    ```
-3. When satisfied, pass `--write-blueprint` to save `.atlas-arch.json` into the repository, or export brief settings with `atlas session export`.
-
-### Without an LLM (`atlas session`)
-1. Start a deterministic session:
-   ```bash
-   atlas session start path/to/repo --out ./out --session-file ./out/session.json
-   ```
-2. Apply declarative refinements:
-   ```bash
-   atlas session refine ./out/session.json \
-     --feedback "Focus on core orchestration" \
-     --audience executive \
-     --rename "Other=Core utilities" \
-     --out ./out
-   ```
-3. Promote the finalized settings into the repository (`.atlas-brief.json`):
-   ```bash
-   atlas session export ./out/session.json --repo path/to/repo
-   ```
+3. Copy `out/atlas-arch.json` to `.atlas-arch.json` in the repository. (`--write-blueprint` does this as part of a run, and replaces an existing file.)
 
 ---
 
-## Import an existing Mermaid flowchart into Atlas
+## Rename areas and leave files out, without AI
 
-Convert a standard Mermaid `flowchart LR` or `flowchart TD` diagram into a validated `.atlas-arch.json` so it renders in your design profile:
-
-1. Convert the Mermaid file:
+1. Start a session. The command fails if the session file already exists.
    ```bash
-   atlas import-mermaid ./existing-diagram.mmd --out path/to/repo/.atlas-arch.json --mode auto
+   atlas session start path/to/repo --out ./out
    ```
-   Use `--mode arch` to force an architecture blueprint or `--mode flow` to force a flowchart.
-2. Validate the imported blueprint against the repository's AST:
+2. Look up the names of the areas:
+   ```bash
+   atlas context path/to/repo
+   ```
+3. Change what you need. Replace `Shared files` and `Checkout` with names from your own list:
+   ```bash
+   atlas session refine ./out/atlas-session.json --out ./out --feedback "Clearer names" --rename "Shared files=Core utilities" --focus "Checkout" --exclude scripts/
+   ```
+   `--feedback` is required, but here it is **only a note** that says why. The other options make the changes.
+4. Save the audience, target, scope and design into the repository as `.atlas-brief.json`:
+   ```bash
+   atlas session export ./out/atlas-session.json --repo path/to/repo
+   ```
+   Renames, the focus and excluded files stay in the session. For lasting names use [`.atlas-areas.json`](file-formats.md#areas-atlas-areasjson), and for a lasting focus use [`.atlas-story.json`](file-formats.md#story-atlas-storyjson).
+
+---
+
+## Import a Mermaid flowchart
+
+1. Convert it. This replaces an existing `.atlas-arch.json`:
+   ```bash
+   atlas import-mermaid ./diagram.mmd --out path/to/repo/.atlas-arch.json
+   ```
+   Atlas decides whether it is an architecture or a flow. To choose yourself, add `--mode arch` or `--mode flow`.
+2. **Connect the boxes to your code.** Mermaid does not say which code a box stands for, so `validate-arch --strict` reports `unmapped-area` until you do. List the area names:
+   ```bash
+   atlas context path/to/repo
+   ```
+   Then add an `area` to each box in `.atlas-arch.json`, and mark people and outside systems as `external`:
+   ```json
+   { "id": "U", "title": "User", "kind": "external", "badge": "EXT" },
+   { "id": "C", "title": "Checkout", "area": "Checkout" }
+   ```
+3. Check it, and fix what is reported:
    ```bash
    atlas validate-arch path/to/repo --strict
    ```
-3. Render the updated atlas:
+4. Make the report:
    ```bash
-   atlas path/to/repo --out ./out --target design-doc
+   atlas path/to/repo --out ./out
    ```
+
+A flow alone does not pass `--strict`, because no box stands for your large areas. Add architecture `nodes` as well.
 
 ---
 
-## Add a zero-LLM architecture drift gate to CI
+## Check the blueprint in CI
 
-Once `.atlas-arch.json` (and optionally `.atlas-brief.json` and `.atlas-design.json`) is committed to a repository, CI can verify that refactoring has not broken architecture links or brand compliance without calling any LLM:
+Commit `.atlas-arch.json`, then save this as `.github/workflows/atlas.yml`. It uses no AI and needs no secrets.
 
-```bash
-# 1. Fail CI if the blueprint no longer matches the code, such as after an area was renamed
-atlas validate-arch . --strict
+```yaml
+name: Atlas
 
-# 2. Rebuild deterministic HTML, Mermaid, and SVG figures
-atlas . --out ./dist/atlas --target design-doc
+on:
+  pull_request:
+  push:
+    branches: [main]
 
-# 3. Fail CI if the rendered HTML violates the design profile.
-# Leave out --design if the repository has no .atlas-design.json.
-atlas check-style ./dist/atlas/report.html --design .atlas-design.json
+permissions:
+  contents: read
+
+jobs:
+  atlas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Replace main with a commit hash, so that an update of Atlas cannot surprise you.
+      - name: Install Atlas
+        run: pip install "git+https://github.com/akshaysh/Atlas.git@main"
+
+      - name: Check the blueprint against the code
+        run: atlas validate-arch . --strict
+
+      - name: Make the report
+        run: atlas . --out atlas-out --target design-doc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas
+          path: atlas-out
 ```
+
+To check the style as well, add this step. Leave out `--design` if you have no `.atlas-design.json`.
+
+```yaml
+      - name: Check the style
+        run: atlas check-style atlas-out/report.html --design .atlas-design.json
+```
+
+When the check fails, see [what each message means](file-formats.md#what-the-check-reports).

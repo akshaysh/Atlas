@@ -1,0 +1,22 @@
+{
+  "scope": "repo_atlas",
+  "areas": [
+    { "name": "Command line", "paths": ["cli.py", "__main__.py"] },
+    { "name": "Agent", "paths": ["hesperia/"] },
+    {
+      "name": "Static analysis",
+      "paths": ["calypso.py", "analyzer.py", "models.py", "system_map.py", "views.py", "mermaid_import.py"]
+    },
+    {
+      "name": "Checks and sessions",
+      "paths": ["dione.py", "style_lint.py", "brief.py", "session.py"]
+    },
+    {
+      "name": "Rendering",
+      "paths": [
+        "maia.py", "design.py", "render.py", "arch_view.py", "flow_view.py", "map_view.py",
+        "export.py", "assets.py"
+      ]
+    }
+  ]
+}

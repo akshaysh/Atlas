@@ -7,7 +7,7 @@
 
 # CLI & API Reference
 
-Factual reference for Atlas commands, configuration files, environment variables, and Python facades. Both `atlas` and `repo-atlas` invoke the same CLI entrypoint (`repo_atlas.cli:main`).
+Every command, option, environment variable and Python function. For guidance, see [Using Atlas](using-atlas.md). Both `atlas` and `repo-atlas` invoke the same CLI entrypoint (`repo_atlas.cli:main`).
 
 ---
 
@@ -32,13 +32,13 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 ---
 
 ### `atlas agent <target_repo> --out <dir>`
-Run the standalone **Hesperia** agent: builds AST context, evaluates key files with an LLM, self-repairs the JSON blueprint against `validate-arch --strict`, renders artifacts, verifies `check-style`, publishes outputs, and then saves session state.
+Have an AI agent write the blueprint. It sends source code to the model provider; see [what each backend protects](architecture.md#security--trust-boundaries). The command builds the facts about the repository, has the model read key files and write a blueprint, checks and repairs it, renders the reports, checks their style, writes them, and then saves the session.
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
 | `--out DIR` | path (required) | — | Output directory (must not be a symlink/junction) |
 | `--backend` | `claude-cli`, `codex-cli`, `bedrock-strands` | config/env or `claude-cli` | LLM backend runtime |
-| `--profile DIR` | path | config/env | Local CLI config dir (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`, must be outside repo) |
+| `--profile DIR` | path | config/env | Login folder of the Claude or Codex CLI (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`), outside the repository. Not a design profile: that is `--design`. |
 | `--audience`, `--target`, `--scope`, `--design` | same as main command | session → brief → defaults | Closed brief overrides |
 | `--session-file PATH` | JSON path | none | Persists/resumes `AtlasSession` revisions (must not collide with output artifact names) |
 | `--feedback TEXT` | string | none | Refinement instructions applied to the blueprint/session |
@@ -48,12 +48,12 @@ Run the standalone **Hesperia** agent: builds AST context, evaluates key files w
 ---
 
 ### `atlas context <target_repo> [--json]`
-Print the compact **Calypso** AST grounding packet (project info, valid area names, top connections, production entrypoints, external signals, and `arch_schema()`).
+Print the facts for writing a blueprint: the project, area names, top connections, entrypoints and external signals. `--json` prints more detail and the JSON Schema of the blueprint.
 
 ### `atlas validate-arch <target_repo> [--arch FILE] [--strict] [--json]`
-Validate an `.atlas-arch.json` blueprint against the repository's AST via **Dione**. Exits `0` if valid, `1` if invalid.
+Validate an `.atlas-arch.json` blueprint against the code. Exits `0` if valid, `1` if invalid.
 - `--arch FILE`: Blueprint file to check (default: `<target_repo>/.atlas-arch.json`).
-- `--strict`: Treat quality warnings (`missing-return-path`, `gate-without-verdict`, `unmapped-area`, `unbacked-edge`, `too-many-nodes`, `too-many-edges`, `crowded-column`, `long-label`, `long-subtitle`) as exit `1`.
+- `--strict`: Exit `1` for warnings too. [All rules and how to fix them](file-formats.md#what-the-check-reports)
 
 ### `atlas export-images <target_repo> --out <dir>`
 Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG images when Edge or Chrome is installed).
@@ -72,10 +72,10 @@ Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`
 Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`. Exits `0` on 0 violations, `1` otherwise.
 
 ### `atlas import-mermaid <file.mmd> [--out PATH] [--mode auto|arch|flow]`
-Convert a standard Mermaid `flowchart` / `graph` file into a validated `.atlas-arch.json` blueprint.
+Convert a standard Mermaid `flowchart` / `graph` file into a blueprint. The boxes are not connected to areas of the code yet; [how to do that](how-to-guides.md#import-a-mermaid-flowchart).
 
 ### `atlas session <start|refine|export>`
-Manage deterministic, zero-LLM refinement sessions. For the targets `design-doc` and `slides`, `start` and `refine` also write the figures:
+Change a report step by step, without AI. `--feedback` is only kept as a note; the other options change the report. For the targets `design-doc` and `slides`, `start` and `refine` also write the figures:
 - `atlas session start <repo> --out <dir> [--session-file PATH] [--audience ...] [--target ...] [--scope ...] [--design ...]`
 - `atlas session refine <session_file> --feedback TEXT --out <dir> [--audience ...] [--target ...] [--scope ...] [--design ...] [--exclude PATH] [--rename OLD=NEW] [--focus AREA]`
 - `atlas session export <session_file> --repo <dir>`
@@ -84,15 +84,15 @@ Manage deterministic, zero-LLM refinement sessions. For the targets `design-doc`
 
 ## Repository & Working-Directory Configuration Files
 
-All files are optional. The first five are auto-discovered at the target repository root; `.atlas-agent.json` is auto-discovered in the **current working directory**:
+All files are optional. [File formats](file-formats.md) explains each, with examples. The first five are auto-discovered at the target repository root; `.atlas-agent.json` is auto-discovered in the **current working directory**:
 
 | File | Location | Purpose |
 | --- | --- | --- |
 | `.atlas-brief.json` | Target repo root | Default closed brief (`audience`, `target`, `scope`, `design`) |
 | `.atlas-design.json` | Target repo root | Project or company visual design profile (supports `"extends"`) |
-| `.atlas-arch.json` | Target repo root | Curated or agent-authored Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
+| `.atlas-arch.json` | Target repo root | Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
 | `.atlas-areas.json` | Target repo root | Optional manual grouping of repository paths into named Code Map areas |
-| `.atlas-story.json` | Target repo root | Optional subject title, one-sentence summary, band labels, and named routes |
+| `.atlas-story.json` | Target repo root | Title, one-sentence summary, the rows and roles on the Code Map, and simple steps for the Flow tab |
 | `.atlas-agent.json` | Current working directory | Default Hesperia agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
 
 ---
@@ -101,22 +101,29 @@ All files are optional. The first five are auto-discovered at the target reposit
 
 | Variable | Used By | Purpose |
 | --- | --- | --- |
-| `ATLAS_BACKEND` | `Hesperia` | Overrides `backend` (`claude-cli`, `codex-cli`, `bedrock-strands`) |
-| `ATLAS_PROFILE` | `Hesperia` | Overrides local CLI config directory (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`) |
-| `ATLAS_BEDROCK_MODEL` | `Hesperia` | Overrides Amazon Bedrock model / inference profile ID |
-| `AWS_REGION` | `Hesperia` | AWS region for `bedrock-strands` |
-| `AWS_PROFILE` | `Hesperia` | Local AWS profile for `bedrock-strands` (leave unset on AWS compute) |
-| `ATLAS_BROWSER` | `Maia` | Explicit path to Microsoft Edge or Google Chrome binary for PNG rasterization |
+| `ATLAS_BACKEND` | `atlas agent` | Overrides `backend` (`claude-cli`, `codex-cli`, `bedrock-strands`) |
+| `ATLAS_PROFILE` | `atlas agent` | Overrides local CLI config directory (`CLAUDE_CONFIG_DIR` / `CODEX_HOME`) |
+| `ATLAS_BEDROCK_MODEL` | `atlas agent` | Overrides Amazon Bedrock model / inference profile ID |
+| `AWS_REGION` | `atlas agent` | AWS region for `bedrock-strands` |
+| `AWS_PROFILE` | `atlas agent` | Local AWS profile for `bedrock-strands` (leave unset on AWS compute) |
+| `ATLAS_BROWSER` | PNG and JPEG images | Explicit path to Microsoft Edge or Google Chrome binary for PNG rasterization |
 
 ---
 
 ## Python Facade APIs
 
-All core facades are pure Python (no `print()`, `input()`, or `sys.exit()`):
+Import from these four modules. They never print, ask for input or exit. [What each one does](architecture.md#the-four-subsystems-children-of-atlas)
+
+```python
+from repo_atlas.maia import build_atlas
+
+files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "report.html": ...}
+```
+
 
 | Facade | Key Exports |
 | --- | --- |
 | `repo_atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid` |
-| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file` |
+| `repo_atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
 | `repo_atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
-| `repo_atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError` (`StrandsBedrockBackend` and `agentcore_handler` in `repo_atlas.hesperia.strands_backend`) |
+| `repo_atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `repo_atlas.hesperia.strands_backend`) |

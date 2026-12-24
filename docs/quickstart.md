@@ -7,90 +7,65 @@
 
 # Quickstart
 
-Generate a 6-tab interactive architecture atlas and 2× PNG figures for any Python repository in a few minutes.
-
-## Before you begin
-
-- Install **Python 3.12+**.
-- Clone or check out Atlas locally.
-- *(Optional)* For standalone AI blueprint generation (`atlas agent`), sign in to the `claude` or `codex` CLI locally, or configure an AWS profile for Bedrock.
+Make your first report in a few minutes. You need Python 3.12 or newer and any Python repository.
 
 ## 1. Install Atlas
 
-From the root of the Atlas repository:
-
 ```bash
+git clone https://github.com/akshaysh/Atlas.git
+cd Atlas
 pip install -e .
-```
-
-Verify the installation:
-
-```bash
 atlas --version
 ```
 
-## 2. Generate a zero-config atlas
-
-Point Atlas at any Python repository:
+## 2. Make a report
 
 ```bash
 atlas path/to/your-repo --out ./atlas-out
 ```
 
-Atlas writes three files to `./atlas-out`:
+Atlas only reads your repository. It writes three files to `./atlas-out`:
 
-- `report.html` — self-contained offline 6-tab viewer (`Architecture`, `Flow`, `Code Map`, `Areas`, `Health`, `Index`)
-- `report.md` — clean, unadorned Mermaid diagrams for Markdown viewers and coding agents
-- `graph.json` — deterministic static AST graph
+- `report.html`: the report, one file that works offline
+- `report.md`: the same diagrams as Mermaid, for GitHub, editors and coding agents
+- `graph.json`: every module, import and entrypoint, for scripts
 
-Open `./atlas-out/report.html` in a browser. Click any internal card in **Architecture** or **Code Map** to jump directly to its files and callers in **Areas**.
+Open `report.html` in a browser. Click a box in **Architecture** or **Code Map** to see its files and who uses them.
 
-## 3. Generate executive Architecture and Flow diagrams with the agent
+The Architecture diagram is simple at this point, because it is drawn from imports alone. The next step improves it.
 
-Static AST analysis captures imports and file structure, while the standalone agent (**Hesperia**) reads key files to capture external actors, isolation boundaries, decision gates, and retry loops.
+## 3. Get a real architecture diagram
 
-Run the agent using your local Claude or Codex subscription (API keys in your environment are stripped automatically):
+A **blueprint** tells Atlas what the parts of your system do. Claude Code or Codex can write one for you. Sign in to its command line first.
 
-```bash
-atlas agent path/to/your-repo \
-  --out ./atlas-out \
-  --backend claude-cli \
-  --target design-doc \
-  --session-file ./atlas-out/session.json
-```
-
-Atlas automatically:
-1. Builds a compact AST grounding packet (`Calypso`).
-2. Evaluates key files and drafts a structured JSON blueprint (`Hesperia`).
-3. Validates AST grounding, density limits, and decision branches (`Dione`), self-repairing if needed.
-4. Renders `report.html`, `report.md`, `architecture.svg`, `flowchart.svg`, and 2× `architecture.png` / `flowchart.png` (`Maia`).
-5. Verifies zero design-language violations (`check-style`).
-
-## 4. Refine the output with feedback
-
-Never edit `report.html` directly. Pass feedback to the saved session so Atlas updates the declarative blueprint and re-renders cleanly:
+> **Privacy:** the command line reads your files directly and sends what it reads to the provider. Secrets in those files are **not** redacted. Do not use this step on a checkout that holds secrets.
 
 ```bash
-atlas agent path/to/your-repo \
-  --out ./atlas-out \
-  --backend claude-cli \
-  --target design-doc \
-  --session-file ./atlas-out/session.json \
-  --feedback "Show the retry loop between review and build"
+atlas agent path/to/your-repo --out ./atlas-out --backend claude-cli --session-file ./atlas-out/session.json
 ```
 
-## 5. Verify style compliance
+Use `--backend codex-cli` for Codex. API keys in your environment are ignored, so your subscription is used. Atlas checks the blueprint against your code, asks for repairs if needed, and writes the report again.
 
-Check any generated HTML or SVG artifact against a design profile. The default is `yggdrasil`; if the report uses another one, name it with `--design`:
+To write a blueprint yourself, see [File formats](file-formats.md#blueprint-atlas-archjson).
+
+## 4. Ask for a change
+
+Do not edit `report.html`: the next run replaces it. Say what to change instead:
 
 ```bash
-atlas check-style ./atlas-out/report.html
+atlas agent path/to/your-repo --out ./atlas-out --backend claude-cli --session-file ./atlas-out/session.json --feedback "Show the retry loop between review and build"
 ```
 
-A clean artifact exits with status `0`.
+## 5. Keep the blueprint
 
-## Next steps
+Copy the finished blueprint into your repository and commit it. From then on, plain `atlas` uses it, with no AI:
 
-- Create a shared company or project visual profile: [How-To Guides](how-to-guides.md#standardize-diagrams-with-a-design-profile).
-- Learn how the four subsystems work together: [Architecture & Concepts](architecture.md).
-- Deploy Atlas on AWS Bedrock and AgentCore: [Hosting on AWS Bedrock & AgentCore](HOSTING-AGENTCORE.md).
+```bash
+cp ./atlas-out/atlas-arch.json path/to/your-repo/.atlas-arch.json
+atlas path/to/your-repo --out ./atlas-out
+```
+
+## Next
+
+- [Using Atlas](using-atlas.md): read the report, make images, and keep diagrams up to date
+- [How-to guides](how-to-guides.md): company styles, Mermaid import, CI

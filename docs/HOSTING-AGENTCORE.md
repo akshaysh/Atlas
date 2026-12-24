@@ -7,9 +7,11 @@
 
 # Hosting Atlas on AWS Bedrock & AgentCore
 
-Run the **Hesperia** standalone agent locally on your CLI subscription, locally against Amazon Bedrock via an AWS profile, or hosted on Amazon Bedrock AgentCore Runtime.
+Run `atlas agent` with your Claude or Codex subscription, with Amazon Bedrock, or hosted on Amazon Bedrock AgentCore Runtime.
 
-The agent produces only the structured JSON blueprint (`.atlas-arch.json`). **Calypso**, **Dione**, and **Maia** validate and render it identically across every backend.
+The model writes only the [blueprint](file-formats.md#blueprint-atlas-archjson). Atlas checks and draws it the same way for every backend.
+
+> **Privacy:** every mode sends source code to a model. Only `bedrock-strands` redacts known kinds of secrets in the files it reads; the local command lines do not. [Details](architecture.md#security--trust-boundaries)
 
 | Mode | Backend | Authentication / Billing | Requirements |
 | --- | --- | --- | --- |

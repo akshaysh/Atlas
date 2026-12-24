@@ -7,7 +7,39 @@
 
 # Troubleshooting
 
-Common errors and how to resolve them.
+Common errors and how to fix them. For any other message of `validate-arch`, see [what the check reports](file-formats.md#what-the-check-reports).
+
+---
+
+## The Architecture tab is too simple, or ignores the agent's blueprint
+
+**Cause:** Without `.atlas-arch.json` in the repository, Atlas draws only what the imports show. `atlas agent` writes its blueprint to the `--out` directory, where plain `atlas` does not look.
+
+**Resolution:** Copy `<out>/atlas-arch.json` to `<repo>/.atlas-arch.json`, or [write a blueprint](file-formats.md#blueprint-atlas-archjson).
+
+---
+
+## `session refine` does not change the report
+
+**Cause:** `--feedback` is only a note there, as no AI is involved.
+
+**Resolution:** Add an option that changes something, such as `--rename`, `--focus`, `--exclude` or `--audience`, or give the feedback to `atlas agent`.
+
+---
+
+## `file ... is in no area of .atlas-areas.json`
+
+**Cause:** A new file is not covered by the areas file, which has to name every file in its scope.
+
+**Resolution:** Add the file, or its folder with a `/` at the end, to the `paths` of an area.
+
+---
+
+## `unknown preset or missing profile file` in CI
+
+**Cause:** `.atlas-design.json` extends a file outside of the repository, which CI does not check out.
+
+**Resolution:** Copy that profile into the repository and change `extends`. See [Use one company style](how-to-guides.md#use-one-company-style).
 
 ---
 
@@ -20,7 +52,8 @@ Common errors and how to resolve them.
 **Resolution:**
 1. Install Microsoft Edge or Google Chrome, **or** point `ATLAS_BROWSER` to an existing Chromium-based binary:
    ```bash
-   export ATLAS_BROWSER=/path/to/chrome
+   export ATLAS_BROWSER=/path/to/chrome           # Bash
+   $env:ATLAS_BROWSER = "C:\path\to\chrome.exe"   # PowerShell
    ```
 2. Re-run `atlas export-images <repo> --out ./out --format png`.
 

@@ -7,7 +7,7 @@
 
 # Architecture & Concepts
 
-This document explains how Atlas works, why its responsibilities are separated into four subsystems, and the guarantees it enforces.
+How Atlas works inside, and what it protects. You do not need this to use Atlas; for that, see [Using Atlas](using-atlas.md).
 
 ## Core problem Atlas solves
 
@@ -32,7 +32,7 @@ Atlas (CLI & Public API)
 - Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
 - Respects root and nested `.gitignore` files and skips hidden/virtual-environment folders.
 - Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
-- Produces a compact (~2–4 KB) JSON grounding packet (`build_llm_context`) containing exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
+- Produces a JSON packet of facts for the model (`build_llm_context`), usually 10–20 KB, of which the JSON Schema is about 4 KB. It contains exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
 
 ### Dione — Validation, Linting & State (`repo_atlas.dione`)
 - **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:

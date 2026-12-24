@@ -356,7 +356,7 @@ def _name(value: object, where: str, max_chars: int | None = None) -> str:
 def _read_story(data: object, names: list[str], files: list[_File]) -> _Story:
     """Check a story against the areas, and mark the files that it shows."""
     where = STORY_FILENAME
-    # "routes" is accepted, but nothing uses it yet.
+    # "routes" is for the Flow tab, see _main_route_steps in render.py.
     data = _object(
         data, where, ("subject", "sentence", "focus", "bands", "areas", "show", "routes")
     )

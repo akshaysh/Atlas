@@ -32,6 +32,9 @@ jobs:
       - name: Mypy static type check
         run: mypy src
 
+      - name: Check the blueprint of Atlas against its code
+        run: atlas validate-arch . --strict
+
       - name: Verify sample diagrams follow design language
         run: |
           atlas check-style examples/atlas/architecture.svg
