@@ -400,6 +400,18 @@ class TestDetail(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "'Tow'.*One, Two, Big"):
             self.big(expand=["Tow"])
 
+    def test_invalid_expand_is_a_value_error(self):
+        for expand, cause in ((None, "None"), (5, "5"), ([[]], r"\[\]"), ([{}], r"\{\}"),
+                              ([None], "None"), (["Big", 1], "1"), ("Tow", "'Tow'")):
+            with self.subTest(expand=expand), self.assertRaisesRegex(
+                    ValueError, f"expand.*{cause}.*valid: One, Two, Big"):
+                self.big(expand=expand)
+
+    def test_expand_takes_one_name_or_any_iterable_of_names(self):
+        for expand in ("Big", ("Big", "Big"), {"Big"}, iter(["Big"])):
+            with self.subTest(expand=expand):
+                self.assertEqual(len(self.big(expand=expand)["files"]), 9)
+
 
 class TestInvalidFiles(unittest.TestCase):
     def setUp(self):

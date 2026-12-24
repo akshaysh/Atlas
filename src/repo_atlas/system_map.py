@@ -195,10 +195,7 @@ def build_map(graph: RepoGraph, *, areas: dict | None = None, story: dict | None
     names = [group.name for group in groups]
     told = _Story() if story is None else _read_story(story, names, files)
 
-    expanded = {expand} if isinstance(expand, str) else set(expand)
-    for name in sorted(expanded - set(names), key=str):
-        raise ValueError(
-            f"cannot expand unknown area {name!r}; valid: {', '.join(names) or 'none'}")
+    expanded = _expanded_areas(expand, names)
 
     imports = _count_imports(graph, groups)
     users = {name: {s for s, t in imports if t == name} for name in names}
@@ -645,6 +642,21 @@ def _connections(names: list[str], imports: dict[tuple[str, str], int],
 
 
 # -- detail ----------------------------------------------------------------
+
+
+def _expanded_areas(expand: object, names: list[str]) -> set[str]:
+    """The areas to open up; a single name may stand without a list."""
+    valid = f"valid: {', '.join(names) or 'none'}"
+    if isinstance(expand, str):
+        expand = (expand,)
+    elif not isinstance(expand, Iterable):
+        raise ValueError(f"expand must be a list of area names, not {expand!r}; {valid}")
+    expanded = set()
+    for name in expand:
+        if not isinstance(name, str) or name not in names:
+            raise ValueError(f"cannot expand unknown area {name!r}; {valid}")
+        expanded.add(name)
+    return expanded
 
 
 def _area(group: _Group, role: str, used_by: int, level: _Level) -> Area:
