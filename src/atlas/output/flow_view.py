@@ -4,6 +4,9 @@
 route, and never makes up a step. ``render_flowchart_panel`` draws them: the shape of a
 node says what it is, and the main route runs straight down with its branches beside it.
 
+A step may open a detail chart, which is drawn in the same way, as a chart of its own. The
+main chart has the number 1, and the details follow in the order of the blueprint.
+
 As in ``arch_view``, every text is untrusted and is escaped where it is written.
 
 Nodes stand on a grid. A line that does not simply lead to its neighbour turns in the
@@ -16,14 +19,17 @@ from __future__ import annotations
 import html
 import math
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from atlas.analysis.views import MainRouteView
 from atlas.blueprint.spec import (
     ARCH_FILENAME,
+    DetailChart,
     FlowchartDiagram,
     FlowEdge,
     FlowNode,
+    FlowPath,
     flow_from_blueprint,
 )
 from atlas.common.checks import as_object
@@ -31,16 +37,23 @@ from atlas.common.text import clean_text, escape_text, highest, text_width
 from atlas.output.svg import (
     BYPASS_MARK,
     MIN_WIDTH,
+    PATH_CSS,
     Swatch,
     can_be_bypassed,
     diagram_panel,
     draw_arrow,
+    draw_origin,
+    draw_path_arrow,
     draw_pill,
     fit_mono,
     fit_text,
     line_swatch,
+    node_ends,
     num,
     open_node,
+    path_name,
+    path_style,
+    path_swatches,
     pill_width,
     shape_swatch,
 )
@@ -60,6 +73,15 @@ def build_flowchart(
         if "nodes" in flow:
             return flow_from_blueprint(flow)
     return _from_route(main_route)
+
+
+def numbered_details(diagram: FlowchartDiagram) -> list[tuple[int, DetailChart]]:
+    """The detail charts of a flow with their numbers, which start after the main chart."""
+    return list(enumerate(diagram.details, 2))
+
+
+def chart_title(number: int, chart: DetailChart) -> str:
+    return f"Chart {number}: {chart.title}"
 
 
 def _from_route(route: MainRouteView) -> FlowchartDiagram:
@@ -130,12 +152,15 @@ def _from_route(route: MainRouteView) -> FlowchartDiagram:
 _MARGIN = 32
 _WIDTH = 320  # so that a subtitle of 36 characters fits on one line, also in a diamond
 _HEIGHT, _DECISION_HEIGHT = 80, 164  # each has room for two lines of label and of subtitle
+_OPENS_HEIGHT = 100  # of a step that opens a chart, with a line that names it
+_STRIP, _INSET = 7, 4  # width of a strip, and from an outline to the one inside of it
 _MAX_COLUMNS = 4
 _SLOTS = (14, 26)  # offsets of lines from the middle of a node's side
 _LANE = 16
 _TRACK = 12
 _SIDE = 20  # between a node and the nearest lane; an arrowhead fits into it
 _CHANNEL_TOP, _CHANNEL_BOTTOM = 32, 16  # of a channel: for labels, and for arrowheads
+_PATH_ROOM = 20  # more in a channel if there are paths, to show enough of a dashed line
 _PILL_TEXT = 110
 _TITLE_LINE, _SUB_LINE = 18, 16
 _NOTE_WIDTH = 880  # of the note if there is nothing else to draw
@@ -151,10 +176,20 @@ class _Shape:
     column: int
     x: float = 0  # of the center
     y: float = 0
+    chart: int = 0  # number of the chart that it opens, or 0
+    outline: str = ""  # class of the second outline of a node that opens a chart
+    strip: str = ""  # class of the strip along its left side, if it has one
 
     @property
     def height(self) -> int:
-        return _DECISION_HEIGHT if self.node.kind == "decision" else _HEIGHT
+        if self.node.kind == "decision":
+            return _DECISION_HEIGHT
+        return _OPENS_HEIGHT if self.chart else _HEIGHT
+
+    @property
+    def padding(self) -> int:
+        """Between the outline and the texts, which are centered."""
+        return _PADDING + (_STRIP if self.strip else 0) + (_INSET if self.chart else 0)
 
     def side(self, right: bool, offset: float) -> tuple[float, float]:
         """The point of the outline on one side, at ``offset`` from the middle."""
@@ -306,10 +341,36 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
     return routes
 
 
-def _place(diagram: FlowchartDiagram) -> tuple[float, float, list[_Shape], list[_Route]]:
-    """Width, height, and everything in its place."""
+def _shapes(
+    diagram: FlowchartDiagram, paths: Sequence[FlowPath], details: Sequence[tuple[int, DetailChart]]
+) -> dict[str, _Shape]:
     cells = _grid(diagram)
     shapes = {node.id: _Shape(node, *cells[node.id]) for node in diagram.nodes}
+    charts = {chart.id: (number, chart) for number, chart in details}
+    for shape in shapes.values():
+        if shape.node.opens in charts:
+            shape.chart, chart = charts[shape.node.opens]
+            if path_name(chart.path, paths):
+                shape.outline = path_style(chart.path, paths)
+    if paths:
+        touching: dict[str, set[str]] = defaultdict(set)
+        for edge in _known_edges(diagram):
+            for end in (edge.source, edge.target):
+                touching[end].add(_path_style(edge, paths))
+        others = {path_style(path.id, paths) for path in paths[1:]}
+        for name, shape in shapes.items():
+            if _node_kind(shape.node) == "step" and len(touching[name]) == 1:
+                shape.strip = next(iter(touching[name] & others), "")
+    return shapes
+
+
+def _place(
+    diagram: FlowchartDiagram,
+    paths: Sequence[FlowPath] = (),
+    details: Sequence[tuple[int, DetailChart]] = (),
+) -> tuple[float, float, list[_Shape], list[_Route]]:
+    """Width, height, and everything in its place."""
+    shapes = _shapes(diagram, paths, details)
     routes = _routes(diagram, shapes)
     rows = max(shape.row for shape in shapes.values()) + 1
     columns = max(shape.column for shape in shapes.values()) + 1
@@ -322,7 +383,7 @@ def _place(diagram: FlowchartDiagram) -> tuple[float, float, list[_Shape], list[
             for route in tracks:
                 route.track = y
                 y += _TRACK
-            y += _CHANNEL_BOTTOM
+            y += _CHANNEL_BOTTOM + (_PATH_ROOM if paths else 0)
         members = [shape for shape in shapes.values() if shape.row == row]
         height = max((shape.height for shape in members), default=0)
         for shape in members:
@@ -434,33 +495,64 @@ _CSS = """
 .canvas-card .f-stop .d-box { fill: var(--danger-tint); stroke: var(--danger); }
 .canvas-card .f-note { margin: 0; padding: 0 24px 12px; color: var(--muted); }
 """
+_OPENS_CSS = """
+.canvas-card .d-outline { fill: none; stroke: var(--structure); stroke-width: 1.5; }
+.canvas-card a[href] { cursor: pointer; }
+.canvas-card a[href]:hover .d-box { stroke: var(--accent); }
+.canvas-card a[href]:focus { outline: none; }
+.canvas-card a[href]:focus-visible .d-box { stroke: var(--accent); stroke-width: 3; }
+"""
 
 
-def flowchart_legend(diagram: FlowchartDiagram) -> list[Swatch]:
-    """The kinds of nodes and lines that are drawn for ``diagram``."""
-    node_kinds = {_node_kind(node) for node in diagram.nodes}
+def _known_edges(diagram: FlowchartDiagram) -> list[FlowEdge]:
     known = {node.id for node in diagram.nodes}
-    styles = {_edge_style(edge) for edge in diagram.edges if {edge.source, edge.target} <= known}
+    return [edge for edge in diagram.edges if {edge.source, edge.target} <= known]
+
+
+def flowchart_legend(diagram: FlowchartDiagram, paths: Sequence[FlowPath] = ()) -> list[Swatch]:
+    """The kinds of nodes and lines that are drawn for ``diagram``.
+
+    If the blueprint has ``paths``, the legend has those that occur instead of the lines.
+    """
+    node_kinds = {_node_kind(node) for node in diagram.nodes}
+    edges = _known_edges(diagram)
     swatches = [
         shape_swatch(_NODE_STYLES[kind], _outline(kind, 12, 7, 22, 12), name)
         for kind, name in _NODE_NAMES.items()
         if kind in node_kinds
     ]
+    if paths:
+        return swatches + path_swatches({_path_style(edge, paths) for edge in edges}, paths)
+    styles = {_edge_style(edge) for edge in edges}
     return swatches + [line_swatch(*style) for style in _EDGE_STYLES.values() if style in styles]
 
 
-def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
+def render_flowchart_panel(
+    diagram: FlowchartDiagram,
+    paths: Sequence[FlowPath] = (),
+    *,
+    details: Sequence[tuple[int, DetailChart]] | None = None,
+    name: str = "Flowchart",
+    in_report: bool = False,
+) -> str:
     """``diagram`` as an HTML fragment with its own style sheet.
 
     It needs the CSS variables of a profile, see ``design.render_tokens_css``. A node with
     an area has its name in ``data-area``, as the cards of the map do.
+
+    ``paths`` are those of the blueprint, see ``svg.paths_of``; with them, each line looks like
+    its path. ``details`` are the charts that a node may open, see ``numbered_details``. They
+    are those of ``diagram`` by default, but a detail chart has to be given them. ``name`` is
+    for whoever cannot see the drawing. ``in_report`` adds what the script of the report needs,
+    and links to the charts, which only the report has on the same page.
     """
+    details = numbered_details(diagram) if details is None else details
     legend = "Legend · Shape carries type"
     if not diagram.nodes:
         note = diagram.note or "There are no steps to show."
         return diagram_panel(
             _CSS,
-            "Flowchart",
+            name,
             MIN_WIDTH,
             120,
             [
@@ -470,27 +562,51 @@ def render_flowchart_panel(diagram: FlowchartDiagram) -> str:
             legend,
             (),
         )
-    width, height, shapes, routes = _place(diagram)
-    parts = []
-    for route in routes:
-        name = f"From {route.source.node.label} to {route.target.node.label}"
-        if route.edge.label:
-            name += f": {route.edge.label}"
-        parts.append(
-            f'<g class="{_edge_style(route.edge)[0]}">'
-            f"<title>{html.escape(clean_text(name))}</title>{draw_arrow(route.points)}</g>"
-        )
-    # Above all lines, as a line may have to pass close to the label of another.
-    parts += [draw_pill(route.label, *_label_place(route, routes)) for route in routes]
-    parts += map(_shape_svg, shapes)
+    width, height, shapes, routes = _place(diagram, paths, details)
+    numbers = {node.id: number for number, node in enumerate(diagram.nodes)} if in_report else {}
 
-    panel = diagram_panel(
-        _CSS, "Flowchart", width, height, parts, legend, flowchart_legend(diagram)
-    )
+    def ends(route: _Route) -> str:
+        if not numbers:
+            return ""
+        return node_ends(numbers[route.source.node.id], numbers[route.target.node.id])
+
+    parts = [_route_svg(route, paths, ends(route)) for route in routes]
+    # Above all lines, as a line may have to pass close to the label of another.
+    for route in routes:
+        pill = draw_pill(route.label, *_label_place(route, routes))
+        parts.append(f"<g{ends(route)}>{pill}</g>" if pill and numbers else pill)
+    parts += [_shape_svg(shape, numbers.get(shape.node.id)) for shape in shapes]
+    if paths:
+        parts += [
+            draw_origin(route.points[0], _path_style(route.edge, paths), ends(route))
+            for route in routes
+        ]
+
+    css = _CSS + (PATH_CSS if paths else "")
+    if any(shape.chart for shape in shapes):
+        css += _OPENS_CSS + "".join(
+            f".canvas-card .d-outline.d-path-{number} {{ stroke: var(--path-{number}); }}\n"
+            for number in range(1, len(paths) + 1)
+        )
+    panel = diagram_panel(css, name, width, height, parts, legend, flowchart_legend(diagram, paths))
     if diagram.note:
         note = f'<p class="f-note">{html.escape(clean_text(diagram.note))}</p>'
         panel = panel.replace('<div class="legend-bar">', f'{note}\n<div class="legend-bar">', 1)
     return panel
+
+
+def _route_svg(route: _Route, paths: Sequence[FlowPath], ends: str) -> str:
+    edge = route.edge
+    name = f"From {route.source.node.label} to {route.target.node.label}"
+    if edge.label:
+        name += f": {edge.label}"
+    if paths:
+        style, arrow = _path_style(edge, paths), draw_path_arrow(route.points)
+        if on_path := path_name(edge.path, paths):
+            name += f" ({on_path})"
+    else:
+        style, arrow = _edge_style(edge)[0], draw_arrow(route.points)
+    return f'<g class="{style}"{ends}><title>{html.escape(clean_text(name))}</title>{arrow}</g>'
 
 
 def note_is_drawn(diagram: FlowchartDiagram) -> bool:
@@ -505,6 +621,10 @@ def _node_kind(node: FlowNode) -> str:
 
 def _edge_style(edge: FlowEdge) -> tuple[str, str]:
     return _EDGE_STYLES.get(edge.kind, _EDGE_STYLES["branch"])
+
+
+def _path_style(edge: FlowEdge, paths: Sequence[FlowPath]) -> str:
+    return path_style(edge.path, paths, is_danger=edge.kind == "stop")
 
 
 def _outline(kind: str, x: float, y: float, width: float, height: float) -> str:
@@ -578,15 +698,18 @@ def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
 
     More lines leave less width in a diamond or an oval, so the fewest that hold all of
     the text are taken. If the label is too long in any case, the subtitle is still whole
-    where it can be.
+    where it can be. Last comes the chart that the node opens.
     """
     node = shape.node
     counts = [(1, 1), (2, 1), (1, 2), (2, 2)] if node.subtitle else [(1, 0), (2, 0)]
+    opened = [("d-sub", _SUB_LINE, f"See chart {shape.chart}")] if shape.chart else []
     best: list[tuple[str, int, str]] = []
     best_rank = (False, 0, 0)
     mark = BYPASS_MARK if can_be_bypassed(node.bypass) else ""
     for titles, subtitles in counts:
-        width = 2 * (shape.reach((titles * _TITLE_LINE + subtitles * _SUB_LINE) / 2) - _PADDING)
+        width = 2 * (
+            shape.reach((titles * _TITLE_LINE + subtitles * _SUB_LINE) / 2) - shape.padding
+        )
         label, label_whole = _wrap(node.label, width, 15, titles, mark)
         subtitle, subtitle_whole = (
             _wrap(node.subtitle, width, 12, subtitles) if subtitles else ([], True)
@@ -594,21 +717,42 @@ def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
         lines = [("d-title", _TITLE_LINE, line) for line in label]
         lines += [("d-sub", _SUB_LINE, line) for line in subtitle]
         if label_whole and subtitle_whole:
-            return lines
+            return lines + opened
         rank = (subtitle_whole, titles, 0 if subtitle_whole else subtitles)
         if rank > best_rank:
             best, best_rank = lines, rank
-    return best
+    return best + opened
 
 
-def _shape_svg(shape: _Shape) -> str:
+def _shape_svg(shape: _Shape, number: int | None = None) -> str:
+    """A node. With a ``number``, for the report, one that opens a chart is a link to it."""
     node, kind = shape.node, _node_kind(shape.node)
     lines = _text_lines(shape)
     name = ": ".join(text for text in (node.label, node.subtitle) if text)
-    parts = [
-        open_node(_NODE_STYLES[kind], name, node.area),
-        _outline(kind, shape.x, shape.y, _WIDTH, shape.height),
-    ]
+    is_link = bool(shape.chart) and number is not None
+    if is_link:
+        name = escape_text(f"{name.rstrip('. ')}. See chart {shape.chart}")
+        opening = (
+            f'<a class="{_NODE_STYLES[kind]}" data-node="{number}" href="#chart-{shape.chart}" '
+            f'aria-label="{name}"><title>{name}</title>'
+        )
+    else:
+        # A second place to go to would be a control in another one.
+        opening = open_node(_NODE_STYLES[kind], name, node.area, number)
+    parts = [opening, _outline(kind, shape.x, shape.y, _WIDTH, shape.height)]
+    left, top = shape.x - _WIDTH / 2, shape.y - shape.height / 2
+    if shape.chart:
+        start = _INSET + (_STRIP if shape.strip else 0)
+        parts.append(
+            f'<rect class="{f"d-outline {shape.outline}".strip()}" x="{num(left + start)}" '
+            f'y="{num(top + _INSET)}" width="{num(_WIDTH - start - _INSET)}" '
+            f'height="{num(shape.height - 2 * _INSET)}"/>'
+        )
+    if shape.strip:
+        parts.append(
+            f'<rect class="d-strip {shape.strip}" x="{num(left)}" y="{num(top)}" '
+            f'width="{_STRIP}" height="{num(shape.height)}"/>'
+        )
     y = shape.y - sum(height for _, height, _ in lines) / 2
     for style, height, line in lines:
         y += height
@@ -616,4 +760,4 @@ def _shape_svg(shape: _Shape) -> str:
             f'<text class="{style}" x="{num(shape.x)}" y="{num(y - 4)}" '
             f'text-anchor="middle">{line}</text>'
         )
-    return "".join([*parts, "</g>"])
+    return "".join([*parts, "</a>" if is_link else "</g>"])

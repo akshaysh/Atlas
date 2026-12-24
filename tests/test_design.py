@@ -368,7 +368,8 @@ class PartialProfileTests(_TempDirTest):
         )
         self.assertEqual(
             self.load({"dark": {"ink": "#fff"}}),
-            replace(default, dark=replace(default.dark, ink="#fff")),
+            # The main path follows the ink.
+            replace(default, dark=replace(default.dark, ink="#fff", path_1="#fff")),
         )
 
     def test_accent_decides_its_linked_colors_in_the_same_theme(self):

@@ -14,6 +14,7 @@ import os
 import re
 from dataclasses import asdict, dataclass, fields, replace
 from decimal import Decimal
+from itertools import combinations
 from pathlib import Path
 
 from atlas.common.files import read_json, reject_network, resolve_local
@@ -133,6 +134,7 @@ _FOLLOWS = {
     "heat_3": "rule",
     "heat_4": "muted",
     "on_heat_4": "paper",
+    "path_1": "ink",
 }
 # Format 2 colors with no older color to follow.
 _FIXED = {
@@ -149,7 +151,13 @@ _FIXED = {
         "warning_fill": "#32291e",
     },
 }
-_FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"])
+# The colors of the other paths, which are those of the default preset.
+_FIXED_PATHS = {
+    "light": {"path_2": "#a87400", "path_3": "#2a78d6", "path_4": "#6b2fa0"},
+    "dark": {"path_2": "#8f7a1e", "path_3": "#6c9af6", "path_4": "#8f5fc0"},
+}
+PATH_COLORS = ("path_1", *_FIXED_PATHS["light"])
+_FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"]) | frozenset(PATH_COLORS)
 # Colors that a profile file decides together with the one they follow, so that a
 # partial palette fits together. An accent also decides its tint, at this opacity.
 _LINKED = ("focus", "focus_edge", "on_focus_change")
@@ -188,6 +196,10 @@ class ColorTokens:
     on_heat_4: str | None = None
     action: str | None = None
     on_action: str | None = None
+    path_1: str | None = None
+    path_2: str | None = None
+    path_3: str | None = None
+    path_4: str | None = None
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -202,6 +214,11 @@ class ColorTokens:
         """These colors with every format 2 color set; ``theme`` is "light" or "dark"."""
         colors = {name: value for name, value in asdict(self).items() if value is not None}
         colors = {**_FIXED[theme], **colors}
+        unset = [name for name in _FIXED_PATHS[theme] if name not in colors]
+        if any(_is_faint(_FIXED_PATHS[theme][name], colors["paper"], theme) for name in unset):
+            colors |= _readable_paths(unset, colors["paper"], theme)
+        else:
+            colors |= {name: _FIXED_PATHS[theme][name] for name in unset}
         for name, source in _FOLLOWS.items():
             colors.setdefault(name, colors[source])
         return ColorTokens(**colors)
@@ -317,6 +334,9 @@ _CLAUDE = DesignProfile(
         accent_tint="rgba(201, 100, 66, 0.10)",
         danger="#b83a2d",
         danger_tint="rgba(184, 58, 45, 0.10)",
+        path_2="#a37f00",
+        path_3="#2a78d6",
+        path_4="#6b2fa0",
     ),
     dark=ColorTokens(
         paper="#141413",
@@ -332,6 +352,9 @@ _CLAUDE = DesignProfile(
         accent_tint="rgba(217, 119, 87, 0.16)",
         danger="#e06c60",
         danger_tint="rgba(224, 108, 96, 0.16)",
+        path_2="#e0b020",
+        path_3="#3b86e0",
+        path_4="#d9a0f2",
     ),
     typography=TypographyTokens(
         display='"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
@@ -361,6 +384,9 @@ _COOL = replace(
         accent_tint="rgba(191, 69, 32, 0.10)",
         danger="#b3261e",
         danger_tint="rgba(179, 38, 30, 0.10)",
+        path_2="#a87400",
+        path_3="#2a78d6",
+        path_4="#6b2fa0",
     ),
     dark=ColorTokens(
         paper="#2d3142",
@@ -376,6 +402,9 @@ _COOL = replace(
         accent_tint="rgba(240, 138, 89, 0.16)",
         danger="#ff8a80",
         danger_tint="rgba(255, 138, 128, 0.16)",
+        path_2="#f2d24a",
+        path_3="#3f92f5",
+        path_4="#dcb0f5",
     ),
 )
 
@@ -458,6 +487,30 @@ def _with_linked(colors: dict, theme: str) -> dict:
     return colors
 
 
+def _with_own_colors(parent: dict, own: dict, theme: str) -> dict:
+    """All colors of a profile for ``theme``: those of its ``parent`` and its ``own``.
+
+    A path color that is null is not set. The first path follows the ink for as long as no
+    profile gives it another color. On a new paper on which an inherited path color is too
+    faint, every path that the profile does not set itself gets a default color.
+    """
+    own = {key: value for key, value in own.items() if key not in PATH_COLORS or value is not None}
+    colors = {**parent, **_with_linked(own, theme)}
+    unset = [name for name in PATH_COLORS if name not in own]
+    if "path_1" in unset and parent["path_1"] == parent["ink"]:
+        colors["path_1"] = colors["ink"]
+        unset.remove("path_1")
+    if "paper" in own:
+        for name in ("paper", *unset):
+            _check_color(name, colors[name])
+        if any(_is_faint(colors[name], colors["paper"], theme) for name in unset):
+            if "path_1" in unset:
+                colors["path_1"] = colors["ink"]
+                unset.remove("path_1")
+            colors |= _readable_paths(unset, colors["paper"], theme)
+    return colors
+
+
 def _load_file(path: Path) -> DesignProfile:
     """Follow ``extends`` up to a preset, then apply the overrides back down."""
     chain: list[dict] = []
@@ -480,7 +533,7 @@ def _load_file(path: Path) -> DesignProfile:
     for data in reversed(chain):
         for key, value in data.items():
             if key in _TINT_OPACITY:
-                merged[key].update(_with_linked(value, key))
+                merged[key] = _with_own_colors(merged[key], value, key)
             elif key in _SECTIONS:
                 merged[key].update(value)
             else:
@@ -499,7 +552,8 @@ def load_profile(spec: str | Path | None = None, *, repo_root: Path | None = Non
     ``spec`` is a preset name or a JSON file path. Without it, the repository's
     ``.atlas-design.json`` is used if present, else the default preset. A file may
     be partial: what it leaves out comes from the profile it extends, or from the
-    default preset, except for the colors linked to an accent or change color. Raises
+    default preset, except for the colors linked to an accent or change color, and for path
+    colors that would be too faint on a new paper, see ``_with_own_colors``. Raises
     ``ValueError`` for anything that cannot be loaded or fails validation,
     including network (UNC) paths, which are rejected without being accessed.
     """
@@ -529,8 +583,9 @@ def create_profile_template(name: str, *, extends: str = DEFAULT_PRESET) -> dict
         "description": f"{name} design profile.",
         "extends": extends,
         "brand": {"label": name, "footer": ""},
-        "light": {},
-        "dark": {},
+        # Offered, but not set: null stands for the color of the profile that it extends.
+        "light": dict.fromkeys(PATH_COLORS),
+        "dark": dict.fromkeys(PATH_COLORS),
         "typography": {},
         "layout": {},
     }
@@ -572,7 +627,9 @@ _CONTRAST = (
     ),
     ("structure", "paper", 3),
     ("focus_edge", "paper", 3),
+    *((name, "paper", 3) for name in PATH_COLORS),
 )
+_CANVAS = {"light": (255.0, 255.0, 255.0), "dark": (0.0, 0.0, 0.0)}  # below the paper
 
 
 def _over(color: str, backdrop: tuple[float, ...]) -> tuple[float, ...]:
@@ -585,29 +642,120 @@ def _over(color: str, backdrop: tuple[float, ...]) -> tuple[float, ...]:
 
 def _luminance(channels: tuple[float, ...]) -> float:
     """The WCAG relative luminance of an opaque color."""
-    red, green, blue = (
-        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
-        for value in (channel / 255 for channel in channels)
-    )
+    red, green, blue = _linear(channels)
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
+def _linear(channels: tuple[float, ...]) -> tuple[float, ...]:
+    """Linear RGB from 0 to 1 of an opaque color."""
+    return tuple(
+        value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+        for value in (channel / 255 for channel in channels)
+    )
+
+
+def _contrast(color: str, background: tuple[float, ...]) -> float:
+    """The WCAG contrast ratio of ``color`` on an opaque background."""
+    low, high = sorted((_luminance(background), _luminance(_over(color, background))))
+    return (high + 0.05) / (low + 0.05)
+
+
+def _is_faint(color: str, paper: str, theme: str) -> bool:
+    """Whether a line in ``color`` is hard to see on ``paper``."""
+    return _contrast(color, _over(paper, _CANVAS[theme])) < 3
+
+
+def _readable_paths(names: list[str], paper: str, theme: str) -> dict[str, str]:
+    """Default colors for the paths ``names`` where those that they had are too faint.
+
+    They are those of the other theme, unless only the ones of ``theme`` can be seen.
+    """
+    other = _FIXED_PATHS["dark" if theme == "light" else "light"]
+    options = (other, _FIXED_PATHS[theme])
+    chosen = next(
+        (o for o in options if not any(_is_faint(o[name], paper, theme) for name in names)), other
+    )
+    return {name: chosen[name] for name in names}
+
+
+# Machado, Oliveira and Fernandes (2009) at full severity, for linear RGB.
+_COLOR_VISION = {
+    "": ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    " with protanopia": (
+        (0.152286, 1.052583, -0.204868),
+        (0.114503, 0.786281, 0.099216),
+        (-0.003882, -0.048116, 1.051998),
+    ),
+    " with deuteranopia": (
+        (0.367322, 0.860646, -0.227968),
+        (0.280085, 0.672501, 0.047413),
+        (-0.011820, 0.042940, 0.968881),
+    ),
+}
+_LEAST_DISTANCE = 8  # of two lines, in OKLab times 100
+
+
+def _product(matrix: tuple[tuple[float, ...], ...], vector: tuple[float, ...]) -> tuple[float, ...]:
+    return tuple(sum(a * b for a, b in zip(row, vector, strict=True)) for row in matrix)
+
+
+def _oklab(linear: tuple[float, ...]) -> tuple[float, ...]:
+    cones = _product(
+        (
+            (0.4122214708, 0.5363325363, 0.0514459929),
+            (0.2119034982, 0.6806995451, 0.1073969566),
+            (0.0883024619, 0.2817188376, 0.6299787005),
+        ),
+        linear,
+    )
+    return _product(
+        (
+            (0.2104542553, 0.7936177850, -0.0040720468),
+            (1.9779984951, -2.4285922050, 0.4505937099),
+            (0.0259040371, 0.7827717662, -0.8086757660),
+        ),
+        tuple(math.cbrt(cone) for cone in cones),
+    )
+
+
+def _least_distance(first: tuple[float, ...], second: tuple[float, ...]) -> tuple[float, str]:
+    """How far apart two opaque colors are for whoever sees the least of it, and who that is."""
+    distances = []
+    for seen, matrix in _COLOR_VISION.items():
+        labs = [
+            _oklab(tuple(min(1.0, max(0.0, c)) for c in _product(matrix, _linear(color))))
+            for color in (first, second)
+        ]
+        distances.append((100 * math.dist(*labs), seen))
+    return min(distances)
+
+
+def _alike(colors: dict[str, str], paper: tuple[float, ...]) -> list[str]:
+    """One message for each two lines whose colors are hard to tell apart on ``paper``."""
+    messages = []
+    for first, second in combinations((*PATH_COLORS, "danger"), 2):
+        distance, seen = _least_distance(_over(colors[first], paper), _over(colors[second], paper))
+        if distance < _LEAST_DISTANCE:
+            messages.append(
+                f"{first} ({colors[first]}) and {second} ({colors[second]}) look alike{seen}: "
+                f"they are {math.floor(distance * 100) / 100:.2f} apart, below {_LEAST_DISTANCE}"
+            )
+    return messages
+
+
 def weak_contrast(profile: DesignProfile) -> list[str]:
-    """One message for each pair of colors that is too faint to read, in either theme."""
+    """One message for each pair of colors that is too faint to read, in either theme.
+
+    So is one for each two colors of paths, or of a path and danger, that look alike.
+    """
     weak = []
-    for theme, tokens, canvas in (
-        ("light", profile.light, (255, 255, 255)),
-        ("dark", profile.dark, (0, 0, 0)),
-    ):
+    for theme, tokens in (("light", profile.light), ("dark", profile.dark)):
         colors = asdict(tokens.filled(theme))
         # Cards lie on the paper, which shows through a translucent fill.
-        paper = _over(colors["paper"], canvas)
+        paper = _over(colors["paper"], _CANVAS[theme])
         for name, on, at_least in _CONTRAST:
             background = paper if on == "paper" else _over(colors[on], paper)
-            low, high = sorted(
-                (_luminance(background), _luminance(_over(colors[name], background)))
-            )
-            ratio = (high + 0.05) / (low + 0.05)
+            ratio = _contrast(colors[name], background)
             if ratio < at_least:
                 # Rounded down, so that it never reads as the lowest value itself.
                 weak.append(
@@ -615,6 +763,7 @@ def weak_contrast(profile: DesignProfile) -> list[str]:
                     f"a contrast of {math.floor(ratio * 100) / 100:.2f}:1, "
                     f"below {at_least}:1"
                 )
+        weak += [f"{theme} theme: {message}" for message in _alike(colors, paper)]
     return weak
 
 

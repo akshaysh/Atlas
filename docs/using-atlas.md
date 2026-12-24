@@ -59,7 +59,7 @@ Open `atlas-out/report.html`. Each tab answers one question:
 | Tab | Question | Look for |
 | --- | --- | --- |
 | **Architecture** | What are the main parts? | The green box is the core. Dashed boxes are outside the repository. |
-| **Flow** | What happens when it runs? | Diamonds are decisions. Red ovals are where it stops early. |
+| **Flow** | What happens when it runs? | Diamonds are decisions. Red ovals are where it stops early. If the blueprint names paths, each has its own color and line. A box with "See chart N" is a link to more detail below. |
 | **Code Map** | How does the code depend on itself? | Areas at the bottom are used by most others. "Tangled" areas import each other. |
 | **Areas** | What is in this part, and who uses it? | Choose an area, or click a box in another tab. |
 | **Health** | What needs attention? | Import cycles, unreadable files, large files, and files nothing seems to import. |
@@ -102,6 +102,8 @@ The agent has to say how an approval can be skipped, what happens when a step fa
 
 **Start from a Mermaid flowchart.** See [Import a Mermaid flowchart](how-to-guides.md#import-a-mermaid-flowchart).
 
+If the flow has more than about 16 boxes, name its [paths](file-formats.md#paths) and move busy steps into [detail charts](file-formats.md#detail-charts). In the report, point at a box to see only its arrows.
+
 Then check it:
 
 ```bash
@@ -117,7 +119,7 @@ An agent's blueprint can pass every check and still tell the wrong story. The ch
 | For | Do this |
 | --- | --- |
 | A colleague | Send `report.html`. It is one file and needs no internet. |
-| A design doc or wiki | Add `--target design-doc`, then insert `architecture.png` and `flowchart.png` |
+| A design doc or wiki | Add `--target design-doc`, then insert `architecture.png`, `flowchart.png` and, if the blueprint has detail charts, `flowchart-2.png` and so on |
 | Slides | Add `--target slides` for 16:9 images |
 | Leadership | Add `--audience executive` to show only Architecture, Flow and Health |
 | A coding agent | Give it `report.md` |

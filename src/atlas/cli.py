@@ -60,6 +60,7 @@ from atlas.output.export import (
     THEMES,
     ExportError,
     export_figures,
+    older_charts,
 )
 from atlas.output.layout_check import check_layout
 from atlas.output.reports import atlas_profile, render_reports
@@ -164,9 +165,9 @@ def _parser() -> argparse.ArgumentParser:
     _add_out(
         parser,
         "graph.json, report.md and report.html; for the "
-        f"targets {' and '.join(TARGET_SIZES)} also architecture.svg "
-        "and flowchart.svg, and a PNG of each if Edge or Chrome is "
-        "installed",
+        f"targets {' and '.join(TARGET_SIZES)} also architecture.svg, "
+        "flowchart.svg and flowchart-2.svg and so on for the detail charts of a "
+        "blueprint, and a PNG of each if Edge or Chrome is installed",
     )
     parser.add_argument(
         "--max-depth",
@@ -266,7 +267,8 @@ def _images_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atlas export-images",
         description="Write the architecture and the flow of a repository as standalone "
-        "figures: architecture.svg and flowchart.svg, and a PNG of each.",
+        "figures: architecture.svg, flowchart.svg and flowchart-2.svg and so on for the "
+        "detail charts of a blueprint, and a PNG of each.",
     )
     parser.add_argument("target_repo", help="directory of the repository to analyze")
     _add_out(parser, "the figures")
@@ -529,7 +531,7 @@ def _agent_parser() -> argparse.ArgumentParser:
 
 
 def _warn_contrast(profile: DesignProfile) -> None:
-    """Warn about faint colors, unless ``profile`` is a preset itself and not a file."""
+    """Warn about colors that are faint or alike, unless ``profile`` is a preset itself."""
     if any(profile is preset for preset in BUILTIN_PRESETS.values()):
         return
     for message in weak_contrast(profile):
@@ -578,6 +580,8 @@ def _write(out: Path, files: Mapping[str, str | bytes]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for name, content in files.items():
         (out / name).write_bytes(encode_artifact(content))
+    if notice := older_charts(out, files):
+        print(f"atlas: notice: {_printable(notice)}", file=sys.stderr)
     return _report(", ".join(files), out)
 
 

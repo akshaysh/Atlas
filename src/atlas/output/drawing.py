@@ -214,7 +214,10 @@ _FONTS = {
     "line": (13.0, False, 0.0),
     "n-label": (12.0, False, 0.0),
     "n-text": (12.0, False, 0.0),
+    "n-title": (16.0, False, 0.0),
 }
+# What Atlas draws on a node: where an arrow starts, its path, and that it opens a chart.
+_MARKS = {"d-origin", "d-strip", "d-outline"}
 
 
 @dataclass(frozen=True)
@@ -298,7 +301,8 @@ def _read(root: ElementTree.Element, name: str) -> Diagram:
         elif tag == "text":
             diagram.labels += _labels(element, context, diagram.view, order)
         elif tag in ("rect", "polygon", "ellipse", "circle"):
-            _add_shape(diagram, element, tag, context, order)
+            if _MARKS.isdisjoint(element.get("class", "").split()):
+                _add_shape(diagram, element, tag, context, order)
         elif tag in ("path", "polyline", "line"):
             _add_line(diagram, element, tag, context)
     _set_roles(diagram)

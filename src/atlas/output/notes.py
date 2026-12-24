@@ -11,21 +11,21 @@ from __future__ import annotations
 import html
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from itertools import product
 
 from atlas.analysis.system_map import SystemMap
 from atlas.blueprint.spec import (
     ArchitectureDiagram,
     BlueprintNotes,
     FlowchartDiagram,
+    Guarantee,
     Omission,
     notes_from_blueprint,
 )
 from atlas.common.text import escape_text, text_width, wrap_text
 from atlas.output.arch_view import architecture_legend
-from atlas.output.flow_view import flowchart_legend, note_is_drawn
+from atlas.output.flow_view import flowchart_legend, note_is_drawn, numbered_details
 from atlas.output.markdown import markdown_text
-from atlas.output.svg import Swatch, can_be_bypassed, num
+from atlas.output.svg import Swatch, can_be_bypassed, num, path_name, paths_of
 from atlas.project.content import Origin
 
 _AUTHORS = {"agent": "AI-written", "person": "Written by a person"}
@@ -38,6 +38,7 @@ _CHECKS = {
 }
 _UNDECLARED = "Not declared by the blueprint"
 _FIRST_KINDS = {"bypass": 0, "failure": 1}
+_BYPASS_RANK = 2  # the highest rank of a section
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Section:
     items: tuple[str, ...]
     bullet: str = "•"
     is_statement: bool = False  # one sentence about the section, not an item to count
+    rank: int = 0  # where a figure has no room, sections of a lower rank are shortened first
 
 
 @dataclass(frozen=True)
@@ -74,21 +76,13 @@ def architecture_notes(
         for tangle in system_map.tangles
         if diagram.source == "automatic" or drawn.intersection(tangle)
     ]
-    guarantees = [
-        (
-            f"{rule.text.rstrip('. ')} unless {rule.bypass}"
-            if can_be_bypassed(rule.bypass)
-            else rule.text
-        )
-        for rule in notes.guarantees
-    ]
     return DiagramNotes(
-        tuple(architecture_legend(diagram)),
+        tuple(architecture_legend(diagram, paths_of(diagram, arch_spec))),
         "",
         _filled(
             _bypasses((node.title, node.bypass) for node in diagram.nodes),
             _left_out(notes, diagram, lambda o: bool(o.node) or not o.flow_node),
-            Section("Guarantees", tuple(guarantees)),
+            Section("Guarantees", tuple(map(_guarantee, notes.guarantees))),
             Section("Import loop", tuple(", ".join(tangle) for tangle in loops)),
         ),
         origin_line(diagram, notes, origin),
@@ -96,16 +90,29 @@ def architecture_notes(
 
 
 def flowchart_notes(
-    diagram: FlowchartDiagram, arch_spec: dict | None, origin: Origin
+    diagram: FlowchartDiagram, arch_spec: dict | None, origin: Origin, *, is_detail: bool = False
 ) -> DiagramNotes:
-    """The notes of a flowchart. Raises ``ValueError`` for an invalid blueprint."""
+    """The notes of a flowchart. Raises ``ValueError`` for an invalid blueprint.
+
+    A detail chart has what its own nodes leave out, and the main chart has the rest.
+    """
     notes = _blueprint_notes(arch_spec)
+    own = {node.id for node in diagram.nodes}
+    elsewhere = {node.id for detail in diagram.details for node in detail.diagram.nodes}
+
+    def belongs(omission: Omission) -> bool:
+        if is_detail:
+            return omission.flow_node in own
+        if omission.flow_node:
+            return omission.flow_node not in elsewhere
+        return not omission.node
+
     return DiagramNotes(
-        tuple(flowchart_legend(diagram)),
+        tuple(flowchart_legend(diagram, paths_of(diagram, arch_spec))),
         "" if note_is_drawn(diagram) else diagram.note,
         _filled(
             _bypasses((node.label, node.bypass) for node in diagram.nodes),
-            _left_out(notes, diagram, lambda o: bool(o.flow_node) or not o.node),
+            _left_out(notes, diagram, belongs),
         ),
         origin_line(diagram, notes, origin),
     )
@@ -131,12 +138,25 @@ def _filled(*sections: Section) -> tuple[Section, ...]:
     return tuple(section for section in sections if section.items)
 
 
+def _joined(first: str, second: str) -> str:
+    """``first: second``, also if ``first`` is a sentence with a period."""
+    return f"{first.rstrip().removesuffix('.')}: {second}"
+
+
+def _guarantee(rule: Guarantee) -> str:
+    if not can_be_bypassed(rule.bypass):
+        return rule.text
+    text = rule.text.rstrip()
+    return f"{text}{'' if text.endswith(('.', '!', '?')) else '.'} Unless: {rule.bypass}"
+
+
 def _bypasses(nodes: Iterable[tuple[str, str]]) -> Section:
     # The bullet is the mark that the titles of these nodes have in the drawing.
     return Section(
         "Can be bypassed",
-        tuple(f"{title}: {bypass}" for title, bypass in nodes if can_be_bypassed(bypass)),
+        tuple(_joined(title, bypass) for title, bypass in nodes if can_be_bypassed(bypass)),
         "*",
+        rank=_BYPASS_RANK,
     )
 
 
@@ -148,9 +168,11 @@ def _left_out(
     if notes.omitted is None:
         # Without a blueprint, the line on the origin says so.
         stated = (_UNDECLARED,) if diagram.source == "blueprint" else ()
-        return Section("Left out", stated, "", is_statement=True)
+        return Section("Left out", stated, "", is_statement=True, rank=1)
     return Section(
-        "Left out", tuple(f"{o.what}: {o.reason}" for o in _sorted(notes.omitted) if belongs(o))
+        "Left out",
+        tuple(_joined(o.what, o.reason) for o in _sorted(notes.omitted) if belongs(o)),
+        rank=1,
     )
 
 
@@ -201,6 +223,7 @@ def notes_markdown(
         lines += ["", "The blueprint states that nothing is left out."]
     elif "blueprint" in (architecture.source, flow.source):
         lines += ["", "### Left out", "", _UNDECLARED]
+    details = numbered_details(flow)
     lines += _table(
         "Can be bypassed",
         ("Diagram", "Node", "How"),
@@ -209,6 +232,10 @@ def notes_markdown(
             for name, nodes in (
                 ("Architecture", [(node.title, node.bypass) for node in architecture.nodes]),
                 ("Flow", [(node.label, node.bypass) for node in flow.nodes]),
+                *(
+                    (f"Flow, chart {number}", [(n.label, n.bypass) for n in detail.diagram.nodes])
+                    for number, detail in details
+                ),
             )
             for title, bypass in nodes
             if can_be_bypassed(bypass)
@@ -220,6 +247,25 @@ def notes_markdown(
         [
             (rule.text, rule.bypass if can_be_bypassed(rule.bypass) else "", rule.where)
             for rule in notes.guarantees
+        ],
+    )
+    charts = [("Main chart", flow), *((f"Chart {n}", detail.diagram) for n, detail in details)]
+    lines += _table(
+        "Detail charts of the flow",
+        ("Chart", "Title", "Path", "Opened by"),
+        [
+            (
+                str(number),
+                detail.title,
+                path_name(detail.path, paths_of(flow, arch_spec)),
+                ", ".join(
+                    f"{node.label} ({name})"
+                    for name, chart in charts
+                    for node in chart.nodes
+                    if node.opens == detail.id
+                ),
+            )
+            for number, detail in details
         ],
     )
     return "\n".join(lines)
@@ -247,7 +293,7 @@ NOTES_CSS = """
 .canvas-card .n-muted { fill: var(--muted); }
 .canvas-card .n-frame { fill: none; stroke: var(--rule-solid); stroke-width: 1; }
 """
-_MAX_ITEMS = 6  # of a section, and of the legend, on a figure
+_MAX_ITEMS = 6  # of a section on a figure
 _SIZE = 12
 _SIDE, _TOP, _BOTTOM = 32, 16, 14
 _LINE, _ITEM_GAP, _BLOCK_GAP = 16, 3, 12
@@ -283,7 +329,7 @@ def draw_notes(notes: DiagramNotes, width: float, at_most: float | None = None) 
     head, head_height = _legend(notes.legend, inner)
     origin = wrap_text(notes.origin, inner, _SIZE)
     fixed = _TOP + head_height + len(origin) * _LINE + _BOTTOM
-    for limits in _limits(sections, inner):
+    for limits in _limits(sections, inner, is_fixed=at_most is not None):
         body = _arranged(sections, limits, inner)[0]
         height = fixed + (body.height + _BLOCK_GAP if sections else 0)
         if at_most is None or height <= at_most:
@@ -299,20 +345,31 @@ def draw_notes(notes: DiagramNotes, width: float, at_most: float | None = None) 
     return NotesDrawing(height, "\n".join(part for part in parts if part), sum(limits))
 
 
-def _limits(sections: Sequence[Section], width: float) -> Iterator[list[int]]:
+def _limits(sections: Sequence[Section], width: float, *, is_fixed: bool) -> Iterator[list[int]]:
     """How many items to show of each section, from the most that a figure may have to none.
 
-    The section that takes the most room goes first, down to one item. After that the first
-    sections, which matter most, keep theirs for as long as they can.
+    The sections of one rank are shortened before any of the next, the one that takes the most
+    room first. If the height ``is_fixed``, the last rank, the bypasses, starts with all of its
+    items, as none may be missing while there is something of a lower rank.
     """
-    limits = [min(_MAX_ITEMS, len(section.items)) for section in sections]
-    while any(limit > 1 for limit in limits):
-        yield limits
-        heights = _arranged(sections, limits, width)[1]
-        longer = [index for index, limit in enumerate(limits) if limit > 1]
-        limits[max(longer, key=lambda index: heights[index])] -= 1
-    for choice in product(*((1,) if section.is_statement else (1, 0) for section in sections)):
-        yield list(choice)
+    limits = [
+        (
+            len(section.items)
+            if is_fixed and section.rank == _BYPASS_RANK
+            else min(_MAX_ITEMS, len(section.items))
+        )
+        for section in sections
+    ]
+    yield list(limits)
+    for rank in sorted({section.rank for section in sections}):
+        while longer := [
+            index
+            for index, section in enumerate(sections)
+            if section.rank == rank and limits[index] and not section.is_statement
+        ]:
+            heights = _arranged(sections, limits, width)[1]
+            limits[max(longer, key=lambda index: heights[index])] -= 1
+            yield list(limits)
 
 
 def _text(x: float, y: float, style: str, text: str) -> str:
@@ -324,35 +381,37 @@ def _more(count: int) -> str:
 
 
 def _legend(swatches: Sequence[Swatch], width: float) -> tuple[str, float]:
-    """The legend in as many rows as it takes, and its height with the gap below it.
-
-    Like a section, it has at most ``_MAX_ITEMS``, and says how many more there are.
-    """
+    """The whole legend in as many rows as it takes, and its height with the gap below it."""
     if not swatches:
         return "", 0
     row = 20
     parts = [_text(_SIDE, _TOP + 14, "n-label", "Legend")]
     start = x = text_width("Legend", _SIZE) + 12
     y = _TOP
-    for swatch in swatches[:_MAX_ITEMS]:
+    bottom = y + row
+    for swatch in swatches:
         needed = swatch.width + 6 + text_width(swatch.text, _SIZE)
         if x > start and x + needed > width:
-            x, y = start, y + row
+            x, y = start, bottom
+        # Only a name that is too long for a row of its own takes several lines.
+        lines = (
+            [swatch.text]
+            if x + needed <= width
+            else wrap_text(swatch.text, width - x - swatch.width - 6, _SIZE)
+        )
+        bottom = max(bottom, y + row + (len(lines) - 1) * _LINE)
         # As in a page, the swatch is a drawing of its own and not a part of the diagram.
         parts.append(
             f'<svg class="{swatch.style}" x="{num(_SIDE + x)}" '
             f'y="{num(y + (row - swatch.height) / 2)}" width="{swatch.width}" '
             f'height="{swatch.height}">{swatch.shape}</svg>'
-            + _text(_SIDE + x + swatch.width + 6, y + 14, "n-text n-muted", swatch.text)
+            + "".join(
+                _text(_SIDE + x + swatch.width + 6, y + 14 + i * _LINE, "n-text n-muted", line)
+                for i, line in enumerate(lines)
+            )
         )
         x += needed + 12
-    rest = len(swatches) - _MAX_ITEMS
-    if rest > 0:
-        more = _more(rest)
-        if x > start and x + text_width(more, _SIZE) > width:
-            x, y = start, y + row
-        parts.append(_text(_SIDE + x, y + 14, "n-text n-muted", more))
-    return "\n".join(parts), y + row - _TOP + _BLOCK_GAP
+    return "\n".join(parts), bottom - _TOP + _BLOCK_GAP
 
 
 def _arranged(

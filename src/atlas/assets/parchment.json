@@ -36,7 +36,11 @@
     "heat_4": "#5e5d59",
     "on_heat_4": "#faf9f5",
     "action": "#8f4326",
-    "on_action": "#faf9f5"
+    "on_action": "#faf9f5",
+    "path_1": "#141413",
+    "path_2": "#a37f00",
+    "path_3": "#2a78d6",
+    "path_4": "#6b2fa0"
   },
   "dark": {
     "paper": "#141413",
@@ -67,7 +71,11 @@
     "heat_4": "#b0aea5",
     "on_heat_4": "#141413",
     "action": "#d97757",
-    "on_action": "#141413"
+    "on_action": "#141413",
+    "path_1": "#f5f4ed",
+    "path_2": "#e0b020",
+    "path_3": "#3b86e0",
+    "path_4": "#d9a0f2"
   },
   "typography": {
     "display": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",

@@ -635,6 +635,18 @@ class RunnerTests(RepoCase):
             self.repo, backend=self.backend, **{"config": AgentConfig(), **options}
         )
 
+    def test_older_detail_charts_are_named_and_kept(self):
+        self.out.mkdir()
+        (self.out / "flowchart-4.svg").write_text("old", encoding="utf-8")
+        publisher = LocalDirPublisher(self.out)
+        brief = AtlasBrief(target="design-doc")
+        result = self.run_agent(SPEC, brief=brief, publisher=publisher)
+        self.assertIn("flowchart-4.svg", result.summary["notices"][-1])
+        self.assertEqual((self.out / "flowchart-4.svg").read_text(encoding="utf-8"), "old")
+        # Without figures, there is nothing to compare them with.
+        result = self.run_agent(SPEC, publisher=publisher)
+        self.assertEqual(result.summary["notices"], [])
+
     def test_run(self):
         before = self.files()
         result = self.run_agent(SPEC)

@@ -172,7 +172,7 @@ class TestFigures(Case):
             "Coupons: A detail",
             "Backups: Rare",
             "Nothing is sold twice.",
-            "Each order is logged unless LOG=0",
+            "Each order is logged. Unless: LOG=0",
             "Import loop",
             f"Written by a person; {CHECKED}; commit unknown",
         ):
@@ -235,15 +235,14 @@ class TestFigures(Case):
             for text in (*(f"Cause{n}" for n in range(9)), "Rule6"):
                 self.assertIn(text, report)
 
-    def test_more_than_six_kinds_in_the_legend(self):
+    def test_the_legend_is_never_cut_short(self):
         spec = every_kind()
         page = build_atlas(self.repo, arch_spec=spec)["report.html"]
         for target in TARGET_SIZES:
             for svg, names in zip(self.figures(spec, target), LEGENDS, strict=True):
                 with self.subTest(target=target, first=names[0]):
                     text = shown(svg).partition("Legend ")[2]
-                    more = f"and {len(names) - 6} more in the report"
-                    self.assertTrue(text.startswith(" ".join((*names[:6], more))), text)
+                    self.assertTrue(text.startswith(" ".join(names)), text)
                     self.assertEqual(check_layout(svg).issues, ())
         # The report has every kind.
         bars = re.findall(r'<div class="legend-bar">.*?</div>', page, re.DOTALL)
@@ -252,13 +251,6 @@ class TestFigures(Case):
             self.assertNotIn("more in the report", bar)
             for name in names:
                 self.assertIn(name, bar)
-
-    def test_six_kinds_in_the_legend_are_all_shown(self):
-        spec = every_kind()
-        spec["flow"]["edges"] = spec["flow"]["edges"][:1]
-        text = self.texts(spec)[1]
-        self.assertIn("Stops here Main route", text)
-        self.assertNotIn("more in the report", text)
 
     def test_texts_are_not_cut(self):
         long = "word " * 39 + "x"

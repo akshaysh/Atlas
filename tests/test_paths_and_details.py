@@ -478,13 +478,19 @@ class TestDetailRules(DetailCase):
 
 
 class TestCompatibility(RepoCase):
-    def test_new_fields_do_not_change_the_drawings(self):
+    def test_paths_only_change_the_drawings(self):
         plain = maia.build_atlas(self.repo, arch_spec=copy.deepcopy(self.spec))
+        self.assertNotRegex(plain["report.html"], r"d-(path-\d \.|path-\d\"|origin|strip)")
+        self.spec["paths"] = []
+        self.assertEqual(maia.build_atlas(self.repo, arch_spec=self.spec), plain)
         self.spec["paths"] = [PATHS[0]]
         for edge in (*self.spec["edges"], *self.spec["flow"]["edges"]):
             edge["path"] = "main"
         self.assertEqual(dione.validate_arch_spec(self.repo, self.spec).errors, ())
-        self.assertEqual(maia.build_atlas(self.repo, arch_spec=self.spec), plain)
+        drawn = maia.build_atlas(self.repo, arch_spec=self.spec)
+        self.assertIn('<g class="d-path-1"', drawn.pop("report.html"))
+        del plain["report.html"]
+        self.assertEqual(drawn, plain)
 
     def test_example_of_the_docs(self):
         text = (ROOT / "docs/file-formats.md").read_text(encoding="utf-8")

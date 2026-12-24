@@ -123,6 +123,21 @@ An arrow can also have a `path`, the `id` of one of the [paths](#paths).
 
 With this list, every arrow needs a `path`. Only the kinds `stop` (flow) and `danger` (architecture) need none: they have a color of their own, which no path can have.
 
+You choose the paths and their names, and Atlas how they look. A path looks the same in every diagram, and differs in more than its color:
+
+| Path | Line |
+| --- | --- |
+| 1, the main path | solid and thick |
+| 2 | dashed |
+| 3 | dotted |
+| 4 | dash-dot |
+| none: `stop` and `danger` | solid and thin, in the color for danger |
+
+- A dot marks where an arrow leaves its box. An `async` arrow has an open arrowhead.
+- A `step` of the flow whose arrows all have the same path, other than the first, has a strip in its color.
+- The legend has the paths that occur on the figure, instead of the kinds of arrows.
+- The colors are those of the [design profile](#design-profile-atlas-designjson).
+
 ### Detail charts
 
 A flow that shows every failure and decision in one chart is hard to read. **`details`** in the `flow` has at most 4 more charts, each for what happens in a busy step.
@@ -140,6 +155,8 @@ A flow that shows every failure and decision in one chart is hard to read. **`de
 - A step of the main chart opens it, or a step of a detail chart that is itself opened. No chart may open itself, also not through others.
 - The rules for the flow apply to each detail chart too, and their messages name the chart.
 - Move a failure, an approval, a bypass or a write into a detail chart, but never drop it to make a chart smaller.
+
+The main chart is chart 1, and the details have the numbers from 2 in the order of the list. A step that opens one has a second outline, in the color of the path of that chart, and "See chart N" as its last line. In `report.html` all charts are in the Flow tab, and the step is a link to its chart, also if it has an `area`. As figures they are `flowchart-2.svg`, `flowchart-3.svg` and so on, next to `flowchart.svg`. `graph.json` has all charts in `flow_charts` if there are details, and `report.md` lists the details.
 
 This part of a blueprint has two paths, and a step with a chart of its own:
 
@@ -184,8 +201,6 @@ This part of a blueprint has two paths, and a step with a chart of its own:
 }
 ```
 
-For now, paths and detail charts are checked but not drawn.
-
 ### What is left out
 
 A diagram cannot show everything. These lists at the top level say what it does not show. They are checked, and [shown with each diagram](#what-stands-with-a-diagram).
@@ -213,19 +228,21 @@ A text in these fields has at most 200 characters.
 
 ### What stands with a diagram
 
-`architecture.svg` and `flowchart.svg`, and so the images of them, have these notes with the drawing. `report.html` has them below each diagram, and `report.md` in the section "What the diagrams leave out". A part without content is not there.
+`architecture.svg`, `flowchart.svg` and the figure of each detail chart, and so the images of them, have these notes with the drawing. `report.html` has them below each diagram, and `report.md` in the section "What the diagrams leave out". A part without content is not there.
 
 | Part | On | Content |
 | --- | --- | --- |
-| Legend | both | The kinds of boxes and arrows that occur |
+| Legend | both | The kinds of boxes that occur, and the kinds of arrows, or the [paths](#paths) if the blueprint has some |
 | Can be bypassed | both | Each node with a `bypass` other than `none`. Its title has a `*` in the drawing. |
 | Left out | both | `omitted`, with the kinds `bypass` and `failure` first. An item with a `node` is on the architecture, one with a `flow_node` on the flowchart, and one with neither on both. Without an `omitted` list, it says "Not declared by the blueprint". |
-| Guarantees | architecture | `guarantees`, each with what turns it off |
+| Guarantees | architecture | `guarantees`, each with what turns it off after "Unless:" |
 | Import loop | architecture | The areas that import each other in a circle, if one of them is drawn |
 | Note | flowchart | The `note` of the flow |
 | Origin | both | Who wrote the blueprint, what was checked, and the commit |
 
-A figure shows at most 6 items of each part, the legend too, then "and N more in the report". For `--target design-doc` the figure grows in height, and the drawing keeps its scale. For `--target slides` the size is fixed, so the notes get at most a quarter of it and may show fewer items. The reports always have all items.
+In this table, "flowchart" also means each detail chart. It has its own `note`, and only what concerns its own nodes; what names no node is on the main chart.
+
+The legend is always complete. Of each other part, a figure shows at most 6 items, then "and N more in the report". For `--target design-doc` the figure grows in height, and the drawing keeps its scale. For `--target slides` the size is fixed, so the notes get about a quarter of it and may show fewer items: guarantees, import loops and the note are shortened first, then what is left out. A bypass is only left off when nothing else of these is there, so a slide can have more than 6 of them. The reports always have all items.
 
 The line on the origin starts with "AI-written", "Written by a person" or "Author not stated", as `written_by` says. Then comes one of these:
 
@@ -383,5 +400,19 @@ Give only what differs from the profile that you extend:
 
 - **`extends`**: a preset (`yggdrasil`, `parchment`, `claude-editorial` or `cool-editorial`) or the path of another profile, relative to this file.
 - **`light`** and **`dark`**: the colors `paper`, `surface`, `ink`, `muted`, `accent`, `focus`, `structure` and `danger`, among others.
+- **`path_1`** to **`path_4`** in `light` and `dark`: the colors of the [paths](#paths) of a blueprint. Set all, some or none.
+  - `path_1`, the main path, follows `ink` until a profile sets it.
+  - One that you leave out, or set to `null`, comes from the profile that you extend, and at last from `yggdrasil`.
+  - If you give a theme another `paper`, and an inherited path color has a contrast under 3:1 to it, all paths that you do not set get default colors that suit it, as a rule those of the other theme.
+  - A color that you set is always used. Atlas warns, and goes on, if a path color has a contrast under 3:1 to the paper, or if two of them, or one and `danger`, look too much alike, also to a reader who is color blind.
 
-`atlas init-profile <path>` writes a starter file. `atlas export-style --out <dir> --design <file>` writes a style guide with every color.
+```json
+{
+  "schema_version": 2,
+  "name": "shop-paths",
+  "light": { "path_2": "#8a5a00" },
+  "dark": { "path_2": "#e0b050", "path_4": null }
+}
+```
+
+`atlas init-profile <path>` writes a starter file, which offers the four path colors as `null`. `atlas export-style --out <dir> --design <file>` writes a style guide with every color.

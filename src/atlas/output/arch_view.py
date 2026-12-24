@@ -20,7 +20,7 @@ from __future__ import annotations
 import html
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from atlas.analysis.models import Module, RepoGraph
@@ -32,6 +32,7 @@ from atlas.blueprint.spec import (
     ArchitectureDiagram,
     ArchNode,
     ArchZone,
+    FlowPath,
     architecture_from_blueprint,
 )
 from atlas.common.checks import as_object
@@ -39,16 +40,23 @@ from atlas.common.text import counted, escape_text
 from atlas.output.svg import (
     BYPASS_MARK,
     MIN_WIDTH,
+    PATH_CSS,
     Swatch,
     can_be_bypassed,
     diagram_panel,
     draw_arrow,
+    draw_origin,
+    draw_path_arrow,
     draw_pill,
     fit_mono,
     fit_text,
     line_swatch,
+    node_ends,
     num,
     open_node,
+    path_name,
+    path_style,
+    path_swatches,
     pill_width,
     shape_swatch,
 )
@@ -715,15 +723,25 @@ def _edge_kind(edge: ArchEdge) -> str:
     return edge.kind if edge.kind in _EDGE_STYLES else "primary"
 
 
-def architecture_legend(diagram: ArchitectureDiagram) -> list[Swatch]:
-    """The kinds of boxes and arrows that are drawn for ``diagram``."""
+def _path_style(edge: ArchEdge, paths: Sequence[FlowPath]) -> str:
+    return path_style(edge.path, paths, is_danger=_edge_kind(edge) == "danger")
+
+
+def architecture_legend(
+    diagram: ArchitectureDiagram, paths: Sequence[FlowPath] = ()
+) -> list[Swatch]:
+    """The kinds of boxes and arrows that are drawn for ``diagram``.
+
+    If the blueprint has ``paths``, the legend has those that occur instead of the arrows.
+    """
     node_kinds = {_node_kind(node) for node in diagram.nodes}
     known = {node.id for node in diagram.nodes}
-    edge_kinds = {
-        _edge_kind(edge)
+    edges = [
+        edge
         for edge in diagram.edges
         if {edge.source, edge.target} <= known and edge.source != edge.target
-    }
+    ]
+    edge_kinds = {_edge_kind(edge) for edge in edges}
     swatches = [
         shape_swatch(style, '<rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/>', text)
         for kind, (style, text) in _NODE_STYLES.items()
@@ -737,6 +755,9 @@ def architecture_legend(diagram: ArchitectureDiagram) -> list[Swatch]:
                 "Zone",
             )
         )
+    if paths:
+        styles = {_path_style(edge, paths) for edge in edges}
+        return swatches + path_swatches(styles, paths, has_open_head="async" in edge_kinds)
     for kind, (style, text) in _EDGE_STYLES.items():
         if kind in edge_kinds:
             if diagram.source == "automatic":
@@ -745,11 +766,15 @@ def architecture_legend(diagram: ArchitectureDiagram) -> list[Swatch]:
     return swatches
 
 
-def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
+def render_architecture_panel(
+    diagram: ArchitectureDiagram, paths: Sequence[FlowPath] = (), *, in_report: bool = False
+) -> str:
     """``diagram`` as an HTML fragment with its own style sheet.
 
     It needs the CSS variables of a profile, see ``design.render_tokens_css``. A node of
     the repository with an area has its name in ``data-area``, as the cards of the map do.
+    ``paths`` are those of the blueprint, see ``svg.paths_of``; with them, each arrow looks
+    like its path. ``in_report`` adds what the script of the report needs.
     """
     if not diagram.nodes:
         return diagram_panel(
@@ -773,8 +798,14 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
             f'x="{num(x + _ZONE_SIDE)}" y="{num(y + 20)}">'
             f"{html.escape(fit_mono(label.upper(), _NODE_WIDTH * 0.85))}</text>"
         )
-    parts += map(_route_svg, layout.routes)
-    parts += map(_box_svg, layout.boxes)
+    numbers = {node.id: number for number, node in enumerate(diagram.nodes)} if in_report else {}
+    parts += [_route_svg(route, paths, numbers) for route in layout.routes]
+    parts += [_box_svg(box, numbers.get(box.node.id)) for box in layout.boxes]
+    if paths:
+        parts += [
+            draw_origin(_way(route)[0], _path_style(route.edge, paths), _ends(route, numbers))
+            for route in layout.routes
+        ]
 
     # Wider than it is high, however many boxes stand in one column.
     height = layout.height
@@ -782,50 +813,75 @@ def render_architecture_panel(diagram: ArchitectureDiagram) -> str:
     if shift:
         parts = [f'<g transform="translate({num(shift)} 0)">', *parts, "</g>"]
     return diagram_panel(
-        _CSS,
+        _CSS + (PATH_CSS if paths else ""),
         "Architecture",
         layout.width + 2 * shift,
         height,
         parts,
         "Legend",
-        architecture_legend(diagram),
+        architecture_legend(diagram, paths),
     )
 
 
-def _route_svg(route: _Route) -> str:
+def _ends(route: _Route, numbers: dict[str, int]) -> str:
+    """See ``node_ends``. Nothing without ``numbers``."""
+    if not numbers:
+        return ""
+    return node_ends(numbers[route.source.node.id], numbers[route.target.node.id])
+
+
+def _way(route: _Route) -> list[tuple[float, float]]:
+    """The points of a line from the box that it leaves to the one where it arrives."""
     source, target = route.source, route.target
     if route.upright is not None:
         x = source.x + _NODE_WIDTH / 2 + route.upright
         down = target.y > source.y
-        points = [
+        return [
             (x, source.y + source.height if down else source.y),
             (x, target.y if down else target.y + target.height),
         ]
+    left, right = route.ends
+    out, into = (left.x + _NODE_WIDTH, left.column + 1), (right.x, right.column)
+    (start_x, leaves), (end_x, arrives) = (into, out) if route.back else (out, into)
+    first, last = route.lanes[leaves], route.lanes[arrives]
+    points = [(start_x, route.start), (first, route.start)]
+    if route.track is not None:
+        points += [(first, route.track), (last, route.track)]
+    return [*points, (last, route.end), (end_x, route.end)]
+
+
+def _route_svg(route: _Route, paths: Sequence[FlowPath], numbers: dict[str, int]) -> str:
+    source, target = route.source, route.target
+    points = _way(route)
+    if route.upright is not None:
+        x, down = points[0][0], target.y > source.y
         # Beside the arrowhead, there is a bit more line before the label than after it.
         pill = draw_pill(route.label, x, (points[0][1] + points[1][1]) / 2 - (4 if down else -4))
     else:
-        left, right = route.ends
-        out, into = (left.x + _NODE_WIDTH, left.column + 1), (right.x, right.column)
-        (start_x, leaves), (end_x, arrives) = (into, out) if route.back else (out, into)
-        first, last = route.lanes[leaves], route.lanes[arrives]
-        points = [(start_x, route.start), (first, route.start)]
-        if route.track is not None:
-            points += [(first, route.track), (last, route.track)]
-        points += [(last, route.end), (end_x, route.end)]
         # The room for labels is on the right of a gap, where a line back begins.
         pill = draw_pill(
             route.label,
-            right.x - _AFTER_PILLS + 4 - pill_width(route.label) / 2,
+            route.ends[1].x - _AFTER_PILLS + 4 - pill_width(route.label) / 2,
             route.start if route.back else route.end,
         )
-    style = _EDGE_STYLES[_edge_kind(route.edge)][0]
+    kind = _edge_kind(route.edge)
     name = f"From {source.node.title} to {target.node.title}"
     if route.edge.label:
         name += f": {route.edge.label}"
-    return f'<g class="{style}"><title>{escape_text(name)}</title>{draw_arrow(points)}{pill}</g>'
+    if paths:
+        style = _path_style(route.edge, paths)
+        arrow = draw_path_arrow(points, is_open=kind == "async")
+        if on_path := path_name(route.edge.path, paths):
+            name += f" ({on_path})"
+    else:
+        style, arrow = _EDGE_STYLES[kind][0], draw_arrow(points)
+    return (
+        f'<g class="{style}"{_ends(route, numbers)}><title>{escape_text(name)}</title>'
+        f"{arrow}{pill}</g>"
+    )
 
 
-def _box_svg(box: _Box) -> str:
+def _box_svg(box: _Box, number: int | None = None) -> str:
     node, x, y = box.node, box.x, box.y
     kind = _node_kind(node)
     inner = _NODE_WIDTH - 28
@@ -833,7 +889,7 @@ def _box_svg(box: _Box) -> str:
     name = ": ".join(text for text in (node.title, node.subtitle) if text)
     mark = BYPASS_MARK if can_be_bypassed(node.bypass) else ""
     parts = [
-        open_node(_NODE_STYLES[kind][0], name, "" if kind == "external" else node.area),
+        open_node(_NODE_STYLES[kind][0], name, "" if kind == "external" else node.area, number),
         f'<rect class="d-box" x="{num(x)}" y="{num(y)}" width="{_NODE_WIDTH}" '
         f'height="{box.height}" rx="4"/>',
     ]

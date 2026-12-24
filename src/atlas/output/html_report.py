@@ -36,9 +36,15 @@ from atlas.output.design import (
     load_profile,
     render_tokens_css,
 )
-from atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from atlas.output.flow_view import (
+    build_flowchart,
+    chart_title,
+    numbered_details,
+    render_flowchart_panel,
+)
 from atlas.output.map_view import docstring_hints, render_map
-from atlas.output.notes import DiagramNotes, architecture_notes, flowchart_notes, notes_html
+from atlas.output.notes import architecture_notes, flowchart_notes, notes_html
+from atlas.output.svg import paths_of
 from atlas.project.brief import AtlasBrief
 from atlas.project.content import Origin, pyproject_of, scoped_area
 
@@ -104,6 +110,14 @@ button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-v
 .diagram-notes ul { padding-left: 16px; list-style: disc; }
 .diagram-notes .marked { list-style: "* "; }
 .diagram-notes .origin { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }
+.chart { margin-top: 32px; scroll-margin-top: 68px; }
+.chart:focus { outline: none; }
+.canvas-card [data-node]:focus { outline: none; }
+.canvas-card [data-node]:focus-visible .d-box { stroke: var(--accent); stroke-width: 3; }
+@media (prefers-reduced-motion: no-preference) {
+  .diagram-svg [data-from] { transition: opacity 120ms; }
+  .diagram-svg .faded { opacity: 0.15; }
+}
 .jump { padding: 0; border: 0; background: none; color: var(--accent); text-align: left;
   text-decoration: underline; overflow-wrap: anywhere; }
 .jump:hover { background: var(--accent-tint); }
@@ -240,6 +254,43 @@ _SCRIPT = """
     }
   });
 
+  // The arrows that do not touch a box fade while it is pointed at or has the focus.
+  document.querySelectorAll('.diagram-svg').forEach(function (drawing) {
+    var arrows = Array.from(drawing.querySelectorAll('[data-from]'));
+    function show(box) {
+      var number = box && box.getAttribute('data-node');
+      arrows.forEach(function (arrow) {
+        arrow.classList.toggle('faded', Boolean(box)
+          && arrow.getAttribute('data-from') !== number
+          && arrow.getAttribute('data-to') !== number);
+      });
+    }
+    function showFocused() {
+      var active = document.activeElement;
+      show(active && drawing.contains(active) ? active.closest('[data-node]') : null);
+    }
+    drawing.querySelectorAll('[data-node]').forEach(function (box) {
+      if (!box.hasAttribute('href')) { box.setAttribute('tabindex', '0'); }
+      box.addEventListener('pointerenter', function () { show(box); });
+      box.addEventListener('pointerleave', showFocused);
+      box.addEventListener('focus', function () { show(box); });
+      box.addEventListener('blur', function () { show(null); });
+    });
+  });
+
+  // A link to a detail chart also works from outside of its tab.
+  function openChart() {
+    var chart = /^#chart-[0-9]+$/.test(location.hash)
+      && document.getElementById(location.hash.slice(1));
+    if (chart) {
+      select(document.getElementById('tab-route'));
+      chart.scrollIntoView();
+      chart.focus({ preventScroll: true });
+    }
+  }
+  window.addEventListener('hashchange', openChart);
+  openChart();
+
   var search = document.getElementById('index-search');
   if (search) {
     var others = document.getElementById('index-tests');
@@ -337,15 +388,35 @@ def _map_panel(system_map: SystemMap, hints: Mapping[str, str], facts: FactsSumm
 
 
 def _flow_panel(
-    diagram: FlowchartDiagram, notes: DiagramNotes, route: MainRouteView, audience: str
+    diagram: FlowchartDiagram,
+    arch_spec: dict | None,
+    origin: Origin,
+    route: MainRouteView,
+    audience: str,
 ) -> str:
-    panel = f"{_stage('route', render_flowchart_panel(diagram))}\n{notes_html(notes)}"
+    """The main chart and its notes, and below them each detail chart with its own."""
+    paths = paths_of(diagram, arch_spec)
+    details = numbered_details(diagram)
+    card = _stage("route", render_flowchart_panel(diagram, paths, in_report=True))
+    panel = f"{card}\n{notes_html(flowchart_notes(diagram, arch_spec, origin))}"
     if len(route.entrypoints) > 1 or (route.entrypoints and not route.selected):
         opened = " open" if audience == "maintainer" else ""
         listed = "".join(f"<li>{_path(name)}</li>" for name in route.entrypoints)
         panel += (
             f'\n<details class="card-box"{opened}><summary>All entrypoints '
             f"({len(route.entrypoints):,})</summary>\n<ul>{listed}</ul></details>"
+        )
+    for number, detail in details:
+        title = chart_title(number, detail)
+        drawing = render_flowchart_panel(
+            detail.diagram, paths, details=details, name=title, in_report=True
+        )
+        notes = flowchart_notes(detail.diagram, arch_spec, origin, is_detail=True)
+        panel += (
+            f'\n<article class="chart" id="chart-{number}" tabindex="-1" '
+            f'aria-labelledby="chart-{number}-title">\n'
+            f'<h2 id="chart-{number}-title">{escape_text(title)}</h2>\n'
+            f"{_stage(f'route-{number}', drawing)}\n{notes_html(notes)}\n</article>"
         )
     return panel
 
@@ -369,8 +440,13 @@ def with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView:
 def _linked[Diagram: (ArchitectureDiagram, FlowchartDiagram)](
     diagram: Diagram, areas: Iterable[str]
 ) -> Diagram:
-    """``diagram`` without links to anything but ``areas``."""
+    """``diagram``, also its detail charts, without links to anything but ``areas``."""
     known = set(areas)
+    if isinstance(diagram, FlowchartDiagram):
+        details = tuple(
+            replace(detail, diagram=_linked(detail.diagram, known)) for detail in diagram.details
+        )
+        diagram = replace(diagram, details=details)
     return replace(
         diagram,
         nodes=tuple(
@@ -699,14 +775,16 @@ def render_html(
     flow = build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
     origin = Origin() if origin is None else origin
     about_architecture = architecture_notes(architecture, system_map, arch_spec, origin)
-    about_flow = flowchart_notes(flow, arch_spec, origin)
-    card = _stage("arch", render_architecture_panel(_linked(architecture, links)))
+    drawing = render_architecture_panel(
+        _linked(architecture, links), paths_of(architecture, arch_spec), in_report=True
+    )
+    card = _stage("arch", drawing)
     overview = [
         ("arch", "Architecture", f"{card}\n{notes_html(about_architecture)}"),
         (
             "route",
             "Flow",
-            _flow_panel(_linked(flow, links), about_flow, views.main_route, brief.audience),
+            _flow_panel(_linked(flow, links), arch_spec, origin, views.main_route, brief.audience),
         ),
     ]
     health = (

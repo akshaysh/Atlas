@@ -14,7 +14,7 @@ Every command, option, environment variable and Python function. For guidance, s
 ## CLI Commands
 
 ### `atlas <target_repo> [--out <dir>]`
-Analyze a Python repository and write `graph.json`, `report.md`, and `report.html` (plus `architecture.svg`, `flowchart.svg`, and PNGs when `--target` is `design-doc` or `slides`).
+Analyze a Python repository and write `graph.json`, `report.md`, and `report.html` (plus `architecture.svg`, `flowchart.svg`, `flowchart-2.svg` and so on for detail charts, and PNGs when `--target` is `design-doc` or `slides`).
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@ Validate an `.atlas-arch.json` blueprint against the code. Exits `0` if valid, `
 - `--strict`: Exit `1` for warnings too. [All rules and how to fix them](file-formats.md#what-the-check-reports)
 
 ### `atlas export-images <target_repo> [--out <dir>]`
-Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNG or JPEG images when Edge or Chrome is installed).
+Export standalone `architecture.svg`, `flowchart.svg`, and `flowchart-2.svg` and so on for detail charts (and 2× PNG or JPEG images when Edge or Chrome is installed).
 - `--format`: `svg`, `png`, or `jpeg`
 - `--target`: `design-doc` (`1200px` wide) or `slides` (`1600×900`, `16:9`)
 - `--theme`: `light` *(default)* or `dark`

@@ -17,7 +17,8 @@ from typing import Literal, cast
 
 from atlas import dione
 from atlas.analysis.models import RepoGraph
-from atlas.blueprint.spec import ARCH_FILENAME, load_arch_spec
+from atlas.blueprint.spec import _MAX_DETAILS, ARCH_FILENAME, load_arch_spec
+from atlas.blueprint.validation import _with_new_names
 from atlas.common.checks import json_copy
 from atlas.common.files import resolve_local, write_json
 from atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
@@ -32,10 +33,10 @@ from atlas.hesperia.publish import (
 )
 from atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
 from atlas.output.design import DesignProfile
-from atlas.output.export import TARGET_SIZES, export_figures
+from atlas.output.export import TARGET_SIZES, export_figures, older_charts
 from atlas.output.reports import atlas_profile, render_reports
 from atlas.project.brief import AtlasBrief, load_brief
-from atlas.project.content import load_content, original_names, renamed_links
+from atlas.project.content import load_content, original_names
 from atlas.project.session import (
     AtlasSession,
     create_session,
@@ -47,7 +48,16 @@ from atlas.project.session import (
 # Not ARCH_FILENAME, so that publishing into a repository does not replace its own blueprint.
 BLUEPRINT_ARTIFACT = "atlas-arch.json"
 _REPORTS = ("graph.json", "report.md", "report.html", BLUEPRINT_ARTIFACT)
-_FIGURES = ("architecture.svg", "flowchart.svg", "architecture.png", "flowchart.png")
+# As many as there can be: the blueprint, which is not written yet, decides on the details.
+_FIGURES = tuple(
+    f"{name}.{extension}"
+    for extension in ("svg", "png")
+    for name in (
+        "architecture",
+        "flowchart",
+        *(f"flowchart-{number}" for number in range(2, 2 + _MAX_DETAILS)),
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -130,15 +140,15 @@ def run_atlas_agent(
     _check_destinations(repo, names, publisher, session_path, write_blueprint)
     # The backend knows the areas by the names of the session. A blueprint is saved with their
     # own ones, which stay valid without the session and after another renaming.
-    previous = renamed_links(
-        _previous_blueprint(repo, session, session_path), dict(session.overrides.rename_areas)
-    )
+    previous = _previous_blueprint(repo, session, session_path)
+    if previous is not None:
+        previous = _with_new_names(previous, dict(session.overrides.rename_areas))
 
     context = toolset.get_context()
     spec, warnings, rounds, kept = _generate(
         backend, context, toolset, brief, previous, feedback, config.max_repair_rounds
     )
-    spec = renamed_links(spec, original_names(session)) or spec
+    spec = _with_new_names(spec, original_names(session))
     artifacts, notices = _render(repo, brief, profile, session, spec, graph=graph)
     notices = kept + notices
     violations = _style_violations(artifacts, profile)
@@ -163,6 +173,9 @@ def run_atlas_agent(
     # Again, as the files may have changed while the backend was at work.
     _check_destinations(repo, artifacts, publisher, session_path, write_blueprint)
     published = publisher.publish(artifacts)
+    if isinstance(publisher, LocalDirPublisher):
+        older = older_charts(publisher.out_dir, artifacts)
+        notices = [*notices, older] if older else notices
     # Last, as neither may tell of artifacts that were never published.
     if write_blueprint:
         write_json(resolve_local(repo) / ARCH_FILENAME, spec)

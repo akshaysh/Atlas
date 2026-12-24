@@ -35,9 +35,11 @@ Images only:
 atlas export-images path/to/repo --out ./out --target slides --format png
 ```
 
-You get `architecture` and `flowchart`, each as `.svg` and `.png`. `design-doc` makes them 1200 px wide and `slides` 1600 × 900; the PNGs have twice as many pixels, so they stay sharp. For dark images, add `--theme dark` to `export-images`.
+You get `architecture` and `flowchart`, each as `.svg` and `.png`, and `flowchart-2`, `flowchart-3` and so on if the blueprint has [detail charts](file-formats.md#detail-charts). `design-doc` makes them 1200 px wide and `slides` 1600 × 900; the PNGs have twice as many pixels, so they stay sharp. For dark images, add `--theme dark` to `export-images`.
 
 PNG and JPEG need Microsoft Edge or Google Chrome. Without one, you get the SVG files and a notice.
+
+A run never removes files. If an earlier one wrote more detail charts into the same directory, a notice names those that are not from this run.
 
 ---
 
@@ -61,6 +63,7 @@ atlas path/to/repo --out ./out-exec --audience executive
    ```bash
    atlas init-profile ./company-design.json --name company --extends yggdrasil
    ```
+   The colors `path_1` to `path_4` are for the [paths](file-formats.md#paths) of a blueprint. In the new file they are `null`, which means those of the profile that you extend. Replace the ones that you want to choose. Atlas warns if one is hard to see on the paper, or hard to tell from another or from `danger`, but uses it.
 2. **Copy** the file into each repository, for example to `design/company.json`. A path outside of the repository, such as `../company-design.json`, works on your machine but fails in CI, where only the repository is checked out.
 3. Add `.atlas-design.json` to each repository:
    ```json

@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,9 +30,15 @@ from atlas.analysis.models import RepoGraph
 from atlas.analysis.system_map import SystemMap
 from atlas.analysis.views import AtlasViews, build_atlas_views
 from atlas.common.checks import check_positive
+from atlas.common.text import escape_text
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
 from atlas.output.design import DesignProfile, _colors, _shared_variables
-from atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from atlas.output.flow_view import (
+    build_flowchart,
+    chart_title,
+    numbered_details,
+    render_flowchart_panel,
+)
 from atlas.output.html_report import with_hints
 from atlas.output.map_view import docstring_hints
 from atlas.output.notes import (
@@ -43,6 +49,7 @@ from atlas.output.notes import (
     draw_notes,
     flowchart_notes,
 )
+from atlas.output.svg import paths_of
 from atlas.project.brief import AtlasBrief
 from atlas.project.content import AtlasContent, Origin
 
@@ -59,6 +66,8 @@ _DEFAULT_SIZE = TARGET_SIZES["design-doc"]
 # Where the notes stand on a figure of a fixed size, as parts of its height or of its width.
 _NOTES_BELOW, _NOTES_BESIDE = 1 / 4, 1 / 4
 _FIXED_ZOOM = 1.1  # of the notes there, which is seen from further away
+_TITLE_HEIGHT = 44  # of the band above a drawing with a title
+_TITLE_CSS = ".canvas-card .n-title { font-size: 16px; font-weight: 600; }"
 
 
 class ExportError(RuntimeError):
@@ -76,7 +85,9 @@ _SIZE = re.compile(r'<svg\b[^>]* width="(\d+)" height="(\d+)"')
 _VARIABLE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)")
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 # Rules for the card around the drawing, and for a pointer or a keyboard.
-_PAGE_RULE = re.compile(r"\.canvas-card$|\.diagram-svg|\.legend-bar|\.f-note|\[data-area\]")
+_PAGE_RULE = re.compile(
+    r"\.canvas-card$|\.diagram-svg|\.legend-bar|\.f-note|\[data-area\]|\ba\[href\]"
+)
 _BUTTON = re.compile(r' data-area="[^"]*" tabindex="0" role="button" aria-label="[^"]*"')
 
 
@@ -131,20 +142,30 @@ class _Placed:
 
 
 def _place_notes(
-    notes: DiagramNotes, width: int, height: int | None, view_width: float, view_height: float
+    notes: DiagramNotes,
+    width: int,
+    height: int | None,
+    view_width: float,
+    view_height: float,
+    header: float,
 ) -> _Placed:
-    """Below the drawing, or beside it if that leaves more room in a fixed ``height``."""
+    """Below the drawing, or beside it if that leaves more room in a fixed ``height``.
+
+    The first ``header`` pixels, for a title, are above the drawing and not a part of it.
+    """
     if height is None:
         drawing = max(1, round(width * view_height / view_width))
-        return _Placed(width, drawing, draw_notes(notes, width), 0, drawing, f"{width} 0")
+        return _Placed(width, drawing, draw_notes(notes, width), 0, header + drawing, f"{width} 0")
     zoom = _FIXED_ZOOM
     below = draw_notes(notes, width / zoom, height * _NOTES_BELOW / zoom)
-    room = height - below.height * zoom
+    room = height - header - below.height * zoom
     across = width * _NOTES_BESIDE
     beside = draw_notes(notes, across / zoom, height / zoom)
     options = (
-        _Placed(width, room, below, 0, room, f"{_short(width / zoom)} 0", zoom),
-        _Placed(width - across, height, beside, width - across, 0, f"0 {_short(height)}", zoom),
+        _Placed(width, room, below, 0, header + room, f"{_short(width / zoom)} 0", zoom),
+        _Placed(
+            width - across, height - header, beside, width - across, 0, f"0 {_short(height)}", zoom
+        ),
     )
     return max(
         options,
@@ -167,6 +188,7 @@ def resolve_svg_standalone(
     width: int | None = None,
     height: int | None = None,
     notes: DiagramNotes | None = None,
+    title: str = "",
 ) -> str:
     """The drawing of a rendered architecture or flowchart panel as an SVG file.
 
@@ -177,7 +199,8 @@ def resolve_svg_standalone(
 
     ``notes`` stand below the drawing. If ``height`` is not given, the figure grows by them and
     the drawing keeps its scale. Otherwise they get a quarter of the height or of the width,
-    whichever leaves the drawing larger, and show fewer items if they need more.
+    whichever leaves the drawing larger, and show fewer items if they need more. A ``title``
+    stands above the drawing.
     """
     _check_theme(theme)
     for name, size in (("width", width), ("height", height)):
@@ -194,28 +217,44 @@ def resolve_svg_standalone(
     if width is None:
         assert height is not None
         width = max(1, round(height * view_width / view_height))
-    placed = None if notes is None else _place_notes(notes, width, height, view_width, view_height)
+    zoom = 1 if height is None else _FIXED_ZOOM
+    header = _TITLE_HEIGHT * zoom if title else 0
+    placed = (
+        None
+        if notes is None
+        else _place_notes(notes, width, height, view_width, view_height, header)
+    )
     if height is None:
-        height = max(1, round(width * view_height / view_width))
+        height = max(1, round(width * view_height / view_width)) + math.ceil(header)
         if placed is not None:
             height += math.ceil(placed.notes.height)
-    room = (width, height) if placed is None else (placed.width, placed.height)
+    room = (width, height - header) if placed is None else (placed.width, placed.height)
     # Extend the view to the proportions of the figure, so that the background fills it.
     scale = min(room[0] / view_width, room[1] / view_height)
     left -= (room[0] / scale - view_width) / 2
-    top -= (room[1] / scale - view_height) / 2
+    top -= (room[1] / scale - view_height) / 2 + header / scale
     x, y, across, down = map(_short, (left, top, width / scale, height / scale))
 
     tokens = _tokens(profile, theme)
     css = "\n".join(
         f"{' '.join(selector.split())} {{ {' '.join(_resolve(body, tokens).split())} }}"
-        for style in [*_STYLE.findall(panel_html), "" if notes is None else NOTES_CSS]
+        for style in [
+            *_STYLE.findall(panel_html),
+            "" if notes is None else NOTES_CSS,
+            _TITLE_CSS if title else "",
+        ]
         for selector, body in _RULE.findall(style)
         if not _PAGE_RULE.search(selector.strip())
     )
     # Only in tags: a text that mentions a variable is not a reference to it.
     quoted = {name: html.escape(value) for name, value in tokens.items()}
     content = _TAG.sub(lambda tag: _resolve(tag[0], quoted), _BUTTON.sub("", content))
+    if title:
+        content = (
+            f"{content.strip()}\n"
+            f'<g transform="translate({_short(left)} {_short(top)}) scale({zoom / scale:.6f})">'
+            f'<text class="n-title" x="32" y="30">{escape_text(title)}</text></g>'
+        )
     if placed is not None:
         content = f"{content.strip()}\n{placed.markup(left, top, scale)}"
     name_match = _NAME.search(attributes)
@@ -407,6 +446,8 @@ def rasterize_svg_bytes(
 
 # -- Figures ---------------------------------------------------------------
 
+_DETAIL_FILE = re.compile(r"flowchart-[2-9]\.(?:svg|png|jpg)")
+
 
 def export_static_artifacts(
     graph: RepoGraph,
@@ -423,6 +464,9 @@ def export_static_artifacts(
     origin: Origin | None = None,
 ) -> dict[str, bytes]:
     """``architecture.svg`` and ``flowchart.svg``, and an image of each per other format.
+
+    Each detail chart of the flow is a figure too: ``flowchart-2.svg``, ``flowchart-3.svg`` and
+    so on, in the order of the blueprint.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
     the size for the target of ``brief``, and the images ``scale`` times as many pixels, 1 or 2.
@@ -442,23 +486,34 @@ def export_static_artifacts(
     hints = docstring_hints(system_map, views.areas)
     architecture = build_architecture_diagram(graph, system_map, arch_spec=arch_spec)
     flow = build_flowchart(with_hints(views.main_route, hints), arch_spec=arch_spec)
+    paths = paths_of(flow, arch_spec)
     origin = Origin() if origin is None else origin
     panels = {
         "architecture": (
-            render_architecture_panel(architecture),
+            render_architecture_panel(architecture, paths_of(architecture, arch_spec)),
             architecture_notes(architecture, system_map, arch_spec, origin),
+            "",
         ),
         "flowchart": (
-            render_flowchart_panel(flow),
+            render_flowchart_panel(flow, paths),
             flowchart_notes(flow, arch_spec, origin),
+            "",
         ),
     }
+    details = numbered_details(flow)
+    for number, detail in details:
+        title = chart_title(number, detail)
+        panels[f"flowchart-{number}"] = (
+            render_flowchart_panel(detail.diagram, paths, details=details, name=title),
+            flowchart_notes(detail.diagram, arch_spec, origin, is_detail=True),
+            title,
+        )
     width, height = TARGET_SIZES.get(brief.target, _DEFAULT_SIZE)
     figures = {
         name: resolve_svg_standalone(
-            panel, profile, theme=theme, width=width, height=height, notes=notes
+            panel, profile, theme=theme, width=width, height=height, notes=notes, title=title
         )
-        for name, (panel, notes) in panels.items()
+        for name, (panel, notes, title) in panels.items()
     }
     files = {f"{name}.svg": svg.encode("utf-8") for name, svg in figures.items()}
     images = {_IMAGES[fmt][0]: fmt for fmt in formats if fmt != "svg"}
@@ -471,6 +526,24 @@ def export_static_artifacts(
                 svg, fmt=fmt, width=across, height=down, scale=scale, browser=browser
             )
     return files
+
+
+def older_charts(out: Path, names: Iterable[str]) -> str:
+    """A notice on the detail charts in ``out`` that a run that wrote ``names`` did not write.
+
+    Nothing is removed. It is "" if there are none, or if the run wrote no flowchart.
+    """
+    written = set(names)
+    if "flowchart.svg" not in written or not out.is_dir():
+        return ""
+    older = sorted(
+        path.name
+        for path in out.iterdir()
+        if _DETAIL_FILE.fullmatch(path.name) and path.name not in written
+    )
+    if not older:
+        return ""
+    return f"not from this run, but of an older one in the same directory: {', '.join(older)}"
 
 
 def export_figures(

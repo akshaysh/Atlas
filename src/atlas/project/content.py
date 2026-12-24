@@ -68,7 +68,7 @@ def load_content(
     ``origin`` tells, for the reports to say so.
     """
     # It imports this module.
-    from atlas.blueprint.validation import validate_arch_spec
+    from atlas.blueprint.validation import _with_new_names, validate_arch_spec
 
     overrides = SessionOverrides() if session is None else session.overrides
     arch_spec = load_arch_spec(repo) if arch_spec is None else as_object(arch_spec, "the blueprint")
@@ -102,7 +102,7 @@ def load_content(
         system_map,
         brief,
         views,
-        renamed_links(arch_spec, renames),
+        None if arch_spec is None else _with_new_names(arch_spec, renames),
         Origin(valid, read_commit(repo)),
     )
 
@@ -310,7 +310,8 @@ def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
 def renamed_links(arch_spec: dict | None, renames: dict[str, str]) -> dict | None:
     """``arch_spec`` with other names for the areas that it links to.
 
-    What is not valid is left as it is, for whoever checks the blueprint.
+    What is not valid is left as it is, for whoever checks the blueprint. The detail charts of
+    the flow are too: ``validation._with_new_names`` covers them.
     """
     if not isinstance(arch_spec, dict) or not renames:
         return arch_spec

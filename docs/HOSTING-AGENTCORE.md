@@ -150,7 +150,7 @@ Unknown keys raise `ValueError`. Failed agent runs raise `AgentRunError`.
 | `summary` | `project`, `brief`, remaining blueprint `warnings`, `omitted` (how many omissions the blueprint lists), and `notices` |
 | `artifacts` | Map of filename → `{"encoding": "utf-8" | "base64", "content": "..."}` |
 
-Always includes `graph.json`, `report.md`, `report.html`, and `atlas-arch.json`, plus `architecture.svg`, `flowchart.svg` (and PNGs when Chromium/Edge is present) for `design-doc` and `slides` targets.
+Always includes `graph.json`, `report.md`, `report.html`, and `atlas-arch.json`, plus `architecture.svg`, `flowchart.svg`, and `flowchart-2.svg` and so on for detail charts (and PNGs when Chromium/Edge is present) for `design-doc` and `slides` targets.
 
 ### Persisting sessions and artifacts (S3 example)
 

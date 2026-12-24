@@ -1,19 +1,30 @@
 """What the architecture diagram and the flowchart are drawn with, as SVG in HTML.
 
 Every text is escaped here where it is written into the markup.
+
+If a blueprint names paths, the class of an arrow says which one it belongs to. How a path
+looks is only decided here, in ``PATH_CSS``, by its place in the list of the blueprint.
 """
 
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
+from atlas.blueprint.spec import (
+    ArchitectureDiagram,
+    FlowchartDiagram,
+    FlowPath,
+    paths_from_blueprint,
+)
 from atlas.common.text import clean_text, escape_text, mono_width, shorten, text_width
 
 Point = tuple[float, float]
 
-_HEAD_LENGTH, _HEAD_HALF = 8, 4
+_HEAD = (8, 4)  # length, and half of the width
+_PATH_HEAD = (10, 5)  # that of a path, whose line may be thicker
+_ORIGIN_RADIUS = 5
 _PILL_HEIGHT = 16
 MIN_WIDTH = 1200  # so that a small diagram is not blown up
 BYPASS_MARK = " *"  # after the title of a node that can be bypassed
@@ -43,7 +54,7 @@ _BASE_CSS = """
 .canvas-card [data-area]:hover .d-box { stroke: var(--accent); }
 .canvas-card [data-area]:focus { outline: none; }
 .canvas-card [data-area]:focus-visible .d-box { stroke: var(--accent); stroke-width: 3; }
-.canvas-card .legend-bar { display: flex; flex-wrap: nowrap; gap: 20px; overflow-x: auto;
+.canvas-card .legend-bar { display: flex; flex-wrap: wrap; gap: 4px 20px;
   padding: 10px 24px; border-top: 1px solid var(--rule); white-space: nowrap;
   color: var(--muted); font-size: 12px; }
 .canvas-card .legend-bar b { font: 600 11px/20px var(--font-mono); letter-spacing: 0.08em;
@@ -51,6 +62,28 @@ _BASE_CSS = """
 .canvas-card .legend-bar span { display: inline-flex; align-items: center; gap: 6px; }
 .canvas-card .legend-bar svg { flex: none; }
 """
+
+DANGER = "d-danger"
+_NO_PATH = "d-no-path"  # an arrow without a path where it needs one, which is not valid
+# Width and dashes of the line of each path. No two are alike, also without color.
+_PATH_LINES = (
+    "stroke-width: 3;",
+    "stroke-width: 2; stroke-dasharray: 8 5;",
+    "stroke-width: 2.5; stroke-dasharray: 0.1 5; stroke-linecap: round;",
+    "stroke-width: 2; stroke-dasharray: 11 4 2 4;",
+)
+PATH_CSS = """
+.canvas-card .d-open-head { fill: none; stroke: var(--structure); stroke-width: 2; }
+.canvas-card .d-origin { fill: var(--structure); }
+.canvas-card .d-origin.d-danger { fill: var(--danger); }
+""" + "".join(
+    f""".canvas-card .d-path-{number} .d-line {{ stroke: var(--path-{number}); {line} }}
+.canvas-card .d-path-{number} .d-head {{ fill: var(--path-{number}); }}
+.canvas-card .d-path-{number} .d-open-head {{ stroke: var(--path-{number}); }}
+.canvas-card .d-origin.d-path-{number}, .canvas-card .d-strip.d-path-{number} {{
+  fill: var(--path-{number}); }}
+""" for number, line in enumerate(_PATH_LINES, 1)
+)
 
 
 def num(value: float) -> str:
@@ -94,8 +127,14 @@ def draw_pill(text: str, x: float, y: float) -> str:
     )
 
 
-def draw_arrow(points: Sequence[Point]) -> str:
-    """A line of level and upright parts through ``points``, with its arrowhead."""
+def draw_arrow(
+    points: Sequence[Point], size: tuple[float, float] = _HEAD, *, is_open: bool = False
+) -> str:
+    """A line of level and upright parts through ``points``, with its arrowhead.
+
+    ``size`` is the length of the head and half of its width. An open one is only its outline.
+    """
+    head_length, head_half = size
     corners: list[Point] = []
     for point in points:
         if corners and point == corners[-1]:
@@ -108,28 +147,102 @@ def draw_arrow(points: Sequence[Point]) -> str:
     (before_x, before_y), (x, y) = corners[-2:]
     dx = (x > before_x) - (x < before_x)
     dy = (y > before_y) - (y < before_y)
-    back = (x - dx * _HEAD_LENGTH, y - dy * _HEAD_LENGTH)
+    back = (x - dx * head_length, y - dy * head_length)
     head = (
         (x, y),
-        (back[0] - dy * _HEAD_HALF, back[1] - dx * _HEAD_HALF),
-        (back[0] + dy * _HEAD_HALF, back[1] + dx * _HEAD_HALF),
+        (back[0] - dy * head_half, back[1] - dx * head_half),
+        (back[0] + dy * head_half, back[1] + dx * head_half),
     )
+    if is_open:
+        # Its stem is a part of the head, as the end of a dashed line may be a gap.
+        head = (head[1], head[0], head[2])
+        stem = f"M{num(back[0])} {num(back[1])}L{num(x)} {num(y)}"
     # The line stops where the arrowhead begins, or it would show beside the tip.
     path, tip = (
         "L".join(f"{num(a)} {num(b)}" for a, b in part) for part in ((*corners[:-1], back), head)
     )
-    return f'<path class="d-line" d="M{path}"/><path class="d-head" d="M{tip}z"/>'
+    drawn = f'<path class="d-line" d="M{path}"/>'
+    if is_open:
+        return f'{drawn}<path class="d-open-head" d="M{tip}{stem}"/>'
+    return f'{drawn}<path class="d-head" d="M{tip}z"/>'
 
 
-def open_node(style: str, name: str, area: str) -> str:
-    """The start of a node's group, which is a button if it leads to an area."""
+# -- Paths -----------------------------------------------------------------
+
+
+def paths_of(
+    diagram: ArchitectureDiagram | FlowchartDiagram, arch_spec: dict | None
+) -> tuple[FlowPath, ...]:
+    """The paths that the arrows of ``diagram`` belong to: none without a blueprint for it."""
+    if arch_spec is None or diagram.source != "blueprint":
+        return ()
+    return paths_from_blueprint(arch_spec)
+
+
+def path_style(path: str, paths: Sequence[FlowPath], *, is_danger: bool = False) -> str:
+    """The class of an arrow with the id ``path``, or of what belongs to that path."""
+    if is_danger:
+        return DANGER
+    return next(
+        (f"d-path-{number}" for number, known in enumerate(paths, 1) if known.id == path), _NO_PATH
+    )
+
+
+def path_name(path: str, paths: Sequence[FlowPath]) -> str:
+    return next((known.name for known in paths if known.id == path), "")
+
+
+def draw_path_arrow(points: Sequence[Point], *, is_open: bool = False) -> str:
+    return draw_arrow(points, _PATH_HEAD, is_open=is_open)
+
+
+def draw_origin(point: Point, style: str, attributes: str = "") -> str:
+    """The dot where an arrow of the class ``style`` leaves its box."""
+    return (
+        f'<circle class="d-origin {style}"{attributes} cx="{num(point[0])}" '
+        f'cy="{num(point[1])}" r="{_ORIGIN_RADIUS}"/>'
+    )
+
+
+def path_swatches(
+    styles: Collection[str], paths: Sequence[FlowPath], *, has_open_head: bool = False
+) -> list[Swatch]:
+    """The legend of the arrows with these classes, in the order of ``paths``."""
+    names = [(f"d-path-{number}", path.name) for number, path in enumerate(paths, 1)]
+    names += [(DANGER, "Failure or stop"), (_NO_PATH, "Without a path")]
+    points = [(_ORIGIN_RADIUS, 6), (52, 6)]
+    swatches = [
+        Swatch(style, 52, 12, draw_path_arrow(points) + draw_origin(points[0], style), name)
+        for style, name in names
+        if style in styles
+    ]
+    if has_open_head:
+        shape = draw_path_arrow([(0, 6), (28, 6)], is_open=True)
+        swatches.append(Swatch("d-async", 28, 12, shape, "Asynchronous"))
+    return swatches
+
+
+# -- Panels ----------------------------------------------------------------
+
+
+def node_ends(source: int, target: int) -> str:
+    """The attributes of an arrow that tell the script of the report which nodes it touches."""
+    return f' data-from="{source}" data-to="{target}"'
+
+
+def open_node(style: str, name: str, area: str, number: int | None = None) -> str:
+    """The start of a node's group, which is a button if it leads to an area.
+
+    ``number`` is that of the node in ``node_ends``, for the report.
+    """
+    touched = "" if number is None else f' data-node="{number}"'
     click = (
         f' data-area="{html.escape(area)}" tabindex="0" role="button" '
         f'aria-label="{escape_text(name)}"'
         if area.strip()
         else ""
     )
-    return f'<g class="{style}"{click}><title>{escape_text(name)}</title>'
+    return f'<g class="{style}"{touched}{click}><title>{escape_text(name)}</title>'
 
 
 @dataclass(frozen=True)

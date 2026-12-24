@@ -953,7 +953,7 @@ class TestNotes(RepoCase):
         # Only a mark says that a node can be bypassed.
         self.assertIn(" *</text>", drawings[0][0])
         self.assertEqual([d.replace(" *</text>", "</text>") for d in drawings[0]], drawings[1])
-        self.assertIn("&lt;script&gt; unless &lt;b&gt;", noted["report.html"])
+        self.assertIn("&lt;script&gt;. Unless: &lt;b&gt;", noted["report.html"])
 
 
 class TestCommands(RepoCase):

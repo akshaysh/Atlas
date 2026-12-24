@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
+from atlas.blueprint.spec import FlowchartDiagram
 from atlas.output.arch_view import build_architecture_diagram
 from atlas.output.design import BUILTIN_PRESETS, PROFILE_FILENAME, DesignProfile, load_profile
-from atlas.output.flow_view import build_flowchart
+from atlas.output.flow_view import build_flowchart, numbered_details
 from atlas.output.html_report import render_html
 from atlas.output.markdown import render_markdown
 from atlas.output.notes import notes_markdown
@@ -60,14 +62,16 @@ def build_atlas(
 def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, str]:
     """The files of ``build_atlas`` for ``content``."""
     spec = content.arch_spec
+    flow = build_flowchart(content.views.main_route, arch_spec=spec)
     notes = notes_markdown(
         build_architecture_diagram(content.graph, content.system_map, arch_spec=spec),
-        build_flowchart(content.views.main_route, arch_spec=spec),
+        flow,
         spec,
         content.origin,
     )
     return {
-        "graph.json": json.dumps(content.graph.to_dict(), indent=2) + "\n",
+        "graph.json": json.dumps({**content.graph.to_dict(), **_flow_charts(flow)}, indent=2)
+        + "\n",
         "report.md": render_markdown(content.graph, notes),
         "report.html": render_html(
             content.graph,
@@ -78,6 +82,27 @@ def render_reports(content: AtlasContent, profile: DesignProfile) -> dict[str, s
             arch_spec=spec,
             origin=content.origin,
         ),
+    }
+
+
+def _flow_charts(flow: FlowchartDiagram) -> dict[str, list[dict]]:
+    """The charts of a flow with details, for ``graph.json``. Without details, there is no key."""
+    if not flow.details:
+        return {}
+    charts = [(1, "", "", flow)]
+    charts += [(n, chart.title, chart.path, chart.diagram) for n, chart in numbered_details(flow)]
+    return {
+        "flow_charts": [
+            {
+                "number": number,
+                "title": title,
+                "path": path,
+                "note": diagram.note,
+                "nodes": [asdict(node) for node in diagram.nodes],
+                "edges": [asdict(edge) for edge in diagram.edges],
+            }
+            for number, title, path, diagram in charts
+        ]
     }
 
 

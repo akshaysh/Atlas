@@ -36,7 +36,11 @@
     "heat_4": "#795522",
     "on_heat_4": "#fbfaf5",
     "action": "#174d3b",
-    "on_action": "#f2f0e8"
+    "on_action": "#f2f0e8",
+    "path_1": "#14202a",
+    "path_2": "#a87400",
+    "path_3": "#2a78d6",
+    "path_4": "#6b2fa0"
   },
   "dark": {
     "paper": "#101820",
@@ -67,7 +71,11 @@
     "heat_4": "#c5a46d",
     "on_heat_4": "#101820",
     "action": "#60c995",
-    "on_action": "#101820"
+    "on_action": "#101820",
+    "path_1": "#f2f0e8",
+    "path_2": "#8f7a1e",
+    "path_3": "#6c9af6",
+    "path_4": "#8f5fc0"
   },
   "typography": {
     "display": "Cinzel, \"Trajan Pro\", Georgia, \"Times New Roman\", serif",
