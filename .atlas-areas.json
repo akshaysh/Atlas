@@ -9,7 +9,7 @@
     },
     {
       "name": "Checks and sessions",
-      "paths": ["dione.py", "style_lint.py", "brief.py", "session.py"]
+      "paths": ["dione.py", "style_lint.py", "layout_check.py", "brief.py", "session.py"]
     },
     {
       "name": "Rendering",

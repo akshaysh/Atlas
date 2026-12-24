@@ -1,7 +1,6 @@
 import contextlib
 import io
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -15,7 +14,6 @@ if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 from repo_atlas import dione  # noqa: E402
-from repo_atlas.arch_view import ARCH_FILENAME  # noqa: E402
 from repo_atlas.brief import load_brief  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.design import BUILTIN_PRESETS  # noqa: E402
@@ -27,7 +25,6 @@ from repo_atlas.layout_check import (  # noqa: E402
     check_layout,
 )
 from repo_atlas.render import load_content, render_reports  # noqa: E402
-from repo_atlas.system_map import AREAS_FILENAME  # noqa: E402
 
 
 def svg(*parts, view="0 0 600 400", attributes=""):
@@ -393,20 +390,7 @@ class TestOwnDiagrams(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        folder = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(folder.cleanup)
-        repo = Path(folder.name, "atlas")
-        shutil.copytree(
-            _ROOT / "src", repo / "src", ignore=shutil.ignore_patterns("__pycache__", "*.egg-info")
-        )
-        shutil.copy(_ROOT / ARCH_FILENAME, repo)
-        # Every module has to be in an area, so these tests add the checker if it is in none.
-        areas = json.loads((_ROOT / AREAS_FILENAME).read_text(encoding="utf-8"))
-        if not any("layout_check.py" in area["paths"] for area in areas["areas"]):
-            checks = next(area for area in areas["areas"] if "style_lint.py" in area["paths"])
-            checks["paths"].append("layout_check.py")
-        (repo / AREAS_FILENAME).write_text(json.dumps(areas), encoding="utf-8")
-        cls.content = load_content(repo, brief=load_brief(repo_root=repo))
+        cls.content = load_content(_ROOT, brief=load_brief(repo_root=_ROOT))
 
     def assert_no_errors(self, text, diagrams):
         report = check_layout(text)
