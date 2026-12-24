@@ -919,27 +919,12 @@ def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
                  arch_spec: dict | None = None) -> AtlasContent:
     """Analyze a repository, with the settings of ``build_atlas``."""
     overrides = SessionOverrides() if session is None else session.overrides
-    areas, story = load_map_files(repo)
     arch_spec = (load_arch_spec(repo) if arch_spec is None
                  else _object(arch_spec, "the blueprint"))
-    graph = analyze_repo(repo, max_depth=max_depth)
-
-    # The map does not know the main route, which only the views use.
-    story = _story(overrides, story or {})
+    graph, system_map, story = _mapped(repo, analyze_repo(repo, max_depth=max_depth), session,
+                                       detail=detail, expand=expand)
     steps = _main_route_steps(story)
-    story.pop("main_route", None)
-    if overrides.exclude_paths:
-        build_map(graph, areas=areas, story=story)  # check the files before changing them
-        graph = _without(graph, overrides.exclude_paths)
-        areas, story = _pruned(graph, areas, story)
-
     renames = dict(overrides.rename_areas)
-    originals = {new: old for old, new in renames.items()}
-    system_map = build_map(
-        graph, areas=areas, story=story, detail=detail,
-        expand=[originals.get(name, name)
-                for name in ((expand,) if isinstance(expand, str) else expand)])
-    system_map = _renamed(system_map, renames)
     names = [area.name for area in system_map.areas]
 
     def known(name: str, what: str) -> str:
@@ -956,6 +941,36 @@ def load_content(repo: Path, *, brief: AtlasBrief, max_depth: int = 4,
         brief = replace(brief, scope=_AREA_PREFIX + known(scoped, "scope"))
     views = build_atlas_views(graph, system_map, brief=brief, story={"main_route": steps})
     return AtlasContent(graph, system_map, brief, views, _renamed_links(arch_spec, renames))
+
+
+def _mapped(repo: Path, graph: RepoGraph, session: AtlasSession | None = None, *,
+            detail: str = "overview",
+            expand: Sequence[str] = ()) -> tuple[RepoGraph, SystemMap, dict]:
+    """``graph``, which is that of ``repo``, and its map as the reports show them.
+
+    The overrides of ``session`` are applied, also to the story, which is returned too.
+    """
+    overrides = SessionOverrides() if session is None else session.overrides
+    areas, story = load_map_files(repo)
+    told = _story(overrides, story or {})
+    # The map does not know the main route, which only the views use.
+    story = {key: value for key, value in told.items() if key != "main_route"}
+    if overrides.exclude_paths:
+        build_map(graph, areas=areas, story=story)  # check the files before changing them
+        graph = _without(graph, overrides.exclude_paths)
+        areas, story = _pruned(graph, areas, story)
+
+    originals = _original_names(session)
+    system_map = build_map(
+        graph, areas=areas, story=story, detail=detail,
+        expand=[originals.get(name, name)
+                for name in ((expand,) if isinstance(expand, str) else expand)])
+    return graph, _renamed(system_map, dict(overrides.rename_areas)), told
+
+
+def _original_names(session: AtlasSession | None) -> dict[str, str]:
+    """The own name of each area that ``session`` renames, by the name that it gives it."""
+    return {} if session is None else {new: old for old, new in session.overrides.rename_areas}
 
 
 def atlas_profile(repo: Path, brief: AtlasBrief) -> DesignProfile:
@@ -1009,13 +1024,18 @@ def _main_route_steps(story: dict) -> object:
     return steps
 
 
+def _is_within(path: str, excluded: str) -> bool:
+    """Whether ``path`` is the file or folder ``excluded`` of a session, or in that folder."""
+    wanted = PurePosixPath(excluded.replace("\\", "/")).as_posix()
+    return path == wanted or path.startswith(f"{wanted}/")
+
+
 def _without(graph: RepoGraph, paths: Iterable[str]) -> RepoGraph:
     """``graph`` as it would be without the files and folders at ``paths``."""
     everything = {m.path for m in graph.modules} | {e.path for e in graph.parse_errors}
     excluded: set[str] = set()
     for path in paths:
-        wanted = PurePosixPath(path.replace("\\", "/")).as_posix()
-        found = {p for p in everything if p == wanted or p.startswith(f"{wanted}/")}
+        found = {p for p in everything if _is_within(p, path)}
         if not found:
             raise ValueError(f"excluded path matches no Python file: {path!r}")
         excluded |= found
@@ -1088,15 +1108,19 @@ def _renamed(system_map: SystemMap, renames: dict[str, str]) -> SystemMap:
 
 
 def _renamed_links(arch_spec: dict | None, renames: dict[str, str]) -> dict | None:
-    """``arch_spec``, which is valid, with links to the areas as they are called now."""
-    if arch_spec is None or not renames:
+    """``arch_spec`` with other names for the areas that it links to.
+
+    What is not valid is left as it is, for whoever checks the blueprint.
+    """
+    if not isinstance(arch_spec, dict) or not renames:
         return arch_spec
 
-    def renamed(diagram: dict) -> dict:
-        if "nodes" not in diagram:
+    def renamed(diagram: object) -> object:
+        if not isinstance(diagram, dict) or not isinstance(diagram.get("nodes"), list):
             return diagram
         return {**diagram, "nodes": [
-            {**node, "area": renames.get(node["area"], node["area"])} if "area" in node else node
+            {**node, "area": renames.get(node["area"], node["area"])}
+            if isinstance(node, dict) and isinstance(node.get("area"), str) else node
             for node in diagram["nodes"]]}
 
     spec = renamed(arch_spec)

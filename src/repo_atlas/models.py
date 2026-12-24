@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import PurePosixPath
 
 
 @dataclass(frozen=True, order=True)
@@ -38,7 +39,7 @@ class ParseError:
 
 @dataclass(frozen=True)
 class RepoGraph:
-    repo_root: str
+    repo_root: str  # where it is on this machine, as a POSIX path
     modules: tuple[Module, ...] = ()
     dependencies: tuple[Dependency, ...] = ()
     cycles: tuple[tuple[str, ...], ...] = ()
@@ -46,9 +47,13 @@ class RepoGraph:
     parse_errors: tuple[ParseError, ...] = ()
 
     def to_dict(self) -> dict:
-        """Return a fresh, JSON-serializable dict (tuples become lists)."""
+        """Return a fresh, JSON-serializable dict (tuples become lists).
+
+        Of ``repo_root`` it has only the name of the folder: the dict is made to be shared,
+        and must not tell where on whose machine the repository is.
+        """
         return {
-            "repo_root": self.repo_root,
+            "repo_root": PurePosixPath(self.repo_root).name or ".",
             "modules": [
                 {**asdict(m), "external_imports": list(m.external_imports)}
                 for m in self.modules

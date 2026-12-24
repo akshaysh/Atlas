@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from repo_atlas import arch_view, flow_view
+from repo_atlas.analyzer import analyze_repo
 from repo_atlas.arch_view import (
     ARCH_FILENAME,
     LABEL_LIMITS,
@@ -21,8 +22,8 @@ from repo_atlas.arch_view import (
     ArchNode,
 )
 from repo_atlas.brief import AtlasBrief, load_brief
-from repo_atlas.calypso import _load_map
 from repo_atlas.flow_view import FlowchartDiagram, FlowEdge
+from repo_atlas.render import _mapped, _original_names, _renamed_links
 from repo_atlas.session import (
     AtlasSession,
     create_session,
@@ -94,18 +95,22 @@ class ArchValidationResult:
 
 
 def validate_arch_spec(repo_root: Path, spec: dict | None = None, *,
-                       arch_path: Path | None = None,
-                       strict: bool = False) -> ArchValidationResult:
+                       arch_path: Path | None = None, strict: bool = False,
+                       session: AtlasSession | None = None,
+                       session_names: bool = False) -> ArchValidationResult:
     """Check a blueprint against the repository that it describes.
 
     The blueprint is ``spec``, else the file at ``arch_path``, else the repository's
     ``.atlas-arch.json``. Whatever is wrong with it is an issue in the result; with
     ``strict``, warnings make it invalid too. Without ``nodes`` or without a ``flow``, only
     the other diagram is checked, but a blueprint without ``nodes`` leaves every major area
-    unmapped. Raises ``ValueError`` for an invalid areas or story file and ``OSError`` if
-    the repository cannot be read.
+    unmapped. The overrides of ``session`` apply as in ``build_atlas``: what it excludes does
+    not count, and the issues call the areas by the names that it gives them. A name in the
+    blueprint that is one area's own and also given to another means the first, as in
+    ``.atlas-arch.json``; with ``session_names``, it means the second. Raises ``ValueError``
+    for an invalid areas or story file and ``OSError`` if the repository cannot be read.
     """
-    issues = list(_issues(Path(repo_root), spec, arch_path))
+    issues = list(_issues(Path(repo_root), spec, arch_path, session, session_names))
     errors, warnings = (tuple(issue for issue in issues if issue.level == level)
                         for level in _LEVELS)
     return ArchValidationResult(not errors and not (strict and warnings), errors, warnings)
@@ -119,9 +124,9 @@ def _warning(rule: str, message: str) -> ArchValidationIssue:
     return ArchValidationIssue("warning", rule, message)
 
 
-def _issues(root: Path, spec: dict | None,
-            arch_path: Path | None) -> Iterator[ArchValidationIssue]:
-    system_map = _load_map(root)[1]
+def _issues(root: Path, spec: dict | None, arch_path: Path | None,
+            session: AtlasSession | None, session_names: bool) -> Iterator[ArchValidationIssue]:
+    system_map = _mapped(root, analyze_repo(root), session)[1]
     try:
         if spec is None:
             path = root / ARCH_FILENAME if arch_path is None else Path(arch_path)
@@ -133,6 +138,10 @@ def _issues(root: Path, spec: dict | None,
                 yield _error("missing-blueprint", f"there is no blueprint at {path}")
                 return
         spec = _object(spec, ARCH_FILENAME)
+        if session is not None:
+            if session_names:
+                spec = _renamed_links(spec, _original_names(session))
+            spec = _renamed_links(spec, dict(session.overrides.rename_areas))
     except ValueError as error:
         yield _error("invalid-blueprint", str(error))
         return
@@ -204,8 +213,45 @@ def _architecture_issues(diagram: ArchitectureDiagram,
                            "earlier node")
 
     yield from _unmapped_issues(diagram.nodes, system_map)
+    yield from _backing_issues(diagram, system_map)
     yield from _density_issues(diagram)
-    yield from _label_issues("edge", diagram.edges)
+    yield from _label_issues("node", ((repr(node.id), node) for node in diagram.nodes), {
+        "title": "node_title", "subtitle": "node_subtitle", "badge": "node_badge",
+        "step": "node_step"})
+    yield from _label_issues("zone", ((repr(zone.id), zone) for zone in diagram.zones),
+                             {"label": "zone_label"})
+    yield from _label_issues("edge", _named(diagram.edges), {"label": "edge_label"})
+
+
+def _backing_issues(diagram: ArchitectureDiagram,
+                    system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    """A warning for each edge between two areas that no import connects.
+
+    An import in either direction will do, as results go back the other way, and so will a
+    chain of them through areas that the diagram does not show. An ``async`` edge needs none:
+    a subprocess, a request, a file or a callback connects parts that do not import each other.
+    """
+    known = {area.name for area in system_map.areas}
+    area_of = {node.id: node.area for node in diagram.nodes
+               if node.kind != "external" and node.area in known}
+    shown = set(area_of.values())
+    imports = [ArchEdge(c.source, c.target) for c in system_map.connections]
+
+    def leads(source: str, target: str) -> bool:
+        return target in _reachable(source, [
+            edge for edge in imports if edge.source == source or edge.source not in shown])
+
+    for edge in diagram.edges:
+        source, target = area_of.get(edge.source), area_of.get(edge.target)
+        if edge.kind == "async" or source is None or target is None or source == target:
+            continue
+        if not leads(source, target) and not leads(target, source):
+            yield _warning("unbacked-edge",
+                           f"edge {_edge_name(edge)} connects the areas {source!r} and "
+                           f"{target!r}, but neither imports the other; correct or remove it, "
+                           "lead it through the part that calls both, or give it the kind "
+                           "'async' if the code hands over at runtime, such as by a subprocess, "
+                           "a request, a file or a callback")
 
 
 _MAX_RECOMMENDED_NODES = 12
@@ -306,7 +352,9 @@ def _flow_issues(diagram: FlowchartDiagram,
             yield _warning("long-subtitle",
                            f"subtitle of decision {node.id!r} has {len(node.subtitle)} "
                            f"characters, more than {limit}: {node.subtitle!r}")
-    yield from _label_issues("flow edge", diagram.edges)
+    yield from _label_issues("flow node", ((repr(node.id), node) for node in diagram.nodes),
+                             {"label": "flow_node_label"})
+    yield from _label_issues("flow edge", _named(diagram.edges), {"label": "flow_edge_label"})
 
 
 # -- shared by both diagrams -----------------------------------------------
@@ -358,10 +406,16 @@ def _reachable(start: str, edges: _Edges) -> set[str]:
     return reached
 
 
-def _label_issues(what: str, edges: _Edges) -> Iterator[ArchValidationIssue]:
-    limit = LABEL_LIMITS["edge_label"]
-    for edge in edges:
-        if len(edge.label) > limit:
-            yield _warning("long-label", f"label of {what} {_edge_name(edge)} has "
-                                         f"{len(edge.label)} characters, more than {limit}: "
-                                         f"{edge.label!r}")
+def _named(edges: _Edges) -> Iterator[tuple[str, ArchEdge | FlowEdge]]:
+    return ((_edge_name(edge), edge) for edge in edges)
+
+
+def _label_issues(what: str, items: Iterable[tuple[str, object]],
+                  limits: dict[str, str]) -> Iterator[ArchValidationIssue]:
+    """A warning for each text over its limit; ``limits`` has the name of it by field."""
+    for name, item in items:
+        for field, limit_name in limits.items():
+            text, limit = getattr(item, field), LABEL_LIMITS[limit_name]
+            if len(text) > limit:
+                yield _warning("long-label", f"{field} of {what} {name} has {len(text)} "
+                                             f"characters, more than {limit}: {text!r}")

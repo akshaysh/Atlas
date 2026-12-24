@@ -54,7 +54,7 @@ On AWS compute, leave `AWS_PROFILE` unset so the instance or runtime execution r
 | `AWS_REGION` | `aws_region` | AWS profile region, else Strands default |
 | `AWS_PROFILE` | `aws_profile` | Default AWS credential chain |
 
-`.atlas-agent.json` can also set `max_file_reads` (default `12`), `max_repair_rounds` (default `3`), and `timeout_seconds` (default `300`).
+`.atlas-agent.json` can also set `max_file_reads` (default `12`), `max_repair_rounds` (default `3`), and `timeout_seconds` (default `300`), the time for each round. A single request to Bedrock fails after 120 seconds without data, or after `timeout_seconds` if that is shorter.
 
 ### Minimal IAM policy
 

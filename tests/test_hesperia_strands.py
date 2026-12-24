@@ -3,6 +3,8 @@ import copy
 import json
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 import types
 import unittest
@@ -74,11 +76,13 @@ class FakeStrands:
             return "session"
 
         strands, models = types.ModuleType("strands"), types.ModuleType("strands.models")
-        boto3 = types.ModuleType("boto3")
+        boto3, config = types.ModuleType("boto3"), types.ModuleType("botocore.config")
+        config.Config = dict
         strands.Agent, strands.tool, strands.models = Agent, tool, models
         models.BedrockModel = BedrockModel
         boto3.Session = session
-        self.modules = {"strands": strands, "strands.models": models, "boto3": boto3}
+        self.modules = {"strands": strands, "strands.models": models, "boto3": boto3,
+                        "botocore": types.ModuleType("botocore"), "botocore.config": config}
 
 
 class StrandsCase(RepoCase):
@@ -138,10 +142,16 @@ class BackendTests(StrandsCase):
         self.assertEqual(fake.profiles, [])
         self.generate(AgentConfig("bedrock-strands", bedrock_model_id="m", aws_region="r",
                                   aws_profile="p"))
+        clients = [options.pop("boto_client_config") for options in fake.models]
         self.assertEqual(fake.models, [{"model_id": "m", "region_name": "r"},
                                        {"model_id": "m", "region_name": None},
                                        {"model_id": "m", "boto_session": "session"}])
         self.assertEqual(fake.profiles, [{"profile_name": "p", "region_name": "r"}])
+        self.assertEqual(clients, [{"read_timeout": 120, "connect_timeout": 10,
+                                    "retries": {"total_max_attempts": 2}}] * 3)
+        self.generate(AgentConfig("bedrock-strands", timeout_seconds=7))
+        client = fake.models[-1]["boto_client_config"]
+        self.assertEqual((client["read_timeout"], client["connect_timeout"]), (7, 7))
 
     def test_refuses_a_bedrock_key(self):
         fake = self.install("{}")
@@ -209,6 +219,15 @@ class BackendTests(StrandsCase):
               self.assertRaisesRegex(AgentRunError, "longer than 7 seconds")):
             self.generate(AgentConfig("bedrock-strands", timeout_seconds=7))
 
+    def test_timeout_without_events(self):
+        silent = threading.Event()
+        self.addCleanup(silent.set)
+        self.install(lambda agent: str(silent.wait(30)))
+        start = time.monotonic()
+        with self.assertRaisesRegex(AgentRunError, "longer than 1 seconds"):
+            self.generate(AgentConfig("bedrock-strands", timeout_seconds=1))
+        self.assertLess(time.monotonic() - start, 10)
+
     def test_run_of_the_config(self):
         answers = [BROKEN, SPEC]
         fake = self.install(lambda agent: json.dumps(answers.pop(0)))
@@ -242,7 +261,8 @@ class HandlerTests(StrandsCase):
         result = agentcore_handler({"repo_path": str(self.repo), "aws_region": "r",
                                     "bedrock_model_id": "m", "brief": None})
         self.assertTrue(result["valid"])
-        self.assertEqual(fake.models, [{"model_id": "m", "region_name": "r"}])
+        self.assertLessEqual({"model_id": "m", "region_name": "r"}.items(),
+                             fake.models[0].items())
 
     def test_continues_a_session(self):
         changed = copy.deepcopy(SPEC)

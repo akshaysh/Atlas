@@ -87,12 +87,13 @@ This prints one deterministic JSON object:
      - Set `"area"` on every internal node to an exact area name from `atlas context` so clicking it opens `Areas`.
      - Omit `"area"` on `kind: "external"` actors.
    - **`edges`**: `[{"source": "<id>", "target": "<id>", "label": "SHORT UPPERCASE", "kind": "primary|secondary|async|change|danger"}]`
+     - An edge between internal nodes needs an import between their areas, in either direction. Use `async` only where the code hands over at runtime without one (subprocess, request, file, queue, callback).
    - **`flow`**: `{"note": "...", "nodes": [...], "edges": [...]}`
      - Flow node `kind`: `start | step | decision | end | stop` (optional `subtitle`, `area`).
      - Flow edge `kind`: `happy | branch | loop | stop` (semantic labels like `YES`, `NO`, `RETRY`, `QUOTA`).
    - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
    - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes** and **18 edges**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
-   - Keep edge labels to 18 characters (16 in the flow) and the subtitle of a decision to 36.
+   - Keep to `recommended_label_limits`: node titles 20 characters, subtitles 28, badges 12, steps 6, zone labels 22, edge labels 18; in the flow, node labels 28, edge labels 16, and the subtitle of a decision 36. `--strict` checks them.
 3. Go through the **Architecture Completeness Checklist**. Add only what the code backs up:
    - [ ] **Actors + return paths** — every person, CLI caller, or outside service that starts work is an `external` node, and an edge shows what it gets back (report, response, exit status).
    - [ ] **Control flow** — the flow runs from a `start` to an `end`; every `decision` has at least two labeled outcomes, including the stop or failure path.

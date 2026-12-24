@@ -23,7 +23,9 @@ from repo_atlas.map_view import _clean, docstring_hints
 # Not in ``__all__``, whose list of names is fixed.
 from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
-from repo_atlas.system_map import SystemMap, _is_link, build_map, load_map_files
+from repo_atlas.render import _mapped
+from repo_atlas.session import AtlasSession
+from repo_atlas.system_map import SystemMap, _is_link, build_map
 from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
 
 __all__ = [
@@ -56,18 +58,20 @@ _OTHER = "other"  # third-party packages of no category
 _CATEGORY_OF = {package: name for name, packages in _SIGNALS.items() for package in packages}
 
 
-def build_llm_context(repo_root: Path, *, max_depth: int = 4) -> dict:
+def build_llm_context(repo_root: Path, *, max_depth: int = 4,
+                      session: AtlasSession | None = None) -> dict:
     """What an author of ``.atlas-arch.json`` has to know, as a small JSON-serializable dict.
 
     The same repository always gives the same dict. ``areas`` has the only names that a
     blueprint may use, with paths relative to the package or folder that is mapped; every
     other path is relative to the repository. Tests and docs are left out of
     ``entrypoints`` and ``external_signals``. ``max_depth`` is how many calls deep the
-    areas that an entrypoint reaches are followed. Raises ``ValueError`` for an invalid
-    areas or story file and ``OSError`` if the repository cannot be read.
+    areas that an entrypoint reaches are followed. With a ``session``, what it excludes is
+    left out, and the areas have the names that it gives them. Raises ``ValueError`` for an
+    invalid areas or story file and ``OSError`` if the repository cannot be read.
     """
     root = Path(repo_root)
-    graph, system_map = _load_map(root, max_depth=max_depth)
+    graph, system_map, _ = _mapped(root, analyze_repo(root, max_depth=max_depth), session)
     area_of = _locate_areas(graph, system_map)
     views = build_atlas_views(graph, system_map)
     hints = docstring_hints(system_map, {area.name: area.files for area in views.areas})
@@ -97,15 +101,6 @@ def build_llm_context(repo_root: Path, *, max_depth: int = 4) -> dict:
         "external_signals": _external_signals(root, production),
         "arch_schema": arch_schema(),
     }
-
-
-def _load_map(root: Path, *, max_depth: int = 4) -> tuple[RepoGraph, SystemMap]:
-    """The graph and the map of a repository, with the areas that its reports show."""
-    areas, story = load_map_files(root)
-    graph = analyze_repo(root, max_depth=max_depth)
-    if story is not None:  # the map does not know the main route
-        story = {key: value for key, value in story.items() if key != "main_route"}
-    return graph, build_map(graph, areas=areas, story=story)
 
 
 # -- project ---------------------------------------------------------------

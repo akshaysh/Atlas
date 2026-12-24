@@ -191,6 +191,9 @@ except for "user_feedback". Do not open files that may hold credentials.
 Rules:
 - Follow the JSON Schema in context.arch_schema, and keep to its recommended label limits.
 - State only what the code backs up. Never invent a node, an edge or a label.
+- An edge between two internal nodes needs an import between their areas, in either direction. \
+Only where the code hands over at runtime without one, such as by a subprocess, a request, a \
+file or a callback, give the edge the kind "async".
 - Describe both the architecture (nodes, edges, zones) and the flow.
 - Keep the architecture concise and readable: 7-11 logical subsystems (at most 12 nodes and 18 \
 edges) grouped into 2-4 zones. Put fine-grained step-by-step detail and error branches in "flow", \

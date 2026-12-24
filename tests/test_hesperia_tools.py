@@ -26,6 +26,8 @@ from repo_atlas.hesperia import (  # noqa: E402
     read_repo_file,
     redact_secrets,
 )
+from repo_atlas.models import RepoGraph  # noqa: E402
+from repo_atlas.session import create_session, refine_session  # noqa: E402
 
 # Put together here, so that no scanner takes them for real ones.
 AWS_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
@@ -348,6 +350,21 @@ class ToolsetTests(RepoTestCase):
         with self.assertRaisesRegex(ValueError, "used up"):
             tools.read_repo_file("README.md")
         self.assertIn("areas", tools.get_context())  # the other tools go on
+
+    def test_excluded_paths_are_not_read(self):
+        self.write("src/shop/core/data.txt", "x")
+        self.write("src/shop/core_notes.txt", "x")
+        session = refine_session(create_session(self.root), feedback="", overrides_patch={
+            "exclude_paths": ["src\\shop\\core/", "src/shop/cli.py"]})
+        tools = AtlasToolset(self.root, max_file_reads=1, session=session)
+        for path in ("src/shop/cli.py", "src/shop/core/data.txt", "src\\shop\\.\\cli.py",
+                     *(["SRC/shop/CORE/data.txt"] if os.name == "nt" else [])):
+            with self.subTest(path), self.assertRaisesRegex(ValueError, "session excludes"):
+                tools.read_repo_file(path)
+        self.assertEqual(tools.read_repo_file("src/shop/core_notes.txt")["content"], "x")
+
+    def test_graph_of_a_file_system_root(self):
+        self.assertEqual(RepoGraph("/").to_dict()["repo_root"], ".")
 
     def test_constructor_checks(self):
         for options in ({"max_file_reads": 0}, {"max_bytes_per_file": -1},

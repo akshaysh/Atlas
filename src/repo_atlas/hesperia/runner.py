@@ -29,6 +29,8 @@ from repo_atlas.hesperia.publish import (
 )
 from repo_atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
 from repo_atlas.render import (
+    _original_names,
+    _renamed_links,
     atlas_profile,
     load_content,
     render_reports,
@@ -106,30 +108,35 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
     ``brief``, else that of the session, else the repository's own. ``feedback`` is for the
     backend, which improves the last blueprint of the session if that is still next to its
     file, else the repository's. ``write_blueprint`` saves the new one in the repository.
-    The session must not be at the place of another file that the run writes.
+    The session must not be at the place of another file that the run writes. Both are only
+    written once the artifacts are published.
 
     Raises ``AgentRunError`` if the backend fails or a check does not pass, ``ValueError``
     for invalid settings and ``OSError`` if a file cannot be read or written.
     """
     repo = Path(repo_root)
     config = load_agent_config() if config is None else config
-    toolset = AtlasToolset(repo, max_file_reads=config.max_file_reads)
     backend = _default_backend(config) if backend is None else backend
     publisher = InMemoryPublisher() if publisher is None else publisher
     feedback = redact_secrets(feedback or "")
 
     # All settings are checked before the backend starts, which takes long.
     session = _open_session(repo, brief, session_path)
+    toolset = AtlasToolset(repo, max_file_reads=config.max_file_reads, session=session)
     brief = session.brief if brief is None else brief
     profile = atlas_profile(repo, brief) if profile is None else profile
     load_content(repo, brief=brief, session=session)
     names = _REPORTS + (_FIGURES if brief.target in TARGET_SIZES else ())
     _check_destinations(repo, names, publisher, session_path, write_blueprint)
-    previous = _previous_blueprint(repo, session, session_path)
+    # The backend knows the areas by the names of the session. A blueprint is saved with their
+    # own ones, which stay valid without the session and after another renaming.
+    previous = _renamed_links(_previous_blueprint(repo, session, session_path),
+                              dict(session.overrides.rename_areas))
 
     context = toolset.get_context()
     spec, warnings, rounds, kept = _generate(backend, context, toolset, brief, previous,
                                              feedback, config.max_repair_rounds)
+    spec = _renamed_links(spec, _original_names(session))
     artifacts, notices = _render(repo, brief, profile, session, spec)
     notices = kept + notices
     violations = _style_violations(artifacts, profile)
@@ -146,11 +153,12 @@ def run_atlas_agent(repo_root: Path, *, brief: AtlasBrief | None = None,
                          for name, artifact in artifacts.items()})
     # Again, as the files may have changed while the backend was at work.
     _check_destinations(repo, artifacts, publisher, session_path, write_blueprint)
+    published = publisher.publish(artifacts)
+    # Last, as neither may tell of artifacts that were never published.
     if write_blueprint:
         _write_json(_resolve_local(repo) / ARCH_FILENAME, spec)
     if session_path is not None:
         save_session(session, session_path)
-    published = publisher.publish(artifacts)
     return AgentRunResult(
         session_id=session.session_id,
         rev_id=session.revisions[-1].rev_id,

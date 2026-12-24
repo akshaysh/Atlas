@@ -54,7 +54,6 @@ from repo_atlas.render import (
     AtlasContent,
     atlas_profile,
     load_content,
-    render_atlas,
     render_reports,
 )
 from repo_atlas.session import (
@@ -282,7 +281,8 @@ def _session_parser() -> argparse.ArgumentParser:
     for command, default in ((start, f"that of the repository's {BRIEF_FILENAME}, if any"),
                              (refine, "that of the session")):
         command.add_argument("--out", required=True, metavar="DIR",
-                             help="directory for graph.json, report.md and report.html")
+                             help="directory for graph.json, report.md and report.html, and for "
+                                  f"the targets {' and '.join(TARGET_SIZES)} the figures")
         _add_brief(command, default)
         _add_design(command, default)
 
@@ -593,12 +593,15 @@ def _design_for(repo: Path, design: str) -> str:
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
 
 
-def _render_session(session: AtlasSession) -> dict[str, str]:
+def _render_session(session: AtlasSession) -> dict[str, bytes]:
     repo = Path(session.repo_root)
     profile = atlas_profile(repo, session.brief)
-    _, reports = render_atlas(repo, profile=profile, session=session)
+    content = load_content(repo, brief=session.brief, session=session)
+    files = {name: _encode(text) for name, text in render_reports(content, profile).items()}
+    if session.brief.target in TARGET_SIZES:
+        files |= _figures(content, profile)
     _warn_contrast(profile)
-    return reports
+    return files
 
 
 def _start_session(args: argparse.Namespace) -> int:
@@ -618,10 +621,9 @@ def _start_session(args: argparse.Namespace) -> int:
         if args.design is not None:
             changes["design"] = _design_for(repo, args.design)
         session = create_session(repo, brief=replace(load_brief(repo_root=repo), **changes))
-        reports = _render_session(session)
-        _write(out, reports)
+        _write(out, _render_session(session))
         save_session(session, path)
-    except ValueError as error:
+    except (ValueError, ExportError) as error:
         return _fail(_printable(error))
     return _report("session", path)
 
@@ -653,12 +655,12 @@ def _refine_session(args: argparse.Namespace) -> int:
             return refine_session(session, feedback=args.feedback, brief_patch=brief,
                                   overrides_patch=overrides, artifact_hashes=hashes)
 
-        reports = _render_session(refined({}))
-        result = refined({name: hashlib.sha256(_encode(content)).hexdigest()
-                          for name, content in reports.items()})
-        _write(Path(args.out), reports)
+        files = _render_session(refined({}))
+        result = refined({name: hashlib.sha256(content).hexdigest()
+                          for name, content in files.items()})
+        _write(Path(args.out), files)
         save_session(result, path)
-    except ValueError as error:
+    except (ValueError, ExportError) as error:
         return _fail(_printable(error))
     return _report(f"session {result.revisions[-1].rev_id}", path)
 

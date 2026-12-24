@@ -29,7 +29,8 @@ from repo_atlas.design import (
     load_profile,
 )
 from repo_atlas.dione import validate_arch_spec
-from repo_atlas.render import load_content, render_reports
+from repo_atlas.render import _is_within, load_content, render_reports
+from repo_atlas.session import AtlasSession
 from repo_atlas.style_lint import lint_artifact
 from repo_atlas.system_map import _is_link
 
@@ -233,11 +234,14 @@ class AtlasToolset:
     """The tools of an agent for one repository. Nothing is written.
 
     Every tool raises ``ValueError`` for whatever goes wrong, with a message for the agent.
+    The overrides of ``session`` apply to all of them: the agent gets to know the areas by the
+    names that the session gives them, and uses those in its blueprint.
     """
 
     @_redacted_errors()
     def __init__(self, repo_root: Path, *, max_file_reads: int = _MAX_FILE_READS,
-                 max_bytes_per_file: int = _MAX_BYTES) -> None:
+                 max_bytes_per_file: int = _MAX_BYTES,
+                 session: AtlasSession | None = None) -> None:
         _check_positive("max_file_reads", max_file_reads)
         _check_positive("max_bytes_per_file", max_bytes_per_file)
         self._root = _resolve_local(Path(repo_root))
@@ -246,16 +250,25 @@ class AtlasToolset:
         self._max_file_reads = max_file_reads
         self._max_bytes_per_file = max_bytes_per_file
         self._file_reads = 0
+        self._session = session
 
     @_redacted_errors()
     def get_context(self) -> dict:
         """What is known about the repository, see ``build_llm_context``."""
-        return _redacted(build_llm_context(self._root))
+        return _redacted(build_llm_context(self._root, session=self._session))
 
+    @_redacted_errors()
     def read_repo_file(self, rel_path: str) -> dict:
-        """Read a file, see the function of this name. A refused one is not counted."""
+        """Read a file, see the function of this name. A refused one is not counted.
+
+        What the session excludes is refused too.
+        """
         if self._file_reads >= self._max_file_reads:
             raise ValueError(f"all {self._max_file_reads} file reads are used up")
+        if self._session is not None:
+            name = _locate(self._root, rel_path)[1]  # as it is spelled on the disk
+            if any(_is_within(name, path) for path in self._session.overrides.exclude_paths):
+                raise ValueError(f"refused {rel_path!r}: the session excludes it")
         result = read_repo_file(self._root, rel_path, max_bytes=self._max_bytes_per_file)
         self._file_reads += 1
         return result
@@ -263,7 +276,10 @@ class AtlasToolset:
     @_redacted_errors()
     def validate_arch(self, spec: dict | None = None, *, strict: bool = False) -> dict:
         """Check a blueprint, by default the repository's own, see ``validate_arch_spec``."""
-        return _redacted(validate_arch_spec(self._root, spec, strict=strict).to_dict())
+        # The agent knows the names of the session; the repository's own file has the others.
+        return _redacted(validate_arch_spec(
+            self._root, spec, strict=strict, session=self._session,
+            session_names=spec is not None).to_dict())
 
     @_redacted_errors()
     def build_atlas(self, brief: dict | None = None) -> dict[str, str]:
@@ -271,7 +287,7 @@ class AtlasToolset:
         chosen = self._brief() if brief is None else AtlasBrief.from_dict(brief)
         profile = self._profile(chosen.design)
         # Before rendering, as escaped text would hide a secret.
-        content = _redacted(load_content(self._root, brief=chosen))
+        content = _redacted(load_content(self._root, brief=chosen, session=self._session))
         return {name: text if name.endswith(".json") else redact_secrets(text)
                 for name, text in render_reports(content, profile).items()}
 

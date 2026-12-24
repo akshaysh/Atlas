@@ -47,6 +47,19 @@ Common errors and how to resolve them.
 
 ---
 
+## `validate-arch` reports `unbacked-edge`
+
+**Symptom:** A warning (an error exit under `--strict`) says that an edge connects two areas, but neither imports the other.
+
+**Cause:** Static analysis found no import between the two areas, in either direction or through areas that the diagram does not show. The edge may be invented, or a handoff that imports cannot show.
+
+**Resolution:**
+- If the code does not back the edge up, remove or correct it.
+- If a third part calls both, lead the edge through that part.
+- If the code hands over at runtime (subprocess, HTTP request, file, queue, callback), give the edge `"kind": "async"`.
+
+---
+
 ## `atlas agent` fails with `claude` / `codex` authentication or missing binary
 
 **Symptom:** `atlas agent --backend claude-cli` (or `codex-cli`) exits non-zero reporting the program is not in `PATH` or not signed in, even though `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set.

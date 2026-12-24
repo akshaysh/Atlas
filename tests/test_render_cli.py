@@ -532,6 +532,10 @@ class TestBuildAtlas(DemoCase):
         self.assertEqual({p: p.stat().st_mtime_ns for p in self.root.rglob("*")}, before)
         self.assertEqual(list(files), ["graph.json", "report.md", "report.html"])
         self.assertEqual(len(json.loads(files["graph.json"])["modules"]), len(DEMO))
+        # Files to share do not tell where on this machine the repository is.
+        self.assertEqual(json.loads(files["graph.json"])["repo_root"], self.repo.name)
+        for name, text in files.items():
+            self.assertNotIn(self.repo.parent.as_posix(), text, name)
         self.assertNotIn("%%", files["report.md"])
         self.assertEqual(files["report.md"].count("```mermaid"), 3)
         self.assertEqual(build_atlas(self.repo), files)
@@ -894,6 +898,9 @@ class TestSessionCli(DemoCase):
         super().setUp()
         self.out = self.root / "out"
         self.file = self.root / "my.json"
+        patch = mock.patch("repo_atlas.cli.find_headless_browser", return_value=None)
+        self.browser = patch.start()
+        self.addCleanup(patch.stop)
 
     def run_main(self, *argv, status=0):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -962,6 +969,19 @@ class TestSessionCli(DemoCase):
         self.assertEqual(session.revisions[-1].artifact_hashes, {
             name: hashlib.sha256((self.out / name).read_bytes()).hexdigest()
             for name in ("graph.json", "report.md", "report.html")})
+
+    def test_figures(self):
+        figures = {"architecture.svg", "flowchart.svg"}
+        self.start("--target", "slides")
+        self.assertLessEqual(figures, {path.name for path in self.out.iterdir()})
+        self.browser.return_value = Path("browser")
+        with mock.patch("repo_atlas.export.rasterize_svg_bytes", return_value=b"png"):
+            self.refine("--rename", "core=Brain")
+        hashes = load_session(self.file).revisions[-1].artifact_hashes
+        self.assertLessEqual(figures | {"architecture.png", "flowchart.png"}, set(hashes))
+        for name, value in hashes.items():
+            self.assertEqual(hashlib.sha256((self.out / name).read_bytes()).hexdigest(), value)
+        self.assertIn("Brain", (self.out / "architecture.svg").read_text(encoding="utf-8"))
 
     def test_a_failed_refinement_changes_nothing(self):
         self.start()

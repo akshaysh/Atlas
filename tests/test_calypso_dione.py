@@ -18,6 +18,7 @@ if _SRC not in sys.path:
 from repo_atlas import calypso, dione, flow_view, maia  # noqa: E402
 from repo_atlas.arch_view import ARCH_FILENAME, arch_schema, load_arch_spec  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
+from repo_atlas.session import create_session, refine_session  # noqa: E402
 
 FILES = {
     "pyproject.toml": '[project]\nname = "shop"\ndescription = "Sells things."\n',
@@ -366,7 +367,7 @@ class TestValidation(RepoCase):
 
     def test_label_lengths(self):
         self.spec["edges"][0]["label"] = "x" * 18
-        self.spec["flow"]["edges"][1]["label"] = "x" * 18
+        self.spec["flow"]["edges"][1]["label"] = "x" * 16
         self.spec["flow"]["nodes"][1]["subtitle"] = "x" * 36
         self.spec["flow"]["nodes"][0]["subtitle"] = "x" * 50  # not a diamond
         self.check()
@@ -374,6 +375,77 @@ class TestValidation(RepoCase):
         self.spec["flow"]["edges"][1]["label"] += "x"
         self.spec["flow"]["nodes"][1]["subtitle"] += "x"
         self.check("long-label", "long-subtitle", "long-label")
+
+    def test_every_limit_is_checked(self):
+        nodes, zones = self.spec["nodes"], self.spec["zones"]
+        for item, field, limit in (
+                (nodes[2], "title", 20), (nodes[2], "subtitle", 28), (nodes[2], "badge", 12),
+                (nodes[2], "step", 6), (zones[0], "label", 22),
+                (self.spec["flow"]["nodes"][0], "label", 28)):
+            with self.subTest(field, limit=limit):
+                before = item.get(field, "")
+                item[field] = "x" * limit
+                self.check()
+                item[field] += "x"
+                result = self.check("long-label")
+                self.assertIn(f"{limit + 1} characters, more than {limit}",
+                              result.warnings[0].message)
+                item[field] = before
+
+    def test_edges_need_an_import(self):
+        edges = self.spec["edges"]
+        edges.append({"source": "db", "target": "core", "label": "ROWS"})  # back is fine
+        self.check()
+        edges.append({"source": "cli", "target": "db", "label": "WRITE"})
+        result = self.check("unbacked-edge")
+        for text in ("'cli' -> 'db'", "'Entry points'", "async"):
+            self.assertIn(text, result.warnings[0].message)
+        edges[-1]["kind"] = "async"  # a handoff at runtime
+        self.check()
+        edges[-1] = {"source": "user", "target": "db"}  # from outside
+        self.check()
+        # Nothing is known about a node without an area.
+        self.spec["nodes"].append({"id": "queue", "title": "Queue"})
+        edges[-1] = {"source": "queue", "target": "db"}
+        self.check()
+
+    def test_edges_across_an_area_that_is_not_shown(self):
+        self.spec["nodes"][2:4] = []
+        self.spec["edges"] = [*self.spec["edges"][:2], {"source": "cli", "target": "db"}]
+        self.check("unmapped-area")
+
+    def test_session(self):
+        def changed(**overrides):
+            return refine_session(create_session(self.repo), feedback="",
+                                  overrides_patch=overrides)
+
+        session = changed(rename_areas={"core": "Engine"})
+        for name in ("core", "Engine"):
+            self.node("core")["area"] = self.node("gate")["area"] = name
+            self.assertTrue(dione.validate_arch_spec(
+                self.repo, self.spec, strict=True, session=session).valid)
+        # Names that change places: only the edge from the entry to "core" has an import.
+        session = changed(rename_areas={"core": "db", "db": "core"})
+        for own, options in (("core", {}), ("db", {"session_names": True})):
+            spec = {"nodes": [{"id": "cli", "title": "CLI", "area": "Entry points"},
+                              {"id": "x", "title": "X", "area": own}],
+                    "edges": [{"source": "cli", "target": "x"}]}
+            other = {"core": "db", "db": "core"}[own]
+            for area, backed in ((own, True), (other, False)):
+                spec["nodes"][1]["area"] = area
+                # Shown, so that no chain of imports leads through it.
+                hidden = {"id": "y", "title": "Y", "area": other if backed else own}
+                result = dione.validate_arch_spec(
+                    self.repo, {**spec, "nodes": [*spec["nodes"], hidden]}, session=session,
+                    **options)
+                self.assertEqual("unbacked-edge" not in [w.rule for w in result.warnings], backed)
+        self.node("core")["area"] = self.node("gate")["area"] = "core"
+        session = changed(exclude_paths=["src/shop/db"])
+        [issue] = dione.validate_arch_spec(self.repo, self.spec, session=session).errors
+        self.assertEqual(issue.rule, "unknown-area")
+        self.assertNotIn("db", issue.message.partition("valid:")[2])
+        self.assertEqual([area["name"] for area in calypso.build_llm_context(
+            self.repo, session=session)["areas"]], ["Entry points", "core"])
 
     def test_flow_only(self):
         # The areas of a flow do not count: no node of the architecture refers to any.

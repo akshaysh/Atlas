@@ -25,7 +25,7 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 ---
 
 ### `atlas agent <target_repo> --out <dir>`
-Run the standalone **Hesperia** agent: builds AST context, evaluates key files with an LLM, self-repairs the JSON blueprint against `validate-arch --strict`, renders artifacts, verifies `check-style`, saves session state, and publishes outputs.
+Run the standalone **Hesperia** agent: builds AST context, evaluates key files with an LLM, self-repairs the JSON blueprint against `validate-arch --strict`, renders artifacts, verifies `check-style`, publishes outputs, and then saves session state.
 
 | Option | Values / Type | Default | Description |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Print the compact **Calypso** AST grounding packet (project info, valid area nam
 ### `atlas validate-arch <target_repo> [--arch FILE] [--strict] [--json]`
 Validate an `.atlas-arch.json` blueprint against the repository's AST via **Dione**. Exits `0` if valid, `1` if invalid.
 - `--arch FILE`: Blueprint file to check (default: `<target_repo>/.atlas-arch.json`).
-- `--strict`: Treat quality warnings (`missing-return-path`, `gate-without-verdict`, `unmapped-area`, `too-many-nodes`, `too-many-edges`, `crowded-column`, overlong labels) as exit `1`.
+- `--strict`: Treat quality warnings (`missing-return-path`, `gate-without-verdict`, `unmapped-area`, `unbacked-edge`, `too-many-nodes`, `too-many-edges`, `crowded-column`, `long-label`, `long-subtitle`) as exit `1`.
 
 ### `atlas export-images <target_repo> --out <dir>`
 Export standalone `architecture.svg` and `flowchart.svg` (and 2× PNGs when Edge or Chrome is installed).
@@ -68,7 +68,7 @@ Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, 
 Convert a standard Mermaid `flowchart` / `graph` file into a validated `.atlas-arch.json` blueprint.
 
 ### `atlas session <start|refine|export>`
-Manage deterministic, zero-LLM refinement sessions:
+Manage deterministic, zero-LLM refinement sessions. For the targets `design-doc` and `slides`, `start` and `refine` also write the figures:
 - `atlas session start <repo> --out <dir> [--session-file PATH] [--audience ...] [--target ...] [--scope ...] [--design ...]`
 - `atlas session refine <session_file> --feedback TEXT --out <dir> [--audience ...] [--target ...] [--scope ...] [--design ...] [--exclude PATH] [--rename OLD=NEW] [--focus AREA]`
 - `atlas session export <session_file> --repo <dir>`

@@ -622,6 +622,54 @@ class RunnerTests(RepoCase):
         self.assertIn('data-area="Order engine"', result.artifacts["report.html"])
         self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
 
+    def refined(self, **overrides):
+        path = self.base / "session.json"
+        save_session(refine_session(create_session(self.repo), feedback="",
+                                    overrides_patch=overrides), path)
+        return path
+
+    def test_backend_uses_the_names_of_the_session(self):
+        names = {"core": "Order engine"}
+        spec = copy.deepcopy(SPEC)
+        spec["nodes"][1]["area"] = "Order engine"
+        (self.repo / ARCH_FILENAME).write_text(json.dumps(SPEC), encoding="utf-8")
+        result = self.run_agent(spec, session_path=self.refined(rename_areas=names),
+                                write_blueprint=True)
+        [call] = self.backend.calls
+        self.assertEqual({area["name"] for area in call["context"]["areas"]},
+                         {"Entry points", "Order engine", "db"})
+        self.assertEqual(call["previous_spec"], spec)
+        self.assertEqual((result.validation_rounds, result.summary["warnings"]), (1, []))
+        self.assertIn('data-area="Order engine"', result.artifacts["report.html"])
+        # Saved with the own names, so that it is also valid without the session.
+        self.assertEqual(json.loads((self.repo / ARCH_FILENAME).read_text("utf-8")), SPEC)
+        self.assertTrue(AtlasToolset(self.repo).validate_arch(strict=True)["valid"])
+
+    def test_names_that_change_places(self):
+        spec = copy.deepcopy(SPEC)
+        spec["nodes"][1]["area"], spec["nodes"][2]["area"] = "db", "core"
+        path = self.refined(rename_areas={"core": "db", "db": "core"})
+        result = self.run_agent(spec, session_path=path)
+        self.assertEqual(json.loads(result.artifacts["atlas-arch.json"]), SPEC)
+
+    def test_backend_does_not_see_excluded_paths(self):
+        spec = {"nodes": SPEC["nodes"][:2], "edges": SPEC["edges"][:1], "flow": SPEC["flow"]}
+        path = self.refined(exclude_paths=["shop/db"])
+        result = self.run_agent(SPEC, spec, session_path=path)
+        first, second = self.backend.calls
+        self.assertNotIn("db", [area["name"] for area in first["context"]["areas"]])
+        self.assertEqual([issue["rule"] for issue in second["validation_feedback"]["errors"]],
+                         ["unknown-area"])
+        self.assertNotIn("shop/db", result.artifacts["graph.json"])
+
+    def test_a_failed_publication_is_not_recorded(self):
+        session, blueprint = self.base / "session.json", self.repo / ARCH_FILENAME
+        publisher = mock.Mock()
+        publisher.publish.side_effect = OSError("disk full")
+        with self.assertRaisesRegex(OSError, "disk full"):
+            self.run_agent(SPEC, session_path=session, publisher=publisher, write_blueprint=True)
+        self.assertFalse(session.exists() or blueprint.exists())
+
     def test_session_of_another_repository(self):
         path = self.base / "session.json"
         save_session(create_session(self.base), path)
