@@ -144,7 +144,10 @@ class ColorTokens:
     def __post_init__(self) -> None:
         for field in fields(self):
             value = getattr(self, field.name)
-            if value is not None or field.name not in _FORMAT_2_COLORS:
+            if value is None and field.name in _FORMAT_2_COLORS:
+                # Keep vars() to the colors that are set; reading this one still gives None.
+                object.__delattr__(self, field.name)
+            else:
                 _check_color(field.name, value)
 
     def filled(self, theme: str) -> ColorTokens:

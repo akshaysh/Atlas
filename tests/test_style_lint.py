@@ -135,7 +135,7 @@ class TestPalette(LintCase):
                    "palette-compliance", "palette-compliance")
 
     def test_palette_colors_in_any_form(self):
-        for theme in (CLAUDE.light.filled("light"), CLAUDE.dark.filled("dark")):
+        for theme in (CLAUDE.light, CLAUDE.dark):
             for color in vars(theme).values():
                 self.check(f"<style>a {{ color: {color.upper()} }}</style>"
                            f'<svg><rect fill="{color}"/></svg>')

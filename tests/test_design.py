@@ -1,5 +1,6 @@
 import json
 import os
+import pickle
 import sys
 import tempfile
 import unittest
@@ -237,6 +238,14 @@ class LoadTests(_TempDirTest):
         child = load_profile(self.write("c.json", {"schema_version": 1, "extends": "p.json"}))
         again = load_profile(self.write("again.json", {**child.to_dict(), "extends": None}))
         self.assertEqual(again.light, child.light)
+
+    def test_unset_colors_read_as_none(self):
+        light = load_profile("claude-editorial").light
+        self.assertIsNone(light.warning)
+        self.assertNotIn("warning", vars(light))
+        for copy in (replace(light), pickle.loads(pickle.dumps(light))):
+            self.assertEqual((copy, hash(copy)), (light, hash(light)))
+        self.assertNotEqual(replace(light, warning="#123456"), light)
 
     def test_format_1_rejects_newer_keys(self):
         for data in ({"light": {"warning": "#123456"}}, {"layout": {"line_widths": [1, 2, 3]}}):
