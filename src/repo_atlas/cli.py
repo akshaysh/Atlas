@@ -4,6 +4,7 @@
 and ``check-style`` checks an artifact against one. ``session`` keeps the choices behind
 the reports in a file, so that they can be refined step by step. ``context`` prints what
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
+``import-mermaid`` makes a blueprint of a Mermaid flowchart.
 ``export-images`` writes the diagrams as figures for a document or for slides.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from repo_atlas.arch_view import ARCH_FILENAME
 from repo_atlas.brief import AUDIENCES, BRIEF_FILENAME, SCOPES, TARGETS, load_brief
-from repo_atlas.calypso import build_llm_context
+from repo_atlas.calypso import build_llm_context, import_mermaid
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
@@ -39,6 +40,7 @@ from repo_atlas.export import (
     find_headless_browser,
 )
 from repo_atlas.gif import render_architecture_gif, render_flow_gif
+from repo_atlas.mermaid_import import MODES
 from repo_atlas.render import (
     AtlasContent,
     atlas_profile,
@@ -99,7 +101,8 @@ def _parser() -> argparse.ArgumentParser:
                "'repo-atlas check-style' checks a file against a profile, "
                "'repo-atlas export-images' writes the diagrams as SVG or PNG figures, "
                "'repo-atlas session' refines the reports step by step, "
-               "'repo-atlas context' prints the facts for a blueprint and "
+               "'repo-atlas context' prints the facts for a blueprint, "
+               "'repo-atlas import-mermaid' makes one of a Mermaid flowchart and "
                "'repo-atlas validate-arch' checks one. "
                "Use a path such as ./init-profile to analyze a directory of that name.")
     parser.add_argument("target_repo",
@@ -214,6 +217,21 @@ def _validate_parser() -> argparse.ArgumentParser:
                         help="a blueprint with warnings is not valid either")
     parser.add_argument("--json", action="store_true",
                         help="print the result as a JSON object")
+    return parser
+
+
+def _import_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-atlas import-mermaid",
+        description=f"Convert a Mermaid flowchart into a blueprint, see {ARCH_FILENAME}.")
+    parser.add_argument("file", help="Mermaid file (.mmd) with a flowchart or graph")
+    parser.add_argument("--out", metavar="PATH",
+                        help="JSON file to write, which replaces an existing one "
+                             "(default: print the JSON)")
+    parser.add_argument("--mode", choices=MODES, default=MODES[0],
+                        help="arch for an architecture, flow for a flow, auto for a flow if the "
+                             "chart has a decision, or runs from top to bottom and has an oval, "
+                             "else an architecture (default: %(default)s)")
     return parser
 
 
@@ -506,6 +524,27 @@ def _validate_arch(args: argparse.Namespace) -> int:
     return 0 if result.valid else 1
 
 
+def _import_mermaid(args: argparse.Namespace) -> int:
+    if not args.file or not Path(args.file).is_file():
+        return _fail(f"not a file: {args.file!r}")
+    if args.out == "":
+        return _fail("--out must not be empty")
+    try:
+        content = _json(import_mermaid(Path(args.file).read_text(encoding="utf-8"),
+                                       mode=args.mode))
+    except UnicodeDecodeError as error:
+        return _fail(f"{args.file!r} is not UTF-8 text: {error}")
+    except ValueError as error:
+        return _fail(_printable(error))
+    if args.out is None:
+        print(content, end="")
+        return 0
+    path = Path(args.out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_encode(content))
+    return _report("blueprint", path)
+
+
 def _design_for(repo: Path, design: str) -> str:
     """``design`` as a brief has it: a path is relative to ``repo`` if it is inside."""
     if not design or design in BUILTIN_PRESETS:
@@ -627,6 +666,7 @@ _COMMANDS = {
     "check-style": (_check_parser, _check_style),
     "session": (_session_parser, _session),
     "context": (_context_parser, _context),
+    "import-mermaid": (_import_parser, _import_mermaid),
     "validate-arch": (_validate_parser, _validate_arch),
 }
 

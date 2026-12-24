@@ -1,8 +1,9 @@
 """Calypso: discovery and context.
 
 One place to import from for what is known about a repository, and ``build_llm_context``,
-which condenses it for whoever writes the blueprint of the architecture. Everything comes
-from static analysis, and nothing here prints, asks or exits.
+which condenses it for whoever writes the blueprint of the architecture. All of that comes
+from static analysis. ``import_mermaid`` makes a blueprint of a flowchart that already
+exists. Nothing here prints, asks or exits.
 """
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ from repo_atlas.analyzer import analyze_repo
 from repo_atlas.arch_view import arch_schema
 from repo_atlas.design import _resolve_local
 from repo_atlas.map_view import _clean, docstring_hints
+# Not in ``__all__``, whose list of names is fixed.
+from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
 from repo_atlas.system_map import SystemMap, _is_link, build_map, load_map_files
 from repo_atlas.views import _areas_passed, _is_test_or_doc, _locate_areas, build_atlas_views
