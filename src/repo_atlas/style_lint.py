@@ -4,7 +4,7 @@ Rules:
 
 - ``no-external-assets``: scripts, links and CSS imports must not use the network.
 - ``no-shadows``: no shadows or filters, unless the profile allows shadows.
-- ``palette-compliance``: hex colors must come from the profile's palettes.
+- ``palette-compliance``: hex, rgb() and rgba() colors must come from the profile's palettes.
 
 Only places that can style the artifact are checked: style sheets, ``style``
 attributes and SVG color attributes. Text, such as Mermaid source, is ignored.
@@ -44,7 +44,12 @@ class StyleViolation:
 _HEX = re.compile(r"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])", re.IGNORECASE)
 # A URL without a scheme but with two slashes is fetched over the network too.
 _EXTERNAL = re.compile(r"(?:https?:)?//", re.IGNORECASE)
-_CHANNEL = re.compile(r"([\d.]+)(%?)")
+_NUMBER = r"[+-]?(?:[0-9]++(?:\.[0-9]++)?|\.[0-9]++)(?:e[+-]?[0-9]++)?"
+_CHANNEL = re.compile(rf"({_NUMBER})(%?)", re.IGNORECASE)
+# Only plain numbers: a color with var() or calc() in it is not known here.
+_RGB = re.compile(
+    rf"(?<![\w-])rgba?\(\s*+{_NUMBER}%?(?:(?:\s*+[,/]\s*+|\s++){_NUMBER}%?){{2,3}}\s*+\)",
+    re.IGNORECASE)
 _COLOR_ATTRIBUTES = {"fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"}
 _ASSET_ATTRIBUTES = {"script": ("src", "href", "xlink:href"), "link": ("href",)}
 _MAX_SNIPPET = 120
@@ -57,22 +62,23 @@ def _normalize(color: str) -> str:
         if len(digits) in (3, 4):
             digits = "".join(digit * 2 for digit in digits)
     else:
-        # Profiles validate their colors, so there are three or four numbers in range.
         digits = "".join(
-            _hex_byte(Decimal(number) * 255 / (100 if percent else 255 if index < 3 else 1))
+            _hex_byte(number, 100 if percent else 255 if index < 3 else 1)
             for index, (number, percent) in enumerate(_CHANNEL.findall(color)))
     return f"#{digits[:6] if digits[6:] == 'ff' else digits}"
 
 
-def _hex_byte(value: Decimal) -> str:
-    """Two hex digits for 0 to 255, with halves rounded up as browsers do."""
+def _hex_byte(number: str, full: int) -> str:
+    """Two hex digits for ``number`` out of ``full``, clamped and rounded as browsers do."""
+    # A float takes a number of any size, which Decimal arithmetic does not.
+    value = Decimal(str(min(max(float(number), 0), full))) * 255 / full
     return f"{int(value.quantize(Decimal(1), ROUND_HALF_UP)):02x}"
 
 
 def _palette(profile: DesignProfile) -> frozenset[str]:
     return frozenset(
         _normalize(color)
-        for theme in (profile.light, profile.dark)
+        for theme in (profile.light.filled("light"), profile.dark.filled("dark"))
         for color in asdict(theme).values())
 
 
@@ -147,6 +153,10 @@ class _Linter(HTMLParser):
             for match in _DROP_SHADOW.finditer(value):
                 yield match.start(), NO_SHADOWS, "drop-shadow is not allowed by the profile"
         for match in _HEX.finditer(value):
+            if _normalize(match[0]) not in self._palette:
+                yield (match.start(), PALETTE_COMPLIANCE,
+                       f"color {match[0]} is not in the {self._profile_name!r} palette")
+        for match in _RGB.finditer(value):
             if _normalize(match[0]) not in self._palette:
                 yield (match.start(), PALETTE_COMPLIANCE,
                        f"color {match[0]} is not in the {self._profile_name!r} palette")

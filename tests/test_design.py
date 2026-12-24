@@ -189,7 +189,7 @@ class LoadTests(_TempDirTest):
             {"layout": {"stroke_width": 0}},
             {"layout": {"max_accents": 0}},
             {"layout": {"allow_shadows": "no"}},
-            {"schema_version": 2},
+            {"schema_version": 3},
             {"schema_version": True},
             {"light": {"acent": "#fff"}},
             {"colour": {}},
@@ -223,6 +223,30 @@ class LoadTests(_TempDirTest):
         for path in (own, first):
             with self.subTest(path.name), self.assertRaisesRegex(ValueError, "circular"):
                 load_profile(path)
+
+    def test_format_2(self):
+        path = self.write("p.json", {
+            "schema_version": 2, "light": {"accent": "#123456", "warning": "#654321"},
+            "layout": {"line_widths": [1, 2, 4]}})
+        profile = load_profile(path)
+        self.assertEqual(profile.light.filled("light").focus_edge, "#123456")
+        css = render_tokens_css(profile)
+        for text in ("--focus-edge: #123456;", "--warning: #654321;", "--line-3: 4px;"):
+            self.assertIn(text, css)
+        # A format 1 child of it still loads, and so does what it exports.
+        child = load_profile(self.write("c.json", {"schema_version": 1, "extends": "p.json"}))
+        again = load_profile(self.write("again.json", {**child.to_dict(), "extends": None}))
+        self.assertEqual(again.light, child.light)
+
+    def test_format_1_rejects_newer_keys(self):
+        for data in ({"light": {"warning": "#123456"}}, {"layout": {"line_widths": [1, 2, 3]}}):
+            with self.assertRaisesRegex(ValueError, "needs schema_version 2"):
+                load_profile(self.write("old.json", {"schema_version": 1, **data}))
+
+    def test_line_widths_are_validated(self):
+        for widths in ([1, 2], [3, 2, 1], [0, 1, 2], "123", [1, True, 3], [1, 1, 2]):
+            with self.subTest(widths=widths), self.assertRaises(ValueError):
+                load_profile(self.write("w.json", {"layout": {"line_widths": widths}}))
 
     def test_direct_construction_is_validated(self):
         with self.assertRaises(ValueError):

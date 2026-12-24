@@ -16,7 +16,10 @@ from dataclasses import asdict, dataclass, fields, replace
 from decimal import Decimal
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+from repo_atlas.assets import read_asset
+
+SCHEMA_VERSION = 2
+_VERSIONS = (1, 2)
 DEFAULT_PRESET = "claude-editorial"
 PROFILE_FILENAME = ".atlas-design.json"
 
@@ -88,6 +91,23 @@ def _check_number(key: str, value: object, valid, rule: str,
 
 # -- Schema ----------------------------------------------------------------
 
+# Format 2 colors that follow another color unless a profile sets them.
+_FOLLOWS = {
+    "structure": "muted", "focus": "accent_tint", "focus_edge": "accent",
+    "on_focus_muted": "muted", "on_focus_change": "change", "action": "ink",
+    "on_action": "paper", "heat_1": "surface", "heat_2": "paper_alt", "heat_3": "rule",
+    "heat_4": "muted", "on_heat_4": "paper",
+}
+# Format 2 colors with no older color to follow.
+_FIXED = {
+    "light": {"change": "#2c6a70", "change_fill": "#dcebea",
+              "warning": "#795522", "warning_fill": "#f5ead7"},
+    "dark": {"change": "#7abbc0", "change_fill": "#17323a",
+             "warning": "#d0b081", "warning_fill": "#32291e"},
+}
+_FORMAT_2_COLORS = frozenset(_FOLLOWS) | frozenset(_FIXED["light"])
+
+
 @dataclass(frozen=True)
 class ColorTokens:
     paper: str
@@ -103,10 +123,37 @@ class ColorTokens:
     accent_tint: str
     danger: str
     danger_tint: str
+    # Format 2. None means "not set": filled() works it out from the colors above.
+    structure: str | None = None
+    focus: str | None = None
+    focus_edge: str | None = None
+    on_focus_muted: str | None = None
+    on_focus_change: str | None = None
+    change: str | None = None
+    change_fill: str | None = None
+    warning: str | None = None
+    warning_fill: str | None = None
+    heat_1: str | None = None
+    heat_2: str | None = None
+    heat_3: str | None = None
+    heat_4: str | None = None
+    on_heat_4: str | None = None
+    action: str | None = None
+    on_action: str | None = None
 
     def __post_init__(self) -> None:
         for field in fields(self):
-            _check_color(field.name, getattr(self, field.name))
+            value = getattr(self, field.name)
+            if value is not None or field.name not in _FORMAT_2_COLORS:
+                _check_color(field.name, value)
+
+    def filled(self, theme: str) -> ColorTokens:
+        """These colors with every format 2 color set; ``theme`` is "light" or "dark"."""
+        colors = {name: value for name, value in asdict(self).items() if value is not None}
+        colors = {**_FIXED[theme], **colors}
+        for name, source in _FOLLOWS.items():
+            colors.setdefault(name, colors[source])
+        return ColorTokens(**colors)
 
 
 @dataclass(frozen=True)
@@ -127,6 +174,7 @@ class LayoutTokens:
     stroke_width: float
     max_accents: int
     allow_shadows: bool
+    line_widths: tuple[float, ...] = (1.5, 3, 5)  # 1 to 2, 3 to 5, 6 or more imports
 
     def __post_init__(self) -> None:
         _check_number("grid_unit", self.grid_unit, lambda v: v >= 1,
@@ -137,6 +185,14 @@ class LayoutTokens:
                       "an integer >= 1", (int,))
         if not isinstance(self.allow_shadows, bool):
             raise ValueError(f"allow_shadows must be a boolean: {self.allow_shadows!r}")
+        widths = self.line_widths
+        if not isinstance(widths, (list, tuple)) or len(widths) != 3:
+            raise ValueError(f"line_widths must be three numbers: {widths!r}")
+        for width in widths:
+            _check_number("line_widths", width, lambda v: v > 0, "numbers > 0")
+        if not widths[0] < widths[1] < widths[2]:
+            raise ValueError(f"line_widths must increase: {widths!r}")
+        object.__setattr__(self, "line_widths", tuple(widths))
 
 
 @dataclass(frozen=True)
@@ -171,13 +227,17 @@ class DesignProfile:
                 raise ValueError("extends must be a non-empty string")
 
     def to_dict(self) -> dict:
-        """Return a fresh, JSON-serializable dict."""
-        return asdict(self)
+        """Return a fresh, JSON-serializable dict without the colors that are not set."""
+        data = asdict(self)
+        for theme in ("light", "dark"):
+            data[theme] = {key: value for key, value in data[theme].items() if value is not None}
+        data["layout"]["line_widths"] = list(self.layout.line_widths)
+        return data
 
 
 def _check_version(value: object) -> None:
-    if type(value) is not int or value != SCHEMA_VERSION:
-        raise ValueError(f"schema_version must be {SCHEMA_VERSION}: {value!r}")
+    if type(value) is not int or value not in _VERSIONS:
+        raise ValueError(f"schema_version must be 1 or 2: {value!r}")
 
 
 # -- Presets ---------------------------------------------------------------
@@ -231,9 +291,14 @@ _COOL = replace(
     ),
 )
 
-BUILTIN_PRESETS: dict[str, DesignProfile] = {p.name: p for p in (_CLAUDE, _COOL)}
 
-# -- Loading ---------------------------------------------------------------
+def _packaged(name: str) -> DesignProfile:
+    """A complete profile that ships as ``repo_atlas/assets/<name>.json``."""
+    data = read_asset(f"{name}.json")
+    for key, section in _SECTIONS.items():
+        data[key] = section(**data[key])
+    return DesignProfile(**data)
+
 
 _SECTIONS = {
     "brand": BrandMeta,
@@ -243,6 +308,10 @@ _SECTIONS = {
     "layout": LayoutTokens,
 }
 
+BUILTIN_PRESETS: dict[str, DesignProfile] = {
+    p.name: p for p in (_CLAUDE, _COOL, _packaged("yggdrasil"), _packaged("parchment"))}
+
+# -- Loading ---------------------------------------------------------------
 
 def _read(path: Path) -> dict:
     """Read one profile file and check its shape (values are checked later)."""
@@ -265,6 +334,12 @@ def _read(path: Path) -> dict:
 
     if "schema_version" in data:
         _check_version(data["schema_version"])
+        if data["schema_version"] == 1:
+            newer = {f"{theme}.{key}" for theme in ("light", "dark")
+                     for key in _FORMAT_2_COLORS & set(data.get(theme, ()))}
+            newer |= {"layout.line_widths"} & {f"layout.{key}" for key in data.get("layout", ())}
+            if newer:
+                raise ValueError(f"{path} needs schema_version 2 for: {', '.join(sorted(newer))}")
     extends = data.get("extends")
     if extends is not None and (not isinstance(extends, str) or not extends):
         raise ValueError(f"extends in {path} must be a non-empty string")
@@ -350,6 +425,8 @@ def _load_file(path: Path) -> DesignProfile:
             else:
                 merged[key] = value
     merged["extends"] = chain[0].get("extends")
+    # A parent may be newer than its child, and an export has to load again.
+    merged["schema_version"] = SCHEMA_VERSION
     for key, section in _SECTIONS.items():
         merged[key] = section(**merged[key])
     return DesignProfile(**merged)
@@ -405,7 +482,8 @@ def _length(value: float) -> str:
 
 
 def _colors(colors: ColorTokens) -> list[tuple[str, str]]:
-    return [(f"--{key.replace('_', '-')}", value) for key, value in asdict(colors).items()]
+    return [(f"--{key.replace('_', '-')}", value) for key, value in asdict(colors).items()
+            if value is not None]
 
 
 def _block(selector: str, scheme: str, declarations: list[tuple[str, str]]) -> list[str]:
@@ -415,13 +493,16 @@ def _block(selector: str, scheme: str, declarations: list[tuple[str, str]]) -> l
 
 def render_tokens_css(profile: DesignProfile) -> str:
     """CSS custom properties for both themes, typography and layout."""
-    light, dark = _colors(profile.light), _colors(profile.dark)
+    light = _colors(profile.light.filled("light"))
+    dark = _colors(profile.dark.filled("dark"))
     shared = [
         ("--font-display", profile.typography.display),
         ("--font-body", profile.typography.body),
         ("--font-mono", profile.typography.mono),
         ("--radius", _length(profile.layout.radius)),
         ("--stroke-width", _length(profile.layout.stroke_width)),
+        *((f"--line-{index}", _length(width))
+          for index, width in enumerate(profile.layout.line_widths, 1)),
     ]
     media = [f"  {line}" for line in _block(":root", "dark", dark)]
     # The attribute selectors come last so that they beat the media query.
@@ -461,7 +542,8 @@ def render_style_guide_md(profile: DesignProfile) -> str:
         "Use the CSS variables, not literal colors.", "",
         "| Token | Light | Dark |", "| --- | --- | --- |",
         *(f"| `{name}` | `{light}` | `{dark}` |"
-          for (name, light), (_, dark) in zip(_colors(profile.light), _colors(profile.dark))),
+          for (name, light), (_, dark) in zip(_colors(profile.light.filled("light")),
+                                              _colors(profile.dark.filled("dark")))),
         "", "## Typography", "",
         f"- Display (`--font-display`): `{fonts.display}`",
         f"- Body (`--font-body`): `{fonts.body}`",

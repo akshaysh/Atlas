@@ -135,7 +135,7 @@ class TestPalette(LintCase):
                    "palette-compliance", "palette-compliance")
 
     def test_palette_colors_in_any_form(self):
-        for theme in (CLAUDE.light, CLAUDE.dark):
+        for theme in (CLAUDE.light.filled("light"), CLAUDE.dark.filled("dark")):
             for color in vars(theme).values():
                 self.check(f"<style>a {{ color: {color.upper()} }}</style>"
                            f'<svg><rect fill="{color}"/></svg>')
@@ -143,6 +143,23 @@ class TestPalette(LintCase):
         self.check('<svg><g fill="#aabbcc" stroke="#AbC" color="#11223344"/></svg>',
                    profile=CUSTOM)
         self.check('<svg><g fill="#aabbcc"/></svg>', "palette-compliance")
+
+    def test_rgb_colors_are_checked(self):
+        self.check("a { color: rgb(20, 20, 19); background: rgb(250 249 245) }")  # ink, surface
+        self.check("a { color: rgb(1, 2, 3) }", "palette-compliance")
+        self.check('<p style="color: RGBA(1 2 3 / 50%)">x</p>', "palette-compliance")
+        self.check('<svg><rect fill="rgb(1,2,3)"/></svg>', "palette-compliance")
+        self.check("a { color: rgb(var(--r), var(--g), var(--b)) }")
+
+    def test_unusual_rgb_numbers(self):
+        # Browsers clamp these to white and black, which only the first palette has.
+        white = replace(CLAUDE, light=replace(CLAUDE.light, accent="#fff", danger="#000"))
+        for color in ("rgb(300, 255, 1e999)", f"rgb({'9' * 5000} 999 999 / 7)",
+                      "rgb(-1, -2, -3)", "rgb(+0 0 0/100%)"):
+            self.check(f"a {{ color: {color} }}", profile=white)
+        self.check("a { color: rgb(300, -1, 0) }", "palette-compliance")
+        for invalid in ("rgb(1.2.3, 4, 5)", "rgb(., ., .)", "rgb()", "rgb(1, 2)"):
+            self.check(f"a {{ color: {invalid} }}")
 
     def test_rgb_palette_colors_match_equivalent_hex(self):
         self.check("<style>a { color: #010203 }</style>"
