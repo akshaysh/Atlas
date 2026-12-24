@@ -5,7 +5,10 @@
     { "name": "Agent", "paths": ["hesperia/"] },
     {
       "name": "Static analysis",
-      "paths": ["calypso.py", "analyzer.py", "models.py", "system_map.py", "views.py", "mermaid_import.py"]
+      "paths": [
+        "calypso.py", "analyzer.py", "models.py", "system_map.py", "views.py", "mermaid_import.py",
+        "diff.py"
+      ]
     },
     {
       "name": "Checks and sessions",

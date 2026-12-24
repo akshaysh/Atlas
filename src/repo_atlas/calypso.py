@@ -3,7 +3,7 @@
 One place to import from for what is known about a repository, and ``build_llm_context``,
 which condenses it for whoever writes the blueprint of the architecture. All of that comes
 from static analysis. ``import_mermaid`` makes a blueprint of a flowchart that already
-exists. Nothing here prints, asks or exits.
+exists, and ``diff_repo_refs`` compares two commits. Nothing here prints, asks or exits.
 """
 
 from __future__ import annotations
@@ -19,9 +19,14 @@ from pathlib import Path
 from repo_atlas.analyzer import analyze_repo
 from repo_atlas.arch_view import arch_schema
 from repo_atlas.design import _resolve_local
-from repo_atlas.map_view import _clean, docstring_hints
 
-# Not in ``__all__``, whose list of names is fixed.
+# The names of the diff and the import are not in ``__all__``, whose list of names is fixed.
+from repo_atlas.diff import ArchDiff as ArchDiff
+from repo_atlas.diff import AreaDelta as AreaDelta
+from repo_atlas.diff import diff_repo_refs as diff_repo_refs
+from repo_atlas.diff import render_diff_html as render_diff_html
+from repo_atlas.diff import render_diff_markdown as render_diff_markdown
+from repo_atlas.map_view import _clean, docstring_hints
 from repo_atlas.mermaid_import import import_mermaid as import_mermaid
 from repo_atlas.models import Module, RepoGraph
 from repo_atlas.render import _mapped, _pyproject_project

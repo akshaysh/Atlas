@@ -6,6 +6,7 @@ the diagrams in a report or a figure. ``session`` keeps the choices behind
 the reports in a file, so that they can be refined step by step. ``context`` prints what
 the author of a blueprint has to know, and ``validate-arch`` checks the blueprint.
 ``import-mermaid`` makes a blueprint of a Mermaid flowchart.
+``diff`` compares the architecture of two commits, or of a commit and the working tree.
 ``export-images`` writes the diagrams as figures for a document or for slides.
 ``agent`` has Claude or Codex write the blueprint, and makes the reports of it.
 """
@@ -32,7 +33,13 @@ from repo_atlas.brief import (
     AtlasBrief,
     load_brief,
 )
-from repo_atlas.calypso import build_llm_context, import_mermaid
+from repo_atlas.calypso import (
+    build_llm_context,
+    diff_repo_refs,
+    import_mermaid,
+    render_diff_html,
+    render_diff_markdown,
+)
 from repo_atlas.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
@@ -133,8 +140,9 @@ def _parser() -> argparse.ArgumentParser:
         "'atlas session' refines the reports step by step, "
         "'atlas agent' has Claude, Codex or Bedrock write the blueprint, "
         "'atlas context' prints the facts for a blueprint, "
-        "'atlas import-mermaid' makes one of a Mermaid flowchart and "
-        "'atlas validate-arch' checks one. "
+        "'atlas import-mermaid' makes one of a Mermaid flowchart, "
+        "'atlas validate-arch' checks one and "
+        "'atlas diff' compares the architecture of two commits. "
         "Use a path such as ./init-profile to analyze a directory of that name.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -339,6 +347,54 @@ def _import_parser() -> argparse.ArgumentParser:
         help="arch for an architecture, flow for a flow, auto for a flow if the "
         "chart has a decision, or runs from top to bottom and has an oval, "
         "else an architecture (default: %(default)s)",
+    )
+    return parser
+
+
+def _diff_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atlas diff",
+        description="Compare the architecture of a repository at two Git refs: its areas, "
+        "modules, imports between areas and import cycles. The repository is only read.",
+    )
+    parser.add_argument("target_repo", metavar="repo", help="directory of the repository")
+    parser.add_argument("base_ref", help="commit, branch or tag to compare with")
+    parser.add_argument(
+        "head_ref",
+        nargs="?",
+        help="commit, branch or tag with the changes (default: the working tree)",
+    )
+    parser.add_argument(
+        "--scope",
+        choices=SCOPES,
+        default=SCOPES[0],
+        help="full-repo includes tests and docs that are not on the map (default: %(default)s)",
+    )
+    _add_design(
+        parser,
+        f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}; "
+        "for html only",
+    )
+    parser.add_argument(
+        "--out",
+        metavar="FILE",
+        help="file to write, which replaces an existing one (default: print the report)",
+    )
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument(
+        "--format",
+        choices=("md", "html", "json"),
+        default="md",
+        help="md for Markdown with a Mermaid diagram, html for a page in the design profile, "
+        "or json (default: %(default)s)",
+    )
+    formats.add_argument(
+        "--json", action="store_const", const="json", dest="format", help="same as --format json"
+    )
+    parser.add_argument(
+        "--fail-on-new-cycles",
+        action="store_true",
+        help="the exit status is 1 if there are import cycles that the base does not have",
     )
     return parser
 
@@ -743,6 +799,45 @@ def _import_mermaid(args: argparse.Namespace) -> int:
     return _report("blueprint", path)
 
 
+def _diff(args: argparse.Namespace) -> int:
+    repo = _repository(args.target_repo)
+    _check_given(args, "out")
+    # Before the comparison, which takes longer, so that a wrong design fails at once.
+    profile = (
+        _chosen_profile(args, repo, load_brief(repo_root=repo)) if args.format == "html" else None
+    )
+    diff = diff_repo_refs(repo, args.base_ref, args.head_ref, scope=args.scope)
+    if profile is not None:
+        _warn_contrast(profile)
+        content = render_diff_html(diff, profile)
+    elif args.format == "json":
+        content = _json(diff.to_dict())
+    else:
+        content = render_diff_markdown(diff)
+    if args.out is None:
+        _print_artifact(content)
+    else:
+        path = Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encode_artifact(content))
+        _report("architecture diff", path)
+    if args.fail_on_new_cycles and diff.has_new_cycles:
+        return _fail(f"{len(diff.cycles_added)} new import cycle(s)")
+    return 0
+
+
+def _print_artifact(content: str) -> None:
+    """Print a document as UTF-8, whatever the encoding of a redirected output is."""
+    encoded = encode_artifact(content)
+    binary = getattr(sys.stdout, "buffer", None)
+    if binary is None:  # replaced by a stream of text
+        sys.stdout.write(encoded.decode("utf-8"))
+        return
+    sys.stdout.flush()
+    binary.write(encoded)
+    binary.flush()
+
+
 def _design_for(repo: Path, design: str) -> str:
     """``design`` as a brief has it: a path is relative to ``repo`` if it is inside."""
     if not design or design in BUILTIN_PRESETS:
@@ -920,6 +1015,7 @@ _COMMANDS = {
     "context": (_context_parser, _context),
     "import-mermaid": (_import_parser, _import_mermaid),
     "validate-arch": (_validate_parser, _validate_arch),
+    "diff": (_diff_parser, _diff),
     "agent": (_agent_parser, _agent),
 }
 
