@@ -156,7 +156,7 @@ A flow that shows every failure and decision in one chart is hard to read. **`de
 - The rules for the flow apply to each detail chart too, and their messages name the chart.
 - Move a failure, an approval, a bypass or a write into a detail chart, but never drop it to make a chart smaller.
 
-The main chart is chart 1, and the details have the numbers from 2 in the order of the list. A step that opens one has a second outline, in the color of the path of that chart, and "See chart N" as its last line. In `report.html` all charts are in the Flow tab, and the step is a link to its chart, also if it has an `area`. As figures they are `flowchart-2.svg`, `flowchart-3.svg` and so on, next to `flowchart.svg`. `graph.json` has all charts in `flow_charts` if there are details, and `report.md` lists the details.
+The main chart is chart 1, and the details have the numbers from 2 in the order of the list. A step that opens one has a second outline, in the color of the path of that chart, and "See chart N" as its last line. In `report.html` all charts are in the Flow tab, and the step is a link to its chart, also if it has an `area`. As figures they are `flowchart-2.svg`, `flowchart-3.svg` and so on, next to `flowchart.svg`. `graph.json` has all charts in `flow_charts` if there are details, and `report.md` lists the details and has each as a Mermaid diagram.
 
 This part of a blueprint has two paths, and a step with a chart of its own:
 

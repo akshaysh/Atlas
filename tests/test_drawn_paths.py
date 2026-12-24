@@ -442,6 +442,40 @@ class TestDetails(DrawnCase):
         plain = json.loads(build_atlas(self.repo, arch_spec=blueprint())["graph.json"])
         self.assertNotIn("flow_charts", plain)
 
+    def test_markdown_report_draws_the_details(self):
+        spec = drawn_spec()
+        payment = spec["flow"]["details"][0]
+        payment["nodes"][2]["subtitle"] = "At the desk"
+        report = build_atlas(self.repo, arch_spec=spec)["report.md"]
+        inside = report.partition("### Detail charts of the flow")[2]
+        first, second = inside.split("\n#### ")[1:]
+        self.assertTrue(first.startswith("Chart 2: How a payment is taken\n\nNote: Cards only.\n"))
+        self.assertTrue(second.startswith("Chart 3: What the flag does\n\n```mermaid\n"))
+        for line in (
+            'n_p1(["Card is entered"])',
+            'n_p2{"Accepted?"}',
+            'n_p3["Ask: At the desk"]',
+            'n_p1 -->|"Main path"| n_p2',
+            'n_p2 -->|"unsure (A person decides)"| n_p3',
+            'n_p2 -->|"no (Failure or stop)"| n_p4',
+        ):
+            self.assertIn(f"\n    {line}\n", first)
+        self.assertIn('\n    n_a2["Log it (see chart 2)"]\n', second)
+        self.assertNotIn("####", build_atlas(self.repo, arch_spec=blueprint())["report.md"])
+
+    def test_markdown_report_escapes_the_details(self):
+        evil = '"] ``` # <img src=x> | `y`'
+        spec = drawn_spec()
+        spec["paths"][1]["name"] = evil[:40]
+        chart = spec["flow"]["details"][0]
+        chart["title"] = chart["note"] = evil
+        chart["nodes"][0] |= {"label": evil, "subtitle": evil}
+        chart["edges"][0]["label"] = evil
+        report = build_atlas(self.repo, arch_spec=spec)["report.md"]
+        self.assertNotIn("<img", report)
+        # The three diagrams of the code and the two details, each opened and closed.
+        self.assertEqual(len(re.findall("(?m)^```", report)), 10)
+
     def test_names_of_a_session(self):
         session = refine_session(
             create_session(self.repo),

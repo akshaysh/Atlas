@@ -23,8 +23,13 @@ from atlas.blueprint.spec import (
 )
 from atlas.common.text import escape_text, text_width, wrap_text
 from atlas.output.arch_view import architecture_legend
-from atlas.output.flow_view import flowchart_legend, note_is_drawn, numbered_details
-from atlas.output.markdown import markdown_text
+from atlas.output.flow_view import (
+    chart_title,
+    flowchart_legend,
+    note_is_drawn,
+    numbered_details,
+)
+from atlas.output.markdown import markdown_text, render_chart_mermaid
 from atlas.output.svg import Swatch, can_be_bypassed, num, path_name, paths_of
 from atlas.project.content import Origin
 
@@ -268,6 +273,14 @@ def notes_markdown(
             for number, detail in details
         ],
     )
+    path_names = {path.id: path.name for path in paths_of(flow, arch_spec)}
+    chart_numbers = {detail.id: number for number, detail in details}
+    for number, detail in details:
+        lines += ["", f"#### {markdown_text(chart_title(number, detail))}", ""]
+        if detail.diagram.note:
+            lines += [f"Note: {markdown_text(detail.diagram.note)}", ""]
+        chart = render_chart_mermaid(detail.diagram, path_names, chart_numbers)
+        lines += ["```mermaid", chart, "```"]
     return "\n".join(lines)
 
 

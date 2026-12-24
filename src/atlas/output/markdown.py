@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
 from atlas.analysis.models import RepoGraph
+from atlas.blueprint.spec import FlowchartDiagram
 from atlas.common.text import clean_text
 
 _LAYERS = ("entrypoint", "controller", "service", "model", "storage", "other")
+# What stands around the label of a node of a chart, by its kind.
+_CHART_SHAPES = {"start": ("([", "])"), "end": ("([", "])"), "decision": ("{", "}")}
 _CYCLE_STYLE = "fill:#fde2e2,stroke:#c0392b,stroke-width:2px,color:#611"
 # Characters Mermaid could read as syntax, markup, directives or math.
 _MERMAID_SPECIAL = frozenset('"#&<>`%$\\')
@@ -158,6 +161,30 @@ def render_flow_mermaid(graph: RepoGraph) -> str:
             lines.append(f"    {node}[{mermaid_label(step)}]")
             lines.append(f"    {previous} --> {node}")
             previous = node
+    return "\n".join(lines)
+
+
+def render_chart_mermaid(
+    diagram: FlowchartDiagram, path_names: Mapping[str, str], chart_numbers: Mapping[str, int]
+) -> str:
+    """One chart of a blueprint's flow, where words say what a figure shows by its colors.
+
+    ``path_names`` has the names of the paths, and ``chart_numbers`` the numbers of the detail
+    charts, both by their ids.
+    """
+    ids = mermaid_ids("n", (node.id for node in diagram.nodes))
+    lines = ["flowchart TD"]
+    for node in diagram.nodes:
+        label = ": ".join(text for text in (node.label, node.subtitle) if text)
+        if node.opens in chart_numbers:
+            label += f" (see chart {chart_numbers[node.opens]})"
+        before, after = _CHART_SHAPES.get(node.kind, ("[", "]"))
+        lines.append(f"    {ids[node.id]}{before}{mermaid_label(label)}{after}")
+    for edge in diagram.edges:
+        name = "Failure or stop" if edge.kind == "stop" else path_names.get(edge.path, "")
+        label = f"{edge.label} ({name})" if edge.label and name else edge.label or name
+        arrow = f"-->|{mermaid_label(label)}|" if label else "-->"
+        lines.append(f"    {ids[edge.source]} {arrow} {ids[edge.target]}")
     return "\n".join(lines)
 
 
