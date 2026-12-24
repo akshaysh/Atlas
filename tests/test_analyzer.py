@@ -390,6 +390,186 @@ class TestFlows(AnalyzerTestCase):
         self.assertEqual(graph["flows"][0]["steps"], ["m:main"])
 
 
+class TestChosenCommands(AnalyzerTestCase):
+    CLI = """
+        def _parser(): pass
+        def _init_parser(): pass
+        def _check_parser(): pass
+        def load(): pass
+        def save(): pass
+        def lint(): pass
+        def _analyze(args):
+            load()
+            save()
+        def _init(args): save()
+        def _check(args): lint()
+
+        _COMMANDS = {"init": (_init_parser, _init), "check": (_check_parser, _check)}
+        _RUN = {"init": _init, "check": _check}
+
+    """
+
+    def steps(self, main, extra="", **files):
+        """The steps of each flow of a ``main(argv)`` with this body, by label suffix."""
+        code = textwrap.dedent(self.CLI) + textwrap.dedent(extra) + "\ndef main(argv):\n"
+        code += textwrap.indent(textwrap.dedent(main), "    ")
+        graph = self.analyze({"cli.py": code, **{f"{k}.py": v for k, v in files.items()}})
+        return [(flow["label"].removeprefix("main() (cli)"),
+                 [step.removeprefix("cli:") for step in flow["steps"][1:]])
+                for flow in graph["flows"] if flow["module"] == "cli"]
+
+    INIT = (": _init", ["_init", "save"])
+    CHECK = (": _check", ["_check", "lint"])
+    ANALYZE = (": _analyze", ["_analyze", "load", "save"])
+    UNKNOWN = [("", [])]
+
+    def test_one_flow_per_command_in_source_order(self):
+        self.assertEqual(self.steps("""
+            parser, run = _parser, _analyze
+            if argv and argv[0] in _COMMANDS:
+                parser, run = _COMMANDS[argv[0]]
+            args = parser().parse_args(argv)
+            return run(args)
+        """), [self.ANALYZE, self.INIT, self.CHECK])
+
+    def test_supported_choices(self):
+        both = [self.INIT, self.CHECK]
+        for main, expected in (
+            ("run = _RUN[argv[0]]\nrun(argv)", both),
+            ("run = _RUN.get(argv[0])\nif run:\n    run(argv)", both),
+            ("run = _RUN.get(argv[0], None)\nrun(argv)", both),
+            ("run = _RUN.get(argv[0], _analyze)\nrun(argv)", [*both, self.ANALYZE]),
+            ("_, run = _COMMANDS.get(argv[0], (_parser, _analyze))\nrun(argv)",
+             [*both, self.ANALYZE]),
+            ("_RUN[argv[0]](argv)", both),
+            ("_RUN.get(argv[0])(argv)", both),
+            ("run: object\nif argv:\n    run = _init\nelse:\n    run = _check\nrun(argv)", both),
+            ("run = _RUN[argv[0]]\ndef inner():\n    run(argv)\ninner()",
+             [(label, ["main.inner", *steps]) for label, steps in both]),
+            # Only one function is possible: a direct call.
+            ("run = _init\nrun(argv)", [("", self.INIT[1])]),
+            ("run = _init\nif argv:\n    run = _init\nrun(argv)", [("", self.INIT[1])]),
+            ("_RUN['check'](argv)", [("", self.CHECK[1])]),
+        ):
+            with self.subTest(main=main):
+                self.assertEqual(self.steps(main), expected)
+
+    def test_anything_unknown_is_not_followed(self):
+        for main in (
+            "run = _init\nif argv:\n    run = argv[0]\nrun(argv)",
+            "run = argv.pop()\nrun = _init\nrun(argv)",
+            "run = None\nrun = _RUN.get(argv[0])\nrun(argv)",
+            "run = _RUN.get(argv[0], argv)\nrun(argv)",
+            "run = _RUN['missing']\nrun(argv)",
+            "run = _COMMANDS[argv[0]]\nrun(argv)",
+            "a, b, run = _COMMANDS[argv[0]]\nrun(argv)",
+            "*_, run = _COMMANDS[argv[0]]\nrun(argv)",
+            "run = _init\nfor run in argv:\n    pass\nrun(argv)",
+            "run = _init\ntry:\n    pass\nexcept OSError as run:\n    pass\nrun(argv)",
+            "run = _init\nwith argv as run:\n    pass\nrun(argv)",
+            "run = _init\nmatch argv:\n    case [*run]:\n        pass\nrun(argv)",
+            "run = _init\nif (run := argv[0]):\n    run(argv)",
+            "run = _init\nrun += argv\nrun(argv)",
+            "run = _init\nfrom os import abort as run\nrun(argv)",
+            "global run\nrun = _init\nrun(argv)",
+            "run = _init\ndef change():\n    nonlocal run\n    run = argv\nrun(argv)",
+            "_RUN = argv\n_RUN[0](argv)",
+            "argv = _init\nargv()",
+        ):
+            with self.subTest(main=main):
+                self.assertEqual(self.steps(main), self.UNKNOWN)
+
+    def test_tables_that_are_not_complete_literals_are_not_followed(self):
+        for extra in (
+            "_RUN['x'] = print",
+            "_RUN.update(x=print)",
+            "_RUN |= {'x': print}",
+            "_RUN = {'x': _init}",
+            "def register(f):\n    _RUN[f.__name__] = f",
+            "def reset():\n    global _RUN\n    _RUN = {}",
+            "alias = _RUN\nalias['x'] = print",
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.steps("_RUN[argv[0]](argv)", extra), self.UNKNOWN)
+        for table in ("{**_RUN}", "{'a': _init, 'b': print}", "{'a': lambda: 0}", "{}",
+                      "dict(a=_init)", "{'a': [_init]}"):
+            with self.subTest(table=table):
+                self.assertEqual(self.steps("T[argv[0]](argv)", f"T = {table}"), self.UNKNOWN)
+
+    def test_imported_tables(self):
+        table = "def go(): pass\ndef stop(): pass\nT = {'go': go, 'stop': stop}\n"
+        expected = [(": go", ["table:go"]), (": stop", ["table:stop"])]
+        for main in ("from table import T\nT[argv[0]]()", "import table\ntable.T[argv[0]]()"):
+            with self.subTest(main=main):
+                self.assertEqual(self.steps(main, table=table), expected)
+                # Another module's table of the same name is another table.
+                self.assertEqual(
+                    self.steps(main, table=table, other="T = {}\nT['x'] = 1"), expected)
+                for change in ("import table\ntable.T['x'] = print",
+                               "def f():\n    from table import T as t\n    t.update(x=print)"):
+                    self.assertEqual(self.steps(main, table=table, plugin=change), self.UNKNOWN)
+
+    def test_splits_at_the_call_that_reaches_most(self):
+        extra = """
+            def big(): _analyze(0)
+            def small(): pass
+            def tiny(): pass
+        """
+        self.assertEqual(self.steps("""
+            first = small
+            if argv: first = tiny
+            first()
+            second = tiny
+            if argv: second = big
+            second()
+            lint()
+        """, extra), [(": tiny", ["tiny", "lint"]),
+                      (": big", ["big", "_analyze", "load", "save", "lint"])])
+        self.assertEqual(self.steps("""
+            first = small
+            if argv: first = tiny
+            second = _parser
+            if argv: second = lint
+            first()
+            second()
+        """, extra), [(": small", ["small"]), (": tiny", ["tiny"])])
+
+    def test_depth_bounds_the_choice(self):
+        graph = self.analyze({"m.py": """
+            def a(): b()
+            def b(): pass
+            T = {1: a, 2: b}
+            def main(x): T[x]()
+        """}, max_depth=1)
+        self.assertEqual([f["steps"] for f in graph["flows"]], [["m:main", "m:a"],
+                                                                ["m:main", "m:b"]])
+        flows = analyze_repo(self.root, max_depth=0).flows
+        self.assertEqual([(f.label, f.steps) for f in flows], [("main() (m)", ("m:main",))])
+
+    def test_main_guard_and_properties(self):
+        graph = self.analyze({"m.py": """
+            def a(): pass
+            def b(): pass
+            T = {1: a, 2: b}
+            if __name__ == "__main__":
+                T[input()]()
+        """})
+        self.assertEqual([(f["label"], f["steps"]) for f in graph["flows"]], [
+            ("__main__ (m): a", ["m:__main__", "m:a"]),
+            ("__main__ (m): b", ["m:__main__", "m:b"])])
+        self.assertEqual(self.steps("Tool().start()", """
+            class Tool:
+                @property
+                def handler(self): return print
+                def go(self): pass
+                def start(self):
+                    run = self.handler
+                    run()
+                    walk = self.go
+                    walk()
+        """), [("", ["Tool", "Tool.start", "Tool.go"])])
+
+
 class TestGitignore(AnalyzerTestCase):
     def check(self, ignore, paths, expected):
         self.analyze(dict.fromkeys(paths, ""))

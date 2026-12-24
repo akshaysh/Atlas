@@ -14,10 +14,10 @@ import re
 import struct
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from repo_atlas.design import DesignProfile, load_profile
-from repo_atlas.models import Module, RepoGraph
+from repo_atlas.models import Flow, Module, RepoGraph
 from repo_atlas.render import _LAYERS, _NO_FLOWS, _NO_MODULES
 
 _MAX_SIZE = 1600  # pixels, for the width and for the height
@@ -768,13 +768,49 @@ def _flow_row(title: str, steps: tuple[str, ...], top: int, limit: int) -> _Row:
     return _Row(_shorten(title, 100), top, y + _BOX_HEIGHT, boxes, paths)
 
 
+def _is_helper(step: str) -> bool:
+    """Whether a function, method or class in a step's name is internal."""
+    return any(name.startswith("_") and not name.startswith("__")
+               for name in step.rpartition(":")[2].split("."))
+
+
+def select_flows(graph: RepoGraph) -> tuple[Flow, ...]:
+    """The flows that the flow image shows, in display order.
+
+    Flows of test modules are left out unless there are no others, and so are
+    steps in internal helpers, except a flow's first step, unless fewer than 2
+    steps would remain. Of the resulting flows, those whose steps are all
+    contained in another one are left out; of equal ones the first is kept.
+    """
+    ranks = _ranks(graph)
+    flows = [flow for flow in graph.flows if not _is_test(flow.module)] or list(graph.flows)
+    # The graph's own order says how the alternatives of an entrypoint follow each other.
+    flows.sort(key=lambda flow: ranks.get(flow.module, len(ranks)))
+    for index, flow in enumerate(flows):
+        steps = (*flow.steps[:1], *(s for s in flow.steps[1:] if not _is_helper(s)))
+        if len(steps) >= 2:
+            flows[index] = replace(flow, steps=steps)
+
+    contents = [frozenset(flow.steps or (flow.entrypoint,)) for flow in flows]
+    containing: dict[str, list[int]] = {}
+    for index, content in enumerate(contents):
+        for step in content:
+            containing.setdefault(step, []).append(index)
+
+    def is_contained(index: int) -> bool:
+        content = contents[index]
+        candidates = min((containing[step] for step in content), key=len)
+        return any(content < contents[other] or content == contents[other] and other < index
+                   for other in candidates)
+
+    return tuple(flow for index, flow in enumerate(flows) if not is_contained(index))
+
+
 def _flow_frames(graph: RepoGraph) -> list[_Frame]:
     title = "Flows"
     if not graph.flows:
         return _message(title, _NO_FLOWS)
-    ranks = _ranks(graph)
-    flows = sorted(graph.flows, key=lambda flow: (
-        _is_test(flow.module), ranks.get(flow.module, len(ranks)), flow))
+    flows = select_flows(graph)
     rows: list[_Row] = []
     for limit in _STEP_LIMITS:
         rows, top = [], _HEADER + 8
@@ -791,7 +827,7 @@ def _flow_frames(graph: RepoGraph) -> list[_Frame]:
     right = max(x + width for row in rows for x, _, width, _ in row.boxes)
     right = max(right, *(_MARGIN + _text_width(row.title) for row in rows))
     base = _Canvas(max(_MIN_WIDTH, right + _MARGIN), rows[-1].bottom + _MARGIN)
-    base.header(title, _note(len(rows), len(flows), "flows"))
+    base.header(title, _note(len(rows), len(graph.flows), "flows"))
     for row in rows:
         base.text(_MARGIN, row.top, row.title, _INK)
         for path in row.paths:
@@ -837,5 +873,5 @@ def render_architecture_gif(graph: RepoGraph, *,
 
 
 def render_flow_gif(graph: RepoGraph, *, profile: DesignProfile | None = None) -> bytes:
-    """Every route and CLI entrypoint, with a marker moving through its steps."""
+    """The flows of :func:`select_flows`, with a marker moving through their steps."""
     return _encode(_flow_frames(graph), _palette(profile or load_profile()))

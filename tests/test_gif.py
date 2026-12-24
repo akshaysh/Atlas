@@ -18,7 +18,12 @@ if _SRC not in sys.path:
 from repo_atlas import gif  # noqa: E402
 from repo_atlas.cli import main  # noqa: E402
 from repo_atlas.design import BUILTIN_PRESETS, load_profile  # noqa: E402
-from repo_atlas.gif import render_architecture_gif, render_flow_gif  # noqa: E402
+from repo_atlas.analyzer import analyze_repo  # noqa: E402
+from repo_atlas.gif import (  # noqa: E402
+    render_architecture_gif,
+    render_flow_gif,
+    select_flows,
+)
 from repo_atlas.models import Dependency, Flow, Module, RepoGraph  # noqa: E402
 
 RENDERERS = (render_architecture_gif, render_flow_gif)
@@ -330,12 +335,63 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(reach[0], boxes[0][0] + boxes[0][2] - 1)
         self.assertEqual(reach[-1], boxes[-1][0] + boxes[-1][2] - 1)
 
-    def test_flows_of_test_modules_come_last(self):
-        flows = (Flow("cli_entrypoint", "a", "tests.run", "tests.run:main"),
-                 Flow("cli_entrypoint", "b", "tool", "tool:main"))
-        with mock.patch.object(gif, "_flow_row", side_effect=gif._flow_row) as row:
-            render_flow_gif(RepoGraph("", flows=flows))
-        self.assertEqual([call.args[0] for call in row.call_args_list], ["b", "a"])
+    @staticmethod
+    def select(*flows):
+        """Select from flows given as (module, *steps); each label is its position."""
+        graph = RepoGraph("", flows=tuple(
+            Flow("cli_entrypoint", str(i), module, steps[0], steps)
+            for i, (module, *steps) in enumerate((f[0], *f[1:]) for f in flows)
+            for steps in [tuple(steps)]))
+        return [(int(flow.label), *flow.steps) for flow in select_flows(graph)]
+
+    def test_flows_of_test_modules_are_left_out_unless_there_are_no_others(self):
+        test, tool = ("tests.run", "tests.run:main"), ("tool", "tool:main")
+        self.assertEqual(self.select(test, tool), [(1, "tool:main")])
+        self.assertEqual(self.select(test), [(0, "tests.run:main")])
+
+    def test_internal_helpers_are_left_out(self):
+        self.assertEqual(
+            self.select(("m", "m:_main", "m:_a", "m:b", "m:_C.d", "m:C._e", "m:C.__init__",
+                         "_m:f", "m:__main__")),
+            [(0, "m:_main", "m:b", "m:C.__init__", "_m:f", "m:__main__")])
+        # Fewer than 2 steps would remain.
+        self.assertEqual(self.select(("m", "m:main", "m:_a", "m:_b")),
+                         [(0, "m:main", "m:_a", "m:_b")])
+
+    def test_contained_flows_are_left_out(self):
+        self.assertEqual(
+            self.select(("a", "a:f", "a:g"), ("b", "b:f", "a:f", "a:_h", "a:g"),
+                        ("c", "c:f", "a:f"), ("d", "c:f", "a:f", "a:_x"), ("e", "e:f")),
+            [(1, "b:f", "a:f", "a:g"), (2, "c:f", "a:f"), (4, "e:f")])
+
+    def test_image_shows_the_selected_flows_and_counts_the_others(self):
+        flows = tuple(Flow("cli_entrypoint", label, module, steps[0], steps)
+                      for label, module, steps in (
+                          ("one", "m", ("m:main", "m:_x", "m:y")), ("two", "m", ("m:y",)),
+                          ("three", "tests.t", ("tests.t:main",))))
+        graph = RepoGraph("", flows=flows)
+        with (mock.patch.object(gif, "_flow_row", side_effect=gif._flow_row) as row,
+              mock.patch.object(gif._Canvas, "header", autospec=True,
+                                side_effect=gif._Canvas.header) as header):
+            render_flow_gif(graph)
+        self.assertEqual([call.args[:2] for call in row.call_args_list],
+                         [("one", ("m:main", "m:y"))])
+        self.assertEqual(header.call_args.args[2], "1 of 3 flows shown, 2 not shown")
+        self.assertEqual(graph.flows, flows)
+
+    def test_repo_atlas_itself(self):
+        graph = analyze_repo(Path(_SRC).parent)
+        selected = select_flows(graph)
+        self.assertFalse([flow for flow in selected if gif._is_test(flow.module)])
+        wanted = ["repo_atlas.analyzer:analyze_repo", "repo_atlas.render:render_markdown",
+                  "repo_atlas.render:render_html"]
+        self.assertTrue(any(
+            flow.steps[0] == "repo_atlas.__main__:__main__"
+            and [step for step in flow.steps if step in wanted] == wanted
+            for flow in selected))
+        # Alternatives stay in source order, which is not the order of their names.
+        self.assertEqual([flow.label.partition(": ")[2] for flow in selected][:4],
+                         ["_analyze", "_init_profile", "_export_style", "_check_style"])
 
 
 class TestDrawing(unittest.TestCase):

@@ -12,7 +12,7 @@ import re
 import sys
 import warnings
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from repo_atlas.models import Dependency, Flow, Module, ParseError, RepoGraph
@@ -40,6 +40,16 @@ _LAYER_WORDS = {
 
 _FunctionNode = (ast.FunctionDef, ast.AsyncFunctionDef)
 _NestedScope = (*_FunctionNode, ast.ClassDef, ast.Lambda)
+
+_DICT_CHANGES = {
+    "clear", "pop", "popitem", "setdefault", "update",
+    "__delitem__", "__ior__", "__setitem__",
+}
+
+# What a name is assigned: an expression, and for a tuple assignment the name's
+# position in the tuple and the length of the tuple.
+_Value = tuple[ast.expr, tuple[int, int] | None]
+_Step = tuple[str, "_Function | None"]  # with the function to expand, if any
 
 
 @dataclass
@@ -186,6 +196,7 @@ class _Analyzer:
         self.sources: dict[str, _Source] = {}
         self.errors: list[ParseError] = []
         self.namespaces: set[str] = set()  # every dotted prefix of a module name
+        self.changed_tables: set[tuple] = set()  # "table" bindings that code modifies
 
     def run(self) -> RepoGraph:
         self._discover()
@@ -193,10 +204,11 @@ class _Analyzer:
             source = self.sources[name]
             if source.tree is not None:
                 self._index(source)
+        self._find_changed_tables()
 
         modules: list[Module] = []
         edges: set[tuple[str, str]] = set()
-        flows: list[Flow] = []
+        flows: list[tuple[Flow, int, Flow]] = []
         for name in sorted(self.sources):
             source = self.sources[name]
             targets, external = self._imports(source)
@@ -204,8 +216,7 @@ class _Analyzer:
             routes = self._route_flows(source)
             cli = self._cli_flow(source)
             flows.extend(routes)
-            if cli:
-                flows.append(cli)
+            flows.extend(cli)
             modules.append(Module(
                 name=name,
                 path=source.path,
@@ -219,7 +230,7 @@ class _Analyzer:
             modules=tuple(modules),
             dependencies=tuple(Dependency(s, t) for s, t in sorted(edges)),
             cycles=_cycles(self.sources, edges),
-            flows=tuple(sorted(flows)),
+            flows=tuple(flow for _, _, flow in sorted(flows)),
             parse_errors=tuple(sorted(self.errors)),
         )
 
@@ -419,6 +430,32 @@ class _Analyzer:
         source.scope = _Scope(module=source.name)
         self._bind(source, source.tree.body, source.scope, prefix="")
         source.exported = _literal_all(source.tree.body)
+        for name, values in _assigned(source.tree).items():
+            if len(values) == 1 and isinstance(values[0][0], ast.Dict) and values[0][1] is None:
+                source.scope.bindings[name] = ("table", source.name, values[0][0])
+
+    def _find_changed_tables(self) -> None:
+        """Find the dict literals whose entries are not all there is to them."""
+        if not any(binding and binding[0] == "table" for source in self.sources.values()
+                   if source.scope for binding in source.scope.bindings.values()):
+            return
+        for source in self.sources.values():
+            if source.tree is None:
+                continue
+            nodes = list(ast.walk(source.tree))
+            changed = {tuple(names) for node in nodes for expression in _changed(node)
+                       if (names := _dotted(expression))}
+            # Functions can import a table too.
+            imports = _Scope(parent=source.scope)
+            if changed:
+                self._bind(source, [node for node in nodes
+                                    if isinstance(node, (ast.Import, ast.ImportFrom))],
+                           imports, prefix="")
+            for names in changed:
+                for scope in (source.scope, imports):
+                    binding = self._resolve(scope, list(names), set())
+                    if binding and binding[0] == "table":
+                        self.changed_tables.add(binding)
 
     def _bind(self, source: _Source, body: list, scope: _Scope, prefix: str,
               owner: str | None = None) -> None:
@@ -479,6 +516,10 @@ class _Analyzer:
         if function.owner and positional and positional[0].arg in ("self", "cls"):
             scope.bindings[positional[0].arg] = ("self", function.module, function.owner)
         self._bind(source, function.node.body, scope, f"{function.qualname}.")
+        for name, values in _assigned(function.node).items():
+            functions = self._possible_functions(values, scope)
+            if functions:
+                scope.bindings[name] = ("functions", functions)
         return scope
 
     # -- call resolution ---------------------------------------------------
@@ -501,7 +542,10 @@ class _Analyzer:
         return self._symbol(star, names, seen)
 
     def _resolve(self, scope: _Scope, names: list[str], seen: set) -> tuple | None:
-        """Resolve a dotted name to ("def"|"class"|"module", module, qualname)."""
+        """Resolve a dotted name to ("def"|"class"|"module", module, qualname).
+
+        A module-level dict literal gives ("table", module, node).
+        """
         binding, owner_scope = scope.lookup(names[0])
         rest = names[1:]
         if binding is None:
@@ -510,8 +554,10 @@ class _Analyzer:
             star = self._star_source(owner_scope.module, names[0], set())
             return self._symbol(star, names, seen) if star else None
         kind = binding[0]
-        if kind == "def":
+        if kind in ("def", "table"):
             return None if rest else binding
+        if kind == "functions":
+            return None
         if kind == "class":
             return self._member(binding, rest, seen) if rest else binding
         if kind == "self":
@@ -565,8 +611,81 @@ class _Analyzer:
                     return found
         return None
 
-    def _callee(self, call: ast.Call, scope: _Scope) -> tuple[str, _Function | None] | None:
-        """Return (step, function to expand) for an intra-repo call."""
+    def _looked_up(self, expression: ast.expr, scope: _Scope) -> list[tuple[ast.expr, _Scope]]:
+        """The values, with their scopes, that ``table[key]`` or ``table.get(key)`` can give.
+
+        The list is empty if ``expression`` is something else, or if the table is
+        not known completely.
+        """
+        default = None
+        if isinstance(expression, ast.Subscript):
+            table, key = expression.value, expression.slice
+        elif (isinstance(expression, ast.Call) and isinstance(expression.func, ast.Attribute)
+                and expression.func.attr == "get" and not expression.keywords
+                and len(expression.args) in (1, 2)
+                and not any(isinstance(arg, ast.Starred) for arg in expression.args)):
+            table, key = expression.func.value, expression.args[0]
+            default = expression.args[1] if len(expression.args) == 2 else None
+        else:
+            return []
+        names = _dotted(table)
+        binding = names and self._resolve(scope, names, set())
+        if not binding or binding[0] != "table" or binding in self.changed_tables:
+            return []
+        _, module, node = binding
+        if None in node.keys:  # ``**other``
+            return []
+        # As in Python, the last of several equal keys wins.
+        entries = {k.value if isinstance(k, ast.Constant) else k: value
+                   for k, value in zip(node.keys, node.values)}
+        if isinstance(key, ast.Constant) and all(isinstance(k, ast.Constant) for k in node.keys):
+            entries = {k: value for k, value in entries.items() if k == key.value}
+        found = [(value, self.sources[module].scope) for value in entries.values()]
+        # None cannot be called, so it adds no possibility.
+        if default is not None and not (
+                isinstance(default, ast.Constant) and default.value is None):
+            found.append((default, scope))
+        return found
+
+    def _possible_functions(self, values: list[_Value], scope: _Scope) -> list[_Function]:
+        """The functions that ``values`` can be, in order; none if anything else is possible."""
+        found: dict[str, _Function] = {}
+        for expression, position in values:
+            for option, where in self._looked_up(expression, scope) or [(expression, scope)]:
+                if position:
+                    index, size = position
+                    if (not isinstance(option, ast.Tuple) or len(option.elts) != size
+                            or any(isinstance(e, ast.Starred) for e in option.elts)):
+                        return []
+                    option = option.elts[index]
+                names = _dotted(option)
+                target = names and self._resolve(where, names, set())
+                if not target or target[0] != "def":
+                    return []
+                function = self.sources[target[1]].functions[target[2]]
+                if function.owner and any(
+                        (_dotted(d) or [""])[-1] in ("property", "cached_property")
+                        for d in function.node.decorator_list):
+                    return []  # the value is what the property returns
+                found.setdefault(function.ref, function)
+        return list(found.values())
+
+    def _callees(self, call: ast.Call, scope: _Scope) -> list[_Step]:
+        """What an intra-repo call can run; several items are alternatives."""
+        functions: list[_Function] = []
+        if isinstance(call.func, ast.Name):
+            binding, _ = scope.lookup(call.func.id)
+            if binding and binding[0] == "functions":
+                functions = binding[1]
+        elif isinstance(call.func, (ast.Subscript, ast.Call)):  # table[key]()
+            functions = self._possible_functions([(call.func, None)], scope)
+        if functions:
+            return [(function.ref, function) for function in functions]
+        callee = self._callee(call, scope)
+        return [callee] if callee else []
+
+    def _callee(self, call: ast.Call, scope: _Scope) -> _Step | None:
+        """Return (step, function to expand) for a call of a fixed intra-repo target."""
         names = _dotted(call.func)
         if names is not None:
             target = self._resolve(scope, names, set())
@@ -577,7 +696,7 @@ class _Analyzer:
             target = self._member(cls, [call.func.attr], set()) if is_class else None
         else:
             target = None
-        if target is None or target[0] == "module":
+        if target is None or target[0] in ("module", "table"):
             return None
         kind, module, qualname = target
         if kind == "def":
@@ -586,26 +705,42 @@ class _Analyzer:
         expand = self.sources[init[1]].functions[init[2]] if init else None
         return f"{module}:{qualname}", expand
 
-    def _trace(self, entry: str, body: list, scope: _Scope,
-               *, as_main: bool = False) -> tuple[str, ...]:
+    def _trace(self, entry: str, body: list, scope: _Scope, *, as_main: bool = False,
+               start: int = 0, choice: tuple[ast.Call, int] | None = None,
+               ) -> tuple[tuple[str, ...], dict[ast.Call, tuple[int, list[_Step]]]]:
         """Depth-first, source-ordered call trace starting at ``entry``.
 
         ``as_main`` says that ``body`` is module code run as ``__main__``. It
         does not carry into callees, which may live in imported modules.
+        ``start`` is how many calls deep ``entry`` itself is.
+
+        Calls with several possible functions add no steps, except that
+        ``choice`` gives one such call and the index of the function to follow.
+        The others are returned after the steps, in the order they were reached,
+        with their smallest depth and their alternatives.
         """
         steps = {entry: None}  # insertion-ordered set
+        open_calls: dict[ast.Call, tuple[int, list[_Step]]] = {}
         # A function is re-expanded only when reached by a shorter path, so
         # recursion terminates and the depth bound does not depend on call order.
-        depths = {entry: 0}
-        stack = [(self._calls(body, scope, as_main=as_main), 0)]
+        depths = {entry: start}
+        stack = [(self._calls(body, scope, as_main=as_main), start)]
         while stack:
             calls, depth = stack[-1]
             item = next(calls, None)
             if item is None:
                 stack.pop()
                 continue
-            step, function = item
             if depth >= self.max_depth:
+                continue
+            call, callees = item
+            if len(callees) == 1:
+                step, function = callees[0]
+            elif choice and call is choice[0]:
+                step, function = callees[choice[1]]
+            else:
+                known = open_calls.get(call, (depth, callees))
+                open_calls[call] = (min(depth, known[0]), known[1])
                 continue
             steps.setdefault(step)
             if depth + 1 < depths.get(step, self.max_depth + 1):
@@ -613,19 +748,44 @@ class _Analyzer:
                 if function is not None:
                     inner = self._function_scope(function)
                     stack.append((self._calls(function.node.body, inner), depth + 1))
-        return tuple(steps)
+        return tuple(steps), open_calls
 
     def _calls(self, body: list, scope: _Scope, *,
-               as_main: bool = False) -> Iterator[tuple[str, _Function | None]]:
+               as_main: bool = False) -> Iterator[tuple[ast.Call, list[_Step]]]:
         for node in _walk(body, evaluation_order=True, as_main=as_main):
             if isinstance(node, ast.Call):
-                callee = self._callee(node, scope)
-                if callee:
-                    yield callee
+                callees = self._callees(node, scope)
+                if callees:
+                    yield node, callees
 
     # -- flows -------------------------------------------------------------
 
-    def _route_flows(self, source: _Source) -> list[Flow]:
+    def _flows(self, flow: Flow, body: list, scope: _Scope, *,
+               as_main: bool = False) -> list[tuple[Flow, int, Flow]]:
+        """Trace ``flow``, split into one flow per function that it can choose.
+
+        Each comes after a sort key that keeps those flows together, in order.
+        """
+        steps, open_calls = self._trace(flow.entrypoint, body, scope, as_main=as_main)
+        flow = replace(flow, steps=steps)
+        if not open_calls:
+            return [(flow, 0, flow)]
+
+        def reach(call: ast.Call) -> int:
+            depth, callees = open_calls[call]
+            return len({step for ref, function in callees for step in self._trace(
+                ref, function.node.body, self._function_scope(function), start=depth + 1)[0]})
+
+        call = max(open_calls, key=reach)  # the first one on a tie
+        result = []
+        for index, (_, function) in enumerate(open_calls[call][1]):
+            steps, _ = self._trace(
+                flow.entrypoint, body, scope, as_main=as_main, choice=(call, index))
+            label = f"{flow.label}: {function.node.name}"
+            result.append((flow, index, replace(flow, label=label, steps=steps)))
+        return result
+
+    def _route_flows(self, source: _Source) -> list[tuple[Flow, int, Flow]]:
         if source.tree is None:
             return []
         routers = set(_ROUTER_NAMES)
@@ -635,7 +795,7 @@ class _Analyzer:
                 if factory and factory[-1] in _ROUTER_FACTORIES:
                     routers.update(t.id for t in node.targets if isinstance(t, ast.Name))
 
-        flows: list[Flow] = []
+        flows: list[tuple[Flow, int, Flow]] = []
         # Building function scopes is costly; skip modules without any routes.
         if not any(_route_label(d, routers)
                    for node in ast.walk(source.tree) if isinstance(node, _FunctionNode)
@@ -657,28 +817,30 @@ class _Analyzer:
                     for decorator in node.decorator_list:
                         label = _route_label(decorator, routers)
                         if label:
-                            flows.append(Flow(
-                                "http_route", label, source.name, function.ref,
-                                self._trace(function.ref, node.body, inner)))
+                            flows.extend(self._flows(
+                                Flow("http_route", label, source.name, function.ref),
+                                node.body, inner))
         return flows
 
-    def _cli_flow(self, source: _Source) -> Flow | None:
-        """One CLI flow per module: ``__main__`` if runnable, else ``main()``."""
+    def _cli_flow(self, source: _Source) -> list[tuple[Flow, int, Flow]]:
+        """The CLI flow of a module: ``__main__`` if runnable, else ``main()``."""
         if source.tree is None:
-            return None
+            return []
         is_dunder = source.path.rpartition("/")[2] == "__main__.py"
         guards = [n for n in _walk(source.tree.body, as_main=True) if _is_main_guard(n)]
         if is_dunder or guards:
             body = source.tree.body if is_dunder else [s for g in guards for s in g.body]
             entry = f"{source.name}:__main__"
-            return Flow("cli_entrypoint", f"__main__ ({source.name})", source.name,
-                        entry, self._trace(entry, body, source.scope, as_main=True))
+            return self._flows(
+                Flow("cli_entrypoint", f"__main__ ({source.name})", source.name, entry),
+                body, source.scope, as_main=True)
         main = source.functions.get("main")
         if main is None:
-            return None
+            return []
         inner = self._function_scope(main)
-        return Flow("cli_entrypoint", f"main() ({source.name})", source.name,
-                    main.ref, self._trace(main.ref, main.node.body, inner))
+        return self._flows(
+            Flow("cli_entrypoint", f"main() ({source.name})", source.name, main.ref),
+            main.node.body, inner)
 
 
 def _walk(body: list, *, evaluation_order: bool = False,
@@ -754,6 +916,66 @@ def _handled_stores(body: list) -> set[tuple[str, int, int]]:
             found.update((t.id, t.lineno, t.col_offset)
                          for t in targets if isinstance(t, ast.Name))
     return found
+
+
+def _assigned(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef,
+              ) -> dict[str, list[_Value]]:
+    """The names that ``scope`` binds by plain or tuple assignment only.
+
+    Each comes with its values in source order. Names that are bound in any
+    other way, or that a nested scope can bind as well, are left out.
+    """
+    values: dict[str, list[_Value]] = {}
+    simple: set[ast.expr] = set()  # targets of such assignments
+    other: set[str] = set()
+    for node in _walk(scope.body):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                named: list[tuple[ast.expr, tuple[int, int] | None]] = [(target, None)]
+                if isinstance(target, (ast.Tuple, ast.List)) and not any(
+                        isinstance(e, ast.Starred) for e in target.elts):
+                    named = [(e, (i, len(target.elts))) for i, e in enumerate(target.elts)]
+                for name, position in named:
+                    if isinstance(name, ast.Name):
+                        simple.add(name)
+                        if node.value is not None:  # else a bare annotation
+                            values.setdefault(name.id, []).append((node.value, position))
+        elif isinstance(node, ast.Name):
+            if isinstance(node.ctx, ast.Store) and node not in simple:
+                other.add(node.id)
+        elif isinstance(node, ast.alias):
+            other.add((node.asname or node.name).partition(".")[0])
+        elif isinstance(node, (*_FunctionNode, ast.ClassDef, ast.ExceptHandler,
+                               ast.MatchAs, ast.MatchStar)):
+            other.add(node.name)
+        elif isinstance(node, ast.MatchMapping):
+            other.add(node.rest)
+    if values:
+        for node in ast.walk(scope):
+            if isinstance(node, (ast.Global, ast.Nonlocal)):
+                other.update(node.names)
+            elif isinstance(node, ast.NamedExpr):
+                other.add(node.target.id)
+        if not isinstance(scope, ast.Module):
+            other.update(n.arg for n in ast.walk(scope.args) if isinstance(n, ast.arg))
+    return {name: found for name, found in values.items() if name not in other}
+
+
+def _changed(node: ast.AST) -> Iterator[ast.expr]:
+    """The expressions whose value ``node`` may modify, or replace in its module.
+
+    An assignment counts, as its target is another name to modify the value by.
+    """
+    if isinstance(node, (ast.Subscript, ast.Attribute)):
+        if not isinstance(node.ctx, ast.Load):
+            yield node.value if isinstance(node, ast.Subscript) else node
+    elif isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _DICT_CHANGES:
+            yield node.func.value
+    elif isinstance(node, ast.AugAssign):
+        yield node.target
+    elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value:
+        yield node.value
 
 
 def _literal_all(body: list) -> frozenset[str] | None:
