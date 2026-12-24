@@ -614,6 +614,32 @@ class FlowchartTests(PanelTestCase):
                         if label == "Checks pass?":
                             self.assertIn(f">{html.escape(subtitle)}</text>", panel)
 
+    def test_a_file_name_of_thirty_characters_is_whole(self):
+        name = "check_workspace_permissions.py"
+        # The label takes one line, two lines, and more than there is room for.
+        for label in ("Pass?", "Do the independent checks pass?", "Do all the checks pass? " * 9):
+            for subtitle in (name, name.upper(), "W" * 30):
+                for kind in flow_view.NODE_KINDS:
+                    with self.subTest(label=label, subtitle=subtitle, kind=kind):
+                        node = FlowNode("a", label, subtitle, kind)
+                        self.check_panel(render_flowchart_panel(FlowchartDiagram((node,), ())))
+                        lines = flow_view._text_lines(flow_view._Shape(node, 0, 0))
+                        shown = [line for style, _, line in lines if style == "d-sub"]
+                        if kind == "decision" or subtitle != "W" * 30:
+                            self.assertEqual("".join(shown), subtitle)
+                        if subtitle == name:
+                            self.assertEqual(shown, [name])
+                        if len(label) < 40:
+                            self.assertEqual(" ".join(
+                                line for style, _, line in lines if style == "d-title"), label)
+
+    def test_a_long_word_goes_on_after_a_separator(self):
+        self.assertEqual(flow_view._wrap("check_workspace_permissions.py", 120, 12, 2),
+                         (["check_workspace_", "permissions.py"], True))
+        self.assertEqual(flow_view._wrap("in " + "x" * 12, 60, 12, 2),
+                         (["in xxxxxx", "xxxxxx"], True))
+        self.assertEqual(flow_view._wrap("abc", 1, 12, 2), (["…"], False))
+
     def test_text_stays_inside_the_shapes(self):
         for kind in flow_view.NODE_KINDS:
             for words in (3, 8, 40):

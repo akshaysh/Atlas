@@ -15,6 +15,7 @@ from __future__ import annotations
 import html
 import math
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from repo_atlas.arch_view import (
@@ -37,7 +38,7 @@ from repo_atlas.arch_view import (
     _pill_width,
     _shape_swatch,
 )
-from repo_atlas.map_view import _clean, _text_width
+from repo_atlas.map_view import _clean, _most, _text_width
 from repo_atlas.system_map import _SENTENCE_CHARS, _object, _text
 from repo_atlas.views import MainRouteView
 
@@ -169,7 +170,7 @@ def _from_route(route: MainRouteView) -> FlowchartDiagram:
 
 _MARGIN = 32
 _WIDTH = 320  # so that a subtitle of 36 characters fits on one line, also in a diamond
-_HEIGHT, _DECISION_HEIGHT = 72, 136
+_HEIGHT, _DECISION_HEIGHT = 72, 164  # a diamond has room for a file name below two lines
 _MAX_COLUMNS = 4
 _SLOTS = (14, 26)  # offsets of lines from the middle of a node's side
 _LANE = 16
@@ -513,43 +514,64 @@ def _outline(kind: str, x: float, y: float, width: float, height: float) -> str:
 
 
 def _wrap(text: str, width: float, size: float, at_most: int) -> tuple[list[str], bool]:
-    """``text`` as up to ``at_most`` lines of escaped markup, and whether all of it fits."""
+    """``text`` as up to ``at_most`` lines of escaped markup, and whether all of it fits.
+
+    A word that is too long for any line, as a file name can be, goes on in the next line.
+    """
+    def fits(line: str) -> bool:
+        return _text_width(line, size) <= width
+
     lines, words = [], _clean(text).split()
     while words and len(lines) < at_most - 1:
         line = ""
-        while words and _text_width(f"{line} {words[0]}".strip(), size) <= width:
+        while words and fits(f"{line} {words[0]}".strip()):
             line = f"{line} {words.pop(0)}".strip()
-        if not line:  # a word that is too long for any line
+        if words and not fits(words[0]):
+            start = f"{line} " if line else ""
+            count = _break_place(words[0], lambda part: fits(start + part))
+            line = (start + words[0][:count]).strip()
+            words[0] = words[0][count:]
+        if not line:  # no room for a single character
             break
         lines.append(html.escape(line))
     if not words:
         return lines, True
     rest = " ".join(words)
-    return [*lines, _fit(rest, width, size)], _text_width(rest, size) <= width
+    return [*lines, _fit(rest, width, size)], fits(rest)
+
+
+def _break_place(word: str, fits: Callable[[str], bool]) -> int:
+    """How many characters of ``word`` to keep on a line, up to a separator if it has one."""
+    most = _most(len(word) - 1, lambda count: fits(word[:count]))
+    return max((i for i in range(1, most + 1) if word[i - 1] in "/\\_-.:"), default=most)
 
 
 def _text_lines(shape: _Shape) -> list[tuple[str, int, str]]:
     """Class, height and markup of each line of text in a shape.
 
     More lines leave less width in a diamond or an oval, so the fewest that hold all of
-    the text are taken. Only a diamond has the height for a subtitle of two lines.
+    the text are taken. Only a diamond has the height for a subtitle of two lines. If the
+    label is too long in any case, the subtitle is still whole where it can be.
     """
     node = shape.node
     counts = [(1, 1), (2, 1)] if node.subtitle else [(1, 0), (2, 0)]
     if node.subtitle and node.kind == "decision":
         counts += [(1, 2), (2, 2)]
-    lines: list[tuple[str, int, str]] = []
+    best: list[tuple[str, int, str]] = []
+    best_rank = (False, 0, 0)
     for titles, subtitles in counts:
         width = 2 * (shape.reach((titles * _TITLE_LINE + subtitles * _SUB_LINE) / 2) - _PADDING)
-        label, whole = _wrap(node.label, width, 15, titles)
+        label, label_whole = _wrap(node.label, width, 15, titles)
+        subtitle, subtitle_whole = (_wrap(node.subtitle, width, 12, subtitles) if subtitles
+                                    else ([], True))
         lines = [("d-title", _TITLE_LINE, line) for line in label]
-        if subtitles:
-            subtitle, all_of_it = _wrap(node.subtitle, width, 12, subtitles)
-            lines += [("d-sub", _SUB_LINE, line) for line in subtitle]
-            whole = whole and all_of_it
-        if whole:
-            break
-    return lines
+        lines += [("d-sub", _SUB_LINE, line) for line in subtitle]
+        if label_whole and subtitle_whole:
+            return lines
+        rank = (subtitle_whole, titles, 0 if subtitle_whole else subtitles)
+        if rank > best_rank:
+            best, best_rank = lines, rank
+    return best
 
 
 def _shape_svg(shape: _Shape) -> str:

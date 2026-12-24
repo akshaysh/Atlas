@@ -289,6 +289,10 @@ class TestContent(unittest.TestCase):
                          "Runs deterministic checks…")
         self.assertEqual(_shorten(text, lambda t: len(t) <= 40),
                          "Runs deterministic checks, … and reports")
+        # A first word that just fits is whole, without room for an ellipsis.
+        for start in (0.5, 1):
+            self.assertEqual(_shorten("Runs checks", lambda t: len(t) <= 4, start), "Runs")
+            self.assertEqual(_shorten("Runs, checks", lambda t: len(t) <= 4, start), "Runs")
         # Only a word that has no room by itself is cut.
         self.assertEqual(_shorten("x" * 20 + " y", lambda t: len(t) <= 9, 1), "x" * 8 + "…")
         self.assertEqual(_shorten("x" * 20, lambda t: len(t) <= 9), "x" * 4 + "…" + "x" * 4)

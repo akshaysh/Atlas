@@ -120,7 +120,8 @@ def _shorten(text: str, fits: Callable[[str], bool], start: float = 0.5) -> str:
     """``text``, with as many words of its middle left out as it takes until it ``fits``.
 
     ``start`` is the part of what is kept that comes from the start of the text; with 1,
-    only the end is left out. A word is cut only if there is no room for the first one.
+    only the end is left out. A word is cut only if there is no room for the first one;
+    if there is just room for that word, it stands without an ellipsis.
     """
     if fits(text):
         return text
@@ -128,6 +129,10 @@ def _shorten(text: str, fits: Callable[[str], bool], start: float = 0.5) -> str:
     keep = _most(len(words) - 1, lambda count: fits(_without_words(words, count, start)))
     if keep:
         return _without_words(words, keep, start)
+    if len(words) > 1:
+        first = words[0].rstrip(" ,;:.") or words[0]
+        if fits(first):
+            return first
     return _shorten_word(text, fits, start if len(words) == 1 else 1)
 
 
