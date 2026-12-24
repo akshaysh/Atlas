@@ -264,15 +264,18 @@ def rasterize_svg_bytes(
     width: int = 1200,
     height: int = 750,
     scale: int = 2,
+    image_format: str | None = None,
     browser: Path | None = None,
     timeout_seconds: float = 30.0,
 ) -> bytes:
     """``svg_text`` as a PNG or JPEG of ``width`` and ``height`` times ``scale`` pixels.
 
     ``scale`` is 1, for a small preview, or 2. Raises ``ValueError`` for any other.
+    ``image_format`` is ``fmt`` by its name in ``export_figures``, and replaces it if given.
     ``browser`` is the one to use instead of that of ``find_headless_browser``. Raises
     ``ExportError`` if there is none or if it does not deliver an image in time.
     """
+    fmt = fmt if image_format is None else image_format
     if fmt not in _IMAGES:
         raise ValueError(f"unknown image format {fmt!r}; valid: {', '.join(_IMAGES)}")
     for name, value in (("width", width), ("height", height)):

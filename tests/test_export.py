@@ -263,6 +263,15 @@ class TestRasterize(unittest.TestCase):
                 self.assertEqual(rasterize_svg_bytes("<svg/>", fmt=fmt, browser=BROWSER), JPEG)
                 self.assertTrue(any(a.endswith("figure.jpg") for a in fake.commands[0]))
 
+    def test_image_format_is_another_name_for_fmt(self):
+        fake = FakeBrowser(JPEG)
+        with fake.installed():
+            data = rasterize_svg_bytes("<svg/>", image_format="jpeg", scale=1, browser=BROWSER)
+        self.assertEqual(data, JPEG)
+        self.assertTrue(any(a.endswith("figure.jpg") for a in fake.commands[0]))
+        with self.assertRaisesRegex(ValueError, "scale must be 1 or 2"):
+            rasterize_svg_bytes("<svg></svg>", image_format="png", scale=3)
+
     def test_failures_are_cleaned_up(self):
         for fake, message in (
             (FakeBrowser(error=subprocess.TimeoutExpired("x", 30)), "longer than 30 seconds"),
@@ -303,6 +312,8 @@ class TestRasterize(unittest.TestCase):
     def test_invalid(self):
         for options in (
             {"fmt": "gif"},
+            {"image_format": "gif"},
+            {"image_format": ""},
             {"width": 0},
             {"height": -1},
             *({"scale": scale} for scale in (0, 3, -1, 1.5, 1.0, True, "2", None)),
