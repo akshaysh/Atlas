@@ -14,6 +14,7 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
+from atlas import catalog as catalog_module
 from atlas.cartographer import (
     AgentConfig,
     AgentRunError,
@@ -39,6 +40,7 @@ from atlas.catalog import (
     CatalogError,
     CatalogIntegrityError,
     LocalCatalogResolver,
+    S3CatalogResolver,
 )
 from atlas.project.brief import AtlasBrief
 from atlas.runtime_config import (
@@ -50,7 +52,7 @@ from atlas.runtime_config import (
 )
 from tests.helpers import ROOT, TempDirCase, run_cli, write_files
 from tests.test_cartographer_runner import BROKEN, SECRET, SPEC, RepoCase
-from tests.test_catalog import BASE, CHILD, make_catalog
+from tests.test_catalog import BASE, CHILD, FakeS3, make_catalog
 
 MODEL, REGION = "example.model-1", "us-east-1"
 ARN = f"arn:aws:bedrock-agentcore:{REGION}:000000000000:runtime/atlas-example"
@@ -378,6 +380,38 @@ class HandlerTests(AwsCase, TempDirCase):
             for origin in (source, resolver):
                 refused(CatalogBlockedError, "is blocked", replace(SERVER, catalog=origin))
 
+    def test_namespaces_come_before_bundles(self):
+        catalog = make_catalog()
+        catalog.write_to(self.root)
+        s3 = FakeS3(catalog)
+        source = CatalogConfig(str(self.root))
+        for origin in (
+            source,
+            LocalCatalogResolver(self.root),
+            LocalCatalogResolver(self.root, allowed_namespaces=("team-a", "org")),
+            S3CatalogResolver("example-catalog", client=s3),
+        ):
+            for allowed, read in (
+                (("org",), []),  # not the design itself
+                (("team-a",), ["index.json"]),  # not the one that it extends
+            ):
+                s3.calls.clear()
+                config = replace(SERVER, catalog=origin, catalog_allowed_namespaces=allowed)
+                with (
+                    self.subTest(origin, allowed=allowed),
+                    mock.patch("atlas.catalog._read_file", wraps=catalog_module._read_file) as file,
+                ):
+                    with self.assertRaisesRegex(CatalogError, "is not allowed"):
+                        self.handle(config=config, design_ref=CHILD)
+                    names = [call.args[1] for call in file.call_args_list]
+                    names += [request["Key"] for request in s3.calls]
+                    self.assertEqual(names, read)
+        # Nor does the list of the server widen that of a resolver.
+        narrow = LocalCatalogResolver(self.root, allowed_namespaces=("team-a",))
+        config = replace(SERVER, catalog=narrow, catalog_allowed_namespaces=("team-a", "org"))
+        with self.assertRaisesRegex(CatalogError, "is not allowed"):
+            self.handle(config=config, design_ref=CHILD)
+
     def test_converse(self):
         client = mock.Mock()
         content = [{"reasoningContent": {}}, {"text": json.dumps(SPEC)}]
@@ -441,6 +475,29 @@ class BackendTests(AwsCase, RepoCase):
         sent = runtime.calls[0]["payload"].decode()
         self.assertNotIn(SECRET, sent)
         self.assertEqual(sent.count("[REDACTED]"), 4)
+
+    def test_redacts_what_only_a_key_tells_of(self):
+        secrets = {
+            "api_key": "hunter2-hunter2",
+            "DB_PASSWORD": 'hunter2 "quoted" \\ \u20ac',
+            "client_secret": "hunter2'hunter2",
+            "aws_secret_access_key": "hunter2/" * 5,
+            "token": "hunter2-hunter2",
+        }
+        plain = {"token": "identifier", "secret": "${SECRET}", "title": "hunter", "count": 1}
+        given = {"areas": [{"settings": secrets}, plain]}
+        runtime = hosted()
+        self.generate(
+            runtime, context=given, previous_spec=given, validation_feedback={"errors": [given]}
+        )
+        sent = runtime.calls[0]["payload"].decode()
+        self.assertNotIn("hunter2", sent)
+        payload = json.loads(sent)
+        clean = {"areas": [{"settings": dict.fromkeys(secrets, "[REDACTED]")}, plain]}
+        self.assertEqual(payload["context"], clean)
+        self.assertEqual(payload["previous_spec"], clean)
+        self.assertEqual(payload["validation_feedback"], {"errors": [clean]})
+        self.assertEqual(given["areas"][0]["settings"], secrets)  # not changed in place
 
     def test_static_keys(self):
         runtime = hosted()

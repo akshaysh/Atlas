@@ -19,11 +19,11 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib import import_module
-from typing import Any
+from typing import Any, cast
 
 from atlas import __version__
 from atlas.cartographer.backend import (
@@ -34,15 +34,17 @@ from atlas.cartographer.backend import (
     parse_blueprint,
 )
 from atlas.cartographer.strands_backend import _OutOfTime, _within
-from atlas.cartographer.tools import AtlasToolset, _redacted, redact_secrets
+from atlas.cartographer.tools import _REDACTED, AtlasToolset, _redacted, redact_secrets
 from atlas.catalog import (
     _REFUSED_ENV_PREFIX,
     _SHA256,
     _TEMPORARY_CREDENTIAL_METHODS,
     CatalogConfig,
-    CatalogError,
+    CatalogEntry,
     LocalCatalogResolver,
     S3CatalogResolver,
+    _BundleReader,
+    _CatalogResolver,
     _error_text,
     create_catalog_resolver,
     parse_ref,
@@ -78,6 +80,7 @@ _CONNECT_SECONDS, _ATTEMPTS = 10, 2
 _INSTALL_HINT = "run pip install '.[agentcore]' in a checkout of Atlas"
 _USE_TEMPORARY = "use an AWS SSO profile or an IAM role"
 _RUNTIME_ARN = re.compile(r"arn:aws[a-z-]*:bedrock-agentcore:([a-z0-9-]+):[^:\s]+:runtime/[^\s:]+")
+_QUOTING = re.compile(r"[\"'\\]")
 _ERROR_CODE = re.compile(r"[A-Za-z0-9.]{1,80}")
 # Comes before the instructions that all backends share, which tell of files.
 _NO_REPOSITORY = """\
@@ -212,7 +215,7 @@ def hosted_blueprint_handler(
     _check_allowed("model", config.model_id, config.allowed_models)
     _check_allowed("region", config.region, config.allowed_regions)
     _check_deadline(config.deadline_seconds)
-    request = _redacted(
+    request = _without_secrets(
         validate_agentcore_request(payload, max_payload_bytes=config.max_payload_bytes)
     )
     with _refusals("invalid request"):
@@ -226,7 +229,7 @@ def hosted_blueprint_handler(
     outcome = "failed"
     try:
         design_sha256 = _resolve_design(request, config)
-        # Once more as a whole, for a secret that only its key tells of.
+        # Once more as a whole, as the parts were redacted one by one.
         prompt = redact_secrets(
             _NO_REPOSITORY
             + blueprint_prompt(
@@ -314,26 +317,35 @@ def _resolve_design(request: dict, config: AgentCoreServerConfig) -> str | None:
     namespaces = config.catalog_allowed_namespaces
     if isinstance(namespaces, str):  # "in" would also accept a part of a name
         raise AgentCoreError("catalog_allowed_namespaces must be a list")
-    _check_namespace(ref, namespaces)
     resolver = config.catalog
     if isinstance(resolver, CatalogConfig):
-        if namespaces:
-            # The ref has to be in both lists, so what they share is not empty.
-            _check_namespace(ref, resolver.allowed_namespaces)
-            both = set(namespaces) & set(resolver.allowed_namespaces or namespaces)
-            resolver = replace(resolver, allowed_namespaces=tuple(sorted(both)))
         resolver = create_catalog_resolver(resolver, tool_version=__version__)
     _, artifact, _ = resolve_design_profile(
-        resolver, ref, expected_sha256=request.get("expected_design_sha256")
+        cast(Any, _LimitedResolver(resolver, namespaces)),
+        ref,
+        expected_sha256=request.get("expected_design_sha256"),
     )
-    if artifact.extends is not None:
-        _check_namespace(artifact.extends, namespaces)
     return artifact.sha256
 
 
-def _check_namespace(ref: str, allowed: Collection[str]) -> None:
-    if allowed and parse_ref(ref)[0] not in allowed:
-        raise CatalogError(f"the namespace of {ref} is not allowed")
+class _LimitedResolver(_CatalogResolver):
+    """``resolver`` with a second list of namespaces, which does not widen its own.
+
+    ``resolve_chain`` checks both lists for the design and for the one that it extends before it
+    reads the files of either.
+    """
+
+    def __init__(
+        self, resolver: LocalCatalogResolver | S3CatalogResolver, namespaces: tuple[str, ...]
+    ) -> None:
+        super().__init__(namespaces, resolver._tool_version)
+        self._resolver = resolver
+
+    def _open(self) -> tuple[Mapping[str, CatalogEntry], _BundleReader]:
+        return self._resolver._open()
+
+    def _is_allowed(self, ref: str) -> bool:
+        return super()._is_allowed(ref) and self._resolver._is_allowed(ref)
 
 
 # -- client ----------------------------------------------------------------
@@ -397,7 +409,7 @@ class AgentCoreBackend:
         }
         try:
             _refuse_static_keys(os.environ if self._env is None else self._env)
-            payload = _encode(validate_agentcore_request(_redacted(given)))
+            payload = _encode(validate_agentcore_request(_without_secrets(given)))
             answer = _within(config.deadline_seconds, lambda: self._invoke(payload))
             return self._blueprint(answer)
         except _OutOfTime:
@@ -531,6 +543,26 @@ def _refusals(what: str) -> Iterator[None]:
         yield
     except ValueError as error:
         raise AgentCoreError(f"{what}: {redact_secrets(str(error))[:MAX_DETAIL]}") from None
+
+
+def _without_secrets(value: Any) -> Any:
+    """A copy of JSON data without secrets, also those that only their key tells of."""
+    if isinstance(value, dict):
+        return {_redacted(key): _without_secret(key, item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_secrets(item) for item in value]
+    return _redacted(value)
+
+
+def _without_secret(key: object, value: Any) -> Any:
+    """``value`` without secrets, or only the mark of one if ``key`` tells that it is one."""
+    value = _without_secrets(value)
+    if not isinstance(value, str):
+        return value
+    # The patterns need the name and the value in one text. Where the value ends is known here,
+    # so a quote or a backslash in it must not hide it.
+    assignment = f'"{_redacted(key)}": "{_QUOTING.sub("_", value)}"'
+    return _REDACTED if redact_secrets(assignment) != assignment else value
 
 
 def _encode(data: dict) -> bytes:
