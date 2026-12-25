@@ -1,4 +1,4 @@
-"""Hesperia: what an agent may use to describe a repository.
+"""Cartographer: what an agent may use to describe a repository.
 
 ``AgentConfig`` says which agent runs and within which bounds. ``AtlasToolset`` is all that
 the agent can do: read-only, deterministic tools whose results have no secrets in them.
@@ -9,21 +9,21 @@ command line of Claude or Codex. Nothing here prints, asks or exits.
 
 from __future__ import annotations
 
-from atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
-from atlas.hesperia.config import (
+from atlas.cartographer.backend import AgentAnswerError, AgentBackend, AgentRunError
+from atlas.cartographer.config import (
     BACKENDS,
     CONFIG_FILENAME,
     AgentConfig,
     load_agent_config,
 )
-from atlas.hesperia.local_cli import LocalCLIBackend
-from atlas.hesperia.publish import (
+from atlas.cartographer.local_cli import LocalCLIBackend
+from atlas.cartographer.publish import (
     ArtifactPublisher,
     InMemoryPublisher,
     LocalDirPublisher,
 )
-from atlas.hesperia.runner import AgentRunResult, run_atlas_agent
-from atlas.hesperia.tools import AtlasToolset, read_repo_file, redact_secrets
+from atlas.cartographer.runner import AgentRunResult, run_atlas_agent
+from atlas.cartographer.tools import AtlasToolset, read_repo_file, redact_secrets
 
 __all__ = [
     "BACKENDS",

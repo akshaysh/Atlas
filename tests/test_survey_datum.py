@@ -10,7 +10,7 @@ import unittest
 from dataclasses import FrozenInstanceError
 from unittest import mock
 
-from atlas import calypso, dione, maia
+from atlas import datum, folio, survey
 from atlas.blueprint.spec import (
     ARCH_FILENAME,
     FLOW_EDGE_KINDS,
@@ -122,12 +122,12 @@ class TestFacades(unittest.TestCase):
 
     def test_exports(self):
         expected = {
-            calypso: "analyze_repo RepoGraph build_map SystemMap build_atlas_views "
+            survey: "analyze_repo RepoGraph build_map SystemMap build_atlas_views "
             "build_llm_context",
-            dione: "AtlasBrief load_brief AtlasSession create_session refine_session "
+            datum: "AtlasBrief load_brief AtlasSession create_session refine_session "
             "save_session load_session export_repo_config lint_artifact lint_file "
             "StyleViolation ArchValidationIssue ArchValidationResult validate_arch_spec",
-            maia: "DesignProfile load_profile BUILTIN_PRESETS DEFAULT_PRESET render_tokens_css "
+            folio: "DesignProfile load_profile BUILTIN_PRESETS DEFAULT_PRESET render_tokens_css "
             "render_style_guide_md build_architecture_diagram render_architecture_panel "
             "build_flowchart render_flowchart_panel render_html render_markdown build_atlas",
         }
@@ -166,9 +166,9 @@ class TestSchema(unittest.TestCase):
 
 class TestContext(RepoCase):
     def test_context(self):
-        context = calypso.build_llm_context(self.repo)
+        context = survey.build_llm_context(self.repo)
         self.assertEqual(json.loads(json.dumps(context)), context)
-        self.assertEqual(context, calypso.build_llm_context(self.repo))
+        self.assertEqual(context, survey.build_llm_context(self.repo))
         self.assertEqual(
             list(context),
             [
@@ -207,7 +207,7 @@ class TestContext(RepoCase):
         self.assertEqual(context["arch_schema"], arch_schema())
 
     def test_only_production_code(self):
-        context = calypso.build_llm_context(self.repo)
+        context = survey.build_llm_context(self.repo)
         (entry,) = context["entrypoints"]
         self.assertEqual(entry["path"], "src/shop/cli.py")
         self.assertEqual(entry["areas"], ["Entry points", "core", "db"])
@@ -231,7 +231,7 @@ class TestContext(RepoCase):
         )
 
     def test_max_depth(self):
-        (entry,) = calypso.build_llm_context(self.repo, max_depth=0)["entrypoints"]
+        (entry,) = survey.build_llm_context(self.repo, max_depth=0)["entrypoints"]
         self.assertEqual(entry["areas"], ["Entry points"])
 
     def test_missing_or_broken_project_files(self):
@@ -239,14 +239,14 @@ class TestContext(RepoCase):
         for content in ("[project", "project = 1", "[project]\nname = 1"):
             self.write("pyproject.toml", content)
             self.assertEqual(
-                calypso.build_llm_context(self.repo)["project"],
+                survey.build_llm_context(self.repo)["project"],
                 {"name": "work", "description": "", "readme": ""},
             )
 
     def test_repository_without_code(self):
         empty = self.repo / "empty"
         empty.mkdir()
-        context = calypso.build_llm_context(empty)
+        context = survey.build_llm_context(empty)
         self.assertEqual((context["areas"], context["entrypoints"]), ([], []))
 
     def test_readme_paragraph(self):
@@ -258,8 +258,8 @@ class TestContext(RepoCase):
             "# Only a title": "",
         }.items():
             with self.subTest(text):
-                self.assertEqual(calypso._first_paragraph(text), expected)
-        self.assertEqual(len(calypso._first_paragraph("word " * 500)), 500)
+                self.assertEqual(survey._first_paragraph(text), expected)
+        self.assertEqual(len(survey._first_paragraph("word " * 500)), 500)
 
     def test_areas_and_story_files(self):
         self.write(
@@ -280,7 +280,7 @@ class TestContext(RepoCase):
                 "main_route": [{"label": "Go"}],
             },
         )
-        areas = calypso.build_llm_context(self.repo)["areas"]
+        areas = survey.build_llm_context(self.repo)["areas"]
         self.assertEqual(
             [(a["name"], a["is_foundation"]) for a in areas], [("All", False), ("Data", True)]
         )
@@ -289,7 +289,7 @@ class TestContext(RepoCase):
     def test_readme_with_many_unclosed_comments(self):
         (self.repo / "README.md").write_text("Shop.\n\n" + "<!--" * 60_000, encoding="utf-8")
         start = time.perf_counter()
-        calypso.build_llm_context(self.repo)  # took 18 seconds when each searched the rest
+        survey.build_llm_context(self.repo)  # took 18 seconds when each searched the rest
         self.assertLess(time.perf_counter() - start, 5)
 
 
@@ -297,8 +297,8 @@ class TestValidation(RepoCase):
     def check(self, *expected, spec=None):
         """Validate, and compare the rules of all issues with ``expected``."""
         spec = self.spec if spec is None else spec
-        result = dione.validate_arch_spec(self.repo, spec)
-        strict = dione.validate_arch_spec(self.repo, spec, strict=True)
+        result = datum.validate_arch_spec(self.repo, spec)
+        strict = datum.validate_arch_spec(self.repo, spec, strict=True)
         self.assertEqual(
             [issue.rule for issue in (*result.errors, *result.warnings)], list(expected), result
         )
@@ -318,9 +318,9 @@ class TestValidation(RepoCase):
         self.assertEqual(self.spec, before)
 
     def test_values(self):
-        issue = dione.ArchValidationIssue("error", "rule", "text")
+        issue = datum.ArchValidationIssue("error", "rule", "text")
         self.assertEqual(issue.to_dict(), {"level": "error", "rule": "rule", "message": "text"})
-        result = dione.ArchValidationResult(False, (issue,), ())
+        result = datum.ArchValidationResult(False, (issue,), ())
         self.assertEqual(
             result.to_dict(),
             {"valid": False, "errors": [issue.to_dict()], "warnings": [], "advice": []},
@@ -330,11 +330,11 @@ class TestValidation(RepoCase):
         with self.assertRaises(FrozenInstanceError):
             result.valid = True
         with self.assertRaises(ValueError):
-            dione.ArchValidationIssue("info", "rule", "text")
+            datum.ArchValidationIssue("info", "rule", "text")
 
     def test_missing_and_unreadable(self):
         def rules(**options):
-            return [i.rule for i in dione.validate_arch_spec(self.repo, **options).errors]
+            return [i.rule for i in datum.validate_arch_spec(self.repo, **options).errors]
 
         self.assertEqual(rules(), ["missing-blueprint"])
         self.assertEqual(rules(spec={}), ["missing-blueprint"])
@@ -527,7 +527,7 @@ class TestValidation(RepoCase):
         for name in ("core", "Engine"):
             self.node("core")["area"] = self.node("gate")["area"] = name
             self.assertTrue(
-                dione.validate_arch_spec(self.repo, self.spec, strict=True, session=session).valid
+                datum.validate_arch_spec(self.repo, self.spec, strict=True, session=session).valid
             )
         # Names that change places: only the edge from the entry to "core" has an import.
         session = changed(rename_areas={"core": "db", "db": "core"})
@@ -544,7 +544,7 @@ class TestValidation(RepoCase):
                 spec["nodes"][1]["area"] = area
                 # Shown, so that no chain of imports leads through it.
                 hidden = {"id": "y", "title": "Y", "area": other if backed else own}
-                result = dione.validate_arch_spec(
+                result = datum.validate_arch_spec(
                     self.repo,
                     {**spec, "nodes": [*spec["nodes"], hidden]},
                     session=session,
@@ -553,13 +553,13 @@ class TestValidation(RepoCase):
                 self.assertEqual("unbacked-edge" not in [w.rule for w in result.warnings], backed)
         self.node("core")["area"] = self.node("gate")["area"] = "core"
         session = changed(exclude_paths=["src/shop/db"])
-        [issue] = dione.validate_arch_spec(self.repo, self.spec, session=session).errors
+        [issue] = datum.validate_arch_spec(self.repo, self.spec, session=session).errors
         self.assertEqual(issue.rule, "unknown-area")
         self.assertNotIn("db", issue.message.partition("valid:")[2])
         self.assertEqual(
             [
                 area["name"]
-                for area in calypso.build_llm_context(self.repo, session=session)["areas"]
+                for area in survey.build_llm_context(self.repo, session=session)["areas"]
             ],
             ["Entry points", "core"],
         )
@@ -576,14 +576,14 @@ class TestValidation(RepoCase):
     def test_invalid_areas_file(self):
         self.write(".atlas-areas.json", "{}")
         with self.assertRaisesRegex(ValueError, "scope"):
-            dione.validate_arch_spec(self.repo, self.spec)
+            datum.validate_arch_spec(self.repo, self.spec)
 
 
 class TestNotes(RepoCase):
     """What a blueprint says that it leaves out, and what is asked of it."""
 
     def rules(self, **options):
-        result = dione.validate_arch_spec(self.repo, self.spec, **options)
+        result = datum.validate_arch_spec(self.repo, self.spec, **options)
         issues = (*result.errors, *result.warnings, *result.advice)
         return [(issue.level, issue.rule) for issue in issues]
 
@@ -653,7 +653,7 @@ class TestNotes(RepoCase):
                 self.write(ARCH_FILENAME, spec)
                 with self.assertRaisesRegex(ValueError, message):
                     load_arch_spec(self.repo)
-                result = dione.validate_arch_spec(self.repo, {**self.spec, **spec})
+                result = datum.validate_arch_spec(self.repo, {**self.spec, **spec})
                 self.assertEqual([issue.rule for issue in result.errors], ["schema"])
                 self.assertEqual(result.warnings, ())
 
@@ -717,9 +717,9 @@ class TestNotes(RepoCase):
         self.assertEqual(
             self.rules(require_omissions=True), [("error", "undeclared-omissions"), box]
         )
-        self.assertTrue(dione.validate_arch_spec(self.repo, self.spec).valid)
+        self.assertTrue(datum.validate_arch_spec(self.repo, self.spec).valid)
         self.assertFalse(
-            dione.validate_arch_spec(self.repo, self.spec, require_omissions=True).valid
+            datum.validate_arch_spec(self.repo, self.spec, require_omissions=True).valid
         )
 
     def test_unexplained_failure(self):
@@ -807,7 +807,7 @@ class TestNotes(RepoCase):
     def test_unknown_omission_node(self):
         self.omit(node="d")  # of the other diagram
         self.omit(flow_node="db")
-        result = dione.validate_arch_spec(self.repo, self.spec)
+        result = datum.validate_arch_spec(self.repo, self.spec)
         self.assertEqual([i.rule for i in result.errors], ["unknown-omission-node"] * 2)
         self.assertIn("node of item 3 of omitted is unknown: 'd'", result.errors[0].message)
         self.assertIn("flow_node of item 4 of omitted is unknown: 'db'", result.errors[1].message)
@@ -893,7 +893,7 @@ class TestNotes(RepoCase):
                 self.subTest(where),
                 mock.patch("atlas.common.files._has_line", side_effect=AssertionError),
             ):
-                result = dione.validate_arch_spec(self.repo, self.spec)
+                result = datum.validate_arch_spec(self.repo, self.spec)
                 self.assertEqual([i.rule for i in result.errors], ["unknown-location"])
                 self.assertIn("link", result.errors[0].message)
 
@@ -906,7 +906,7 @@ class TestNotes(RepoCase):
     def test_catch_all_area(self):
         for number in range(10):
             self.write(f"src/shop/part{number}/__init__.py", "# line\n" * (number + 1))
-        areas = [area["name"] for area in calypso.build_llm_context(self.repo)["areas"]]
+        areas = [area["name"] for area in survey.build_llm_context(self.repo)["areas"]]
         self.assertIn("Other", areas)
         self.spec["nodes"].append({"id": "rest", "title": "Rest", "area": "Other"})
         self.spec["edges"].append({"source": "core", "target": "rest", "kind": "async"})
@@ -935,7 +935,7 @@ class TestNotes(RepoCase):
 
     def test_oversized_box(self):
         self.spec["omitted"] = []
-        result = dione.validate_arch_spec(self.repo, self.spec)
+        result = datum.validate_arch_spec(self.repo, self.spec)
         self.assertEqual([issue.rule for issue in result.warnings], ["oversized-box"])
         self.assertRegex(result.warnings[0].message, r"'db'.*4\d\.\d%.*split")
         self.assertTrue(result.valid)
@@ -952,7 +952,7 @@ class TestNotes(RepoCase):
         self.assertEqual(self.rules(), [])  # 8 edges for 5 nodes
         edges.append({"source": "db", "target": "core"})
         self.assertEqual(self.rules(), [("advice", "too-many-edges")])
-        result = dione.validate_arch_spec(self.repo, self.spec, strict=True)
+        result = datum.validate_arch_spec(self.repo, self.spec, strict=True)
         self.assertTrue(result.valid)
         for word in ("approval", "bypass", "failure", "write", "never"):
             self.assertIn(word, result.advice[0].message)
@@ -969,7 +969,7 @@ class TestNotes(RepoCase):
         spec = load_arch_spec(ROOT)
         assert spec is not None
         self.assertTrue(notes_from_blueprint(spec).omitted)
-        result = dione.validate_arch_spec(ROOT, strict=True, require_omissions=True)
+        result = datum.validate_arch_spec(ROOT, strict=True, require_omissions=True)
         self.assertTrue(result.valid, result)
 
     def test_notes_do_not_change_the_drawings(self):
@@ -978,7 +978,7 @@ class TestNotes(RepoCase):
         self.spec["nodes"][3]["bypass"] = "FORCE=1"
         self.spec["guarantees"] = [{"text": "<script>", "bypass": "<b>"}]
         self.spec["written_by"] = "agent"
-        noted, other = (maia.build_atlas(self.repo, arch_spec=spec) for spec in (self.spec, plain))
+        noted, other = (folio.build_atlas(self.repo, arch_spec=spec) for spec in (self.spec, plain))
         self.assertEqual(noted["graph.json"], other["graph.json"])
         drawings = [
             re.findall(r'<svg class="diagram-svg".*?</svg>', reports["report.html"], re.DOTALL)
@@ -994,7 +994,7 @@ class TestNotes(RepoCase):
 class TestCommands(RepoCase):
     def test_context(self):
         out, _ = self.run_main("context", self.repo, "--json")
-        self.assertEqual(json.loads(out), calypso.build_llm_context(self.repo))
+        self.assertEqual(json.loads(out), survey.build_llm_context(self.repo))
         out, _ = self.run_main("context", self.repo)
         for text in (
             "Project: shop",
@@ -1020,7 +1020,7 @@ class TestCommands(RepoCase):
             "validate-arch", self.repo, "--arch", draft, "--strict", "--json", status=1
         )
         self.assertEqual(
-            json.loads(out), dione.validate_arch_spec(self.repo, self.spec, strict=True).to_dict()
+            json.loads(out), datum.validate_arch_spec(self.repo, self.spec, strict=True).to_dict()
         )
 
     def test_validate_flow_only(self):
@@ -1053,8 +1053,8 @@ class TestCommands(RepoCase):
             contextlib.redirect_stderr(out),
             mock.patch("builtins.input", side_effect=AssertionError),
         ):
-            calypso.build_llm_context(self.repo)
-            dione.validate_arch_spec(self.repo, {"nodes": 1})
+            survey.build_llm_context(self.repo)
+            datum.validate_arch_spec(self.repo, {"nodes": 1})
         self.assertEqual(out.getvalue(), "")
 
     def test_density_warnings(self):
@@ -1071,7 +1071,7 @@ class TestCommands(RepoCase):
             {"source": f"n{i}", "target": f"n{i + 1}", "label": "NEXT", "kind": "secondary"}
             for i in range(1, 10)
         ]
-        result = dione.validate_arch_spec(self.repo, {"nodes": nodes, "edges": edges}, strict=True)
+        result = datum.validate_arch_spec(self.repo, {"nodes": nodes, "edges": edges}, strict=True)
         rules = {w.rule for w in result.warnings}
         self.assertIn("too-many-nodes", rules)
         self.assertNotIn("too-many-edges", rules)

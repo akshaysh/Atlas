@@ -105,12 +105,12 @@
   "omitted": [
     {"kind": "failure", "what": "An invalid areas or story file, or a folder that cannot be read, ends the run with a message", "reason": "It happens before the model is asked, and nothing is written", "flow_node": "context", "where": "src/atlas/project/content.py"},
     {"kind": "failure", "what": "Without Edge or Chrome, or if it fails, only the SVG figures are made, with a notice", "reason": "The run goes on, so it is no exit of the flow", "flow_node": "render", "where": "src/atlas/output/export.py"},
-    {"kind": "failure", "what": "A link in place of an output file, or a failure to write, ends the run", "reason": "A rare exit; the publisher checks all destinations first and writes temporary files before it replaces any", "flow_node": "save", "where": "src/atlas/hesperia/publish.py"},
-    {"kind": "failure", "what": "If the session cannot be saved, the artifacts are already published", "reason": "The session comes last, so that it never tells of artifacts that do not exist", "flow_node": "save", "where": "src/atlas/hesperia/runner.py"},
-    {"kind": "failure", "what": "If the backend fails in a repair round, an earlier blueprint without errors is used", "reason": "The flow shows the usual case, a failure in the first round", "flow_node": "write", "where": "src/atlas/hesperia/runner.py"},
-    {"kind": "step", "what": "Settings, session, design and output places are checked before the model is asked", "reason": "They only refuse wrong options", "flow_node": "start", "where": "src/atlas/hesperia/runner.py"},
-    {"kind": "step", "what": "An answer that is no blueprint goes to the next repair round, like an invalid one", "reason": "It takes the same way through the flow", "flow_node": "valid", "where": "src/atlas/hesperia/runner.py"},
-    {"kind": "step", "what": "A later blueprint that dropped over a quarter of its failures and bypasses does not replace an earlier one", "reason": "It goes to the next repair round, like an unreadable one", "flow_node": "readable", "where": "src/atlas/hesperia/runner.py"},
+    {"kind": "failure", "what": "A link in place of an output file, or a failure to write, ends the run", "reason": "A rare exit; the publisher checks all destinations first and writes temporary files before it replaces any", "flow_node": "save", "where": "src/atlas/cartographer/publish.py"},
+    {"kind": "failure", "what": "If the session cannot be saved, the artifacts are already published", "reason": "The session comes last, so that it never tells of artifacts that do not exist", "flow_node": "save", "where": "src/atlas/cartographer/runner.py"},
+    {"kind": "failure", "what": "If the backend fails in a repair round, an earlier blueprint without errors is used", "reason": "The flow shows the usual case, a failure in the first round", "flow_node": "write", "where": "src/atlas/cartographer/runner.py"},
+    {"kind": "step", "what": "Settings, session, design and output places are checked before the model is asked", "reason": "They only refuse wrong options", "flow_node": "start", "where": "src/atlas/cartographer/runner.py"},
+    {"kind": "step", "what": "An answer that is no blueprint goes to the next repair round, like an invalid one", "reason": "It takes the same way through the flow", "flow_node": "valid", "where": "src/atlas/cartographer/runner.py"},
+    {"kind": "step", "what": "A later blueprint that dropped over a quarter of its failures and bypasses does not replace an earlier one", "reason": "It goes to the next repair round, like an unreadable one", "flow_node": "readable", "where": "src/atlas/cartographer/runner.py"},
     {"what": "The parts of rendering: Code Map, HTML and Markdown reports, figures, design profiles", "reason": "They share one box, as they all draw the same content and none decides anything", "node": "render", "where": "src/atlas/output/reports.py"},
     {"what": "The local Edge or Chrome that turns SVG figures into PNG or JPEG", "reason": "Only documents and slides need it", "node": "render", "where": "src/atlas/output/export.py"},
     {"what": "The shared helpers for text, files and checks of input", "reason": "Nearly every part uses them, so their arrows would hide the others", "where": "src/atlas/common/files.py"},
@@ -118,9 +118,9 @@
   ],
   "guarantees": [
     {"text": "The analyzed repository is parsed, and never imported or run", "where": "src/atlas/analysis/analyzer.py"},
-    {"text": "The agent publishes and saves nothing if the blueprint has errors or the style check fails", "where": "src/atlas/hesperia/runner.py"},
-    {"text": "Known formats of secrets are redacted from what Atlas gives to a model", "bypass": "The backends claude-cli (the default) and codex-cli read files themselves, which Atlas does not redact", "where": "src/atlas/hesperia/tools.py"},
-    {"text": "The local backends run without the API keys that are billed by use", "where": "src/atlas/hesperia/local_cli.py"}
+    {"text": "The agent publishes and saves nothing if the blueprint has errors or the style check fails", "where": "src/atlas/cartographer/runner.py"},
+    {"text": "Known formats of secrets are redacted from what Atlas gives to a model", "bypass": "The backends claude-cli (the default) and codex-cli read files themselves, which Atlas does not redact", "where": "src/atlas/cartographer/tools.py"},
+    {"text": "The local backends run without the API keys that are billed by use", "where": "src/atlas/cartographer/local_cli.py"}
   ],
   "written_by": "agent"
 }

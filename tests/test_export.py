@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree
 
-from atlas import maia
+from atlas import folio
 from atlas.blueprint.spec import ArchitectureDiagram, ArchNode
 from atlas.cli import main
 from atlas.output import export
@@ -412,14 +412,14 @@ class TestArtifacts(RepoCase):
             ):
                 export_figures(content, load_profile(), png=png, scale=3)
 
-    def test_maia(self):
+    def test_folio(self):
         for name in (
             "export_static_artifacts",
             "resolve_svg_standalone",
             "find_headless_browser",
             "ExportError",
         ):
-            self.assertIs(getattr(maia, name), getattr(export, name))
+            self.assertIs(getattr(folio, name), getattr(export, name))
 
 
 class TestCli(RepoCase):

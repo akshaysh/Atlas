@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from atlas import calypso
+from atlas import survey
 from atlas.analysis.models import Dependency, Flow, RepoGraph
 from atlas.blueprint.mermaid_import import import_mermaid
 from atlas.blueprint.spec import ARCH_FILENAME, load_arch_spec
@@ -317,7 +317,7 @@ class TestSyntax(unittest.TestCase):
         self.assertEqual([node["title"] for node in imports["nodes"]], ["pkg.a", "pkg.b"])
 
     def test_facade(self):
-        self.assertIs(calypso.import_mermaid, import_mermaid)
+        self.assertIs(survey.import_mermaid, import_mermaid)
 
 
 class TestCli(TempDirCase):

@@ -97,7 +97,7 @@ Narrow `Resource` to the exact model ID you enable. IDs prefixed with `us.` are 
 ```python
 from bedrock_agentcore import BedrockAgentCoreApp
 
-from atlas.hesperia.strands_backend import agentcore_handler
+from atlas.cartographer.strands_backend import agentcore_handler
 
 app = BedrockAgentCoreApp()
 CHECKOUTS = {"payments": "/work/payments"}  # allowlist of mapped checkouts

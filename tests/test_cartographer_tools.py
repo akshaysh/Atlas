@@ -10,10 +10,10 @@ from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest import mock
 
-from atlas import hesperia
+from atlas import cartographer
 from atlas.analysis.models import RepoGraph
 from atlas.blueprint.spec import ARCH_FILENAME
-from atlas.hesperia import (
+from atlas.cartographer import (
     BACKENDS,
     CONFIG_FILENAME,
     AgentConfig,
@@ -683,7 +683,7 @@ class ToolsetTests(RepoTestCase):
 
 class PackageTests(unittest.TestCase):
     def test_modules_are_pure(self):
-        for path in Path(hesperia.__file__).parent.glob("*.py"):
+        for path in Path(cartographer.__file__).parent.glob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Call):
                     self.assertNotIn(ast.unparse(node.func), ("print", "input", "sys.exit"))
@@ -696,8 +696,8 @@ class PackageTests(unittest.TestCase):
                     self.assertIn(name.split(".")[0], {*sys.stdlib_module_names, "atlas"})
 
     def test_exports(self):
-        for name in hesperia.__all__:
-            self.assertTrue(hasattr(hesperia, name))
+        for name in cartographer.__all__:
+            self.assertTrue(hasattr(cartographer, name))
 
 
 if __name__ == "__main__":

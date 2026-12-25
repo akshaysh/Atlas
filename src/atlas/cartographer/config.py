@@ -12,9 +12,9 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from atlas.cartographer.tools import redact_secrets
 from atlas.common.checks import as_object, as_text, check_choice, check_positive
 from atlas.common.files import read_json, read_repo_json, resolve_local
-from atlas.hesperia.tools import redact_secrets
 
 BACKENDS = ("claude-cli", "codex-cli", "bedrock-strands")
 CONFIG_FILENAME = ".atlas-agent.json"

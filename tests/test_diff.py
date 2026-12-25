@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from atlas import calypso
+from atlas import survey
 from atlas.analysis import diff as diff_module
 from atlas.analysis.diff import ArchDiff, AreaDelta, diff_repo_refs
 from atlas.output import diff_report
@@ -464,7 +464,7 @@ class TestRendering(unittest.TestCase):
             "render_diff_markdown",
         ):
             module = diff_report if name.startswith("render") else diff_module
-            self.assertIs(getattr(calypso, name), getattr(module, name))
+            self.assertIs(getattr(survey, name), getattr(module, name))
 
 
 if __name__ == "__main__":

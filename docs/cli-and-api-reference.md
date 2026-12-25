@@ -116,7 +116,7 @@ All files are optional. [File formats](file-formats.md) explains each, with exam
 | `.atlas-arch.json` | Target repo root | Architecture (`zones`, `nodes`, `edges`) and `flow` blueprint |
 | `.atlas-areas.json` | Target repo root | Optional manual grouping of repository paths into named Code Map areas |
 | `.atlas-story.json` | Target repo root | Title, one-sentence summary, the rows and roles on the Code Map, and simple steps for the Flow tab |
-| `.atlas-agent.json` | Current working directory | Default Hesperia agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
+| `.atlas-agent.json` | Current working directory | Default Cartographer agent settings (`backend`, `profile`, `bedrock_model_id`, `aws_region`, `aws_profile`, `max_repair_rounds`, `max_file_reads`, `timeout_seconds`) |
 
 ---
 
@@ -135,10 +135,10 @@ All files are optional. [File formats](file-formats.md) explains each, with exam
 
 ## Python Facade APIs
 
-Import from these four modules. They never print, ask for input or exit. [What each one does](architecture.md#the-four-subsystems-children-of-atlas)
+Import from these four modules. They never print, ask for input or exit. [What each one does](architecture.md#the-four-subsystems)
 
 ```python
-from atlas.maia import build_atlas
+from atlas.folio import build_atlas
 
 files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "report.html": ...}
 ```
@@ -146,7 +146,7 @@ files = build_atlas("path/to/repo")  # {"graph.json": ..., "report.md": ..., "re
 
 | Facade | Key Exports |
 | --- | --- |
-| `atlas.calypso` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid`, `diff_repo_refs`, `ArchDiff`, `AreaDelta`, `render_diff_markdown`, `render_diff_html` |
-| `atlas.dione` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `check_layout`, `LayoutReport`, `LayoutIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
-| `atlas.maia` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
-| `atlas.hesperia` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `atlas.hesperia.strands_backend`) |
+| `atlas.survey` | `analyze_repo`, `RepoGraph`, `build_map`, `SystemMap`, `build_atlas_views`, `build_llm_context`, `import_mermaid`, `diff_repo_refs`, `ArchDiff`, `AreaDelta`, `render_diff_markdown`, `render_diff_html` |
+| `atlas.datum` | `validate_arch_spec`, `ArchValidationResult`, `ArchValidationIssue`, `check_layout`, `LayoutReport`, `LayoutIssue`, `AtlasBrief`, `load_brief`, `AtlasSession`, `create_session`, `refine_session`, `save_session`, `load_session`, `export_repo_config`, `lint_artifact`, `lint_file`, `StyleViolation` |
+| `atlas.folio` | `DesignProfile`, `load_profile`, `BUILTIN_PRESETS`, `DEFAULT_PRESET`, `render_tokens_css`, `render_style_guide_md`, `build_architecture_diagram`, `render_architecture_panel`, `build_flowchart`, `render_flowchart_panel`, `render_html`, `render_markdown`, `build_atlas`, `export_static_artifacts`, `resolve_svg_standalone` |
+| `atlas.cartographer` | `AgentConfig`, `load_agent_config`, `AtlasToolset`, `read_repo_file`, `redact_secrets`, `LocalCLIBackend`, `InMemoryPublisher`, `LocalDirPublisher`, `run_atlas_agent`, `AgentRunResult`, `AgentRunError`, `AgentAnswerError`, and the protocols `AgentBackend` and `ArtifactPublisher` (`StrandsBedrockBackend` and `agentcore_handler` in `atlas.cartographer.strands_backend`) |

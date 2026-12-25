@@ -1,4 +1,4 @@
-"""Dione: validation, linting and sessions.
+"""Datum: validation, linting and sessions.
 
 One place to import from for the brief, the sessions, the style linter and the layout
 checker, and ``validate_arch_spec``, which checks whether a blueprint tells the whole story

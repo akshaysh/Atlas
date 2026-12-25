@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from atlas import dione
+from atlas import datum
 from atlas.analysis.models import RepoGraph
 from atlas.blueprint.spec import (
     _MAX_DETAILS,
@@ -28,19 +28,19 @@ from atlas.blueprint.spec import (
     notes_from_blueprint,
 )
 from atlas.blueprint.validation import _MAX_CHART_NODES, _charts, _with_new_names, denies_bypass
-from atlas.common.checks import json_copy
-from atlas.common.files import resolve_local, write_json
-from atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
-from atlas.hesperia.config import AgentConfig, load_agent_config
-from atlas.hesperia.local_cli import LocalCLIBackend
-from atlas.hesperia.publish import (
+from atlas.cartographer.backend import AgentAnswerError, AgentBackend, AgentRunError
+from atlas.cartographer.config import AgentConfig, load_agent_config
+from atlas.cartographer.local_cli import LocalCLIBackend
+from atlas.cartographer.publish import (
     ArtifactPublisher,
     InMemoryPublisher,
     LocalDirPublisher,
     encode_artifact,
     path_key,
 )
-from atlas.hesperia.tools import AtlasToolset, _redacted, redact_secrets
+from atlas.cartographer.tools import AtlasToolset, _redacted, redact_secrets
+from atlas.common.checks import json_copy
+from atlas.common.files import resolve_local, write_json
 from atlas.output.design import DesignProfile
 from atlas.output.export import TARGET_SIZES, export_figures, older_charts
 from atlas.output.layout_check import check_layout
@@ -224,7 +224,7 @@ def run_atlas_agent(
 def _default_backend(config: AgentConfig) -> AgentBackend:
     if config.backend == "bedrock-strands":
         # It imports this module, for the handler that runs the agent on AgentCore.
-        from atlas.hesperia.strands_backend import StrandsBedrockBackend
+        from atlas.cartographer.strands_backend import StrandsBedrockBackend
 
         return StrandsBedrockBackend(config)
     return LocalCLIBackend(cast(Literal["claude-cli", "codex-cli"], config.backend), config=config)
@@ -509,5 +509,5 @@ def _style_violations(artifacts: dict[str, str | bytes], profile: DesignProfile)
         {"artifact": name, **violation.to_dict()}
         for name, artifact in artifacts.items()
         if name.endswith((".html", ".svg"))
-        for violation in dione.lint_artifact(encode_artifact(artifact).decode("utf-8"), profile)
+        for violation in datum.lint_artifact(encode_artifact(artifact).decode("utf-8"), profile)
     ]

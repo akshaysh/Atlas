@@ -26,15 +26,7 @@ from atlas import __version__
 from atlas.analysis.system_map import AREAS_FILENAME, DETAIL_LEVELS, STORY_FILENAME
 from atlas.blueprint.mermaid_import import MODES
 from atlas.blueprint.spec import ARCH_FILENAME
-from atlas.calypso import (
-    build_llm_context,
-    diff_repo_refs,
-    import_mermaid,
-    render_diff_html,
-    render_diff_markdown,
-)
-from atlas.dione import validate_arch_spec
-from atlas.hesperia import (
+from atlas.cartographer import (
     BACKENDS,
     AgentRunError,
     AgentRunResult,
@@ -42,7 +34,8 @@ from atlas.hesperia import (
     load_agent_config,
     run_atlas_agent,
 )
-from atlas.hesperia.publish import encode_artifact
+from atlas.cartographer.publish import encode_artifact
+from atlas.datum import validate_arch_spec
 from atlas.output.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
@@ -82,6 +75,13 @@ from atlas.project.session import (
     load_session,
     refine_session,
     save_session,
+)
+from atlas.survey import (
+    build_llm_context,
+    diff_repo_refs,
+    import_mermaid,
+    render_diff_html,
+    render_diff_markdown,
 )
 
 # In the current directory, as is any relative path that --out names.

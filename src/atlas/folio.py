@@ -1,4 +1,4 @@
-"""Maia: editorial rendering and design.
+"""Folio: editorial rendering and design.
 
 One place to import from for the design profiles, the diagrams, the finished reports
 and the static figures.

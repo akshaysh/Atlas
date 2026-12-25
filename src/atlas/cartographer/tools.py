@@ -20,10 +20,9 @@ from typing import Any, cast
 
 from atlas.analysis.analyzer import _ignore_rules, _is_ignored_in_levels, analyze_repo
 from atlas.analysis.models import RepoGraph
-from atlas.calypso import build_llm_context
 from atlas.common.checks import check_positive
 from atlas.common.files import is_link, resolve_local
-from atlas.dione import validate_arch_spec
+from atlas.datum import validate_arch_spec
 from atlas.output.design import (
     BUILTIN_PRESETS,
     PROFILE_FILENAME,
@@ -36,6 +35,7 @@ from atlas.output.style_lint import lint_artifact
 from atlas.project.brief import AtlasBrief, load_brief
 from atlas.project.content import is_within, load_content
 from atlas.project.session import AtlasSession
+from atlas.survey import build_llm_context
 
 _MAX_FILE_READS = 12
 _MAX_BYTES = 16_384

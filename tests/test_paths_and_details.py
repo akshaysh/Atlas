@@ -6,7 +6,7 @@ import re
 import unittest
 from dataclasses import FrozenInstanceError
 
-from atlas import dione, maia
+from atlas import datum, folio
 from atlas.blueprint.spec import (
     ARCH_FILENAME,
     ArchEdge,
@@ -23,7 +23,7 @@ from atlas.blueprint.spec import (
 )
 from atlas.project.session import create_session, refine_session
 from tests.helpers import ROOT
-from tests.test_calypso_dione import RepoCase
+from tests.test_survey_datum import RepoCase
 
 PATHS = [{"id": "main", "name": "Main path"}, {"id": "repair", "name": "Repair"}]
 
@@ -62,7 +62,7 @@ class DetailCase(RepoCase):
         self.flow["details"] = [self.detail]
 
     def issues(self, **options):
-        result = dione.validate_arch_spec(self.repo, self.spec, **options)
+        result = datum.validate_arch_spec(self.repo, self.spec, **options)
         return [*result.errors, *result.warnings, *result.advice]
 
     def rules(self, **options):
@@ -479,15 +479,15 @@ class TestDetailRules(DetailCase):
 
 class TestCompatibility(RepoCase):
     def test_paths_only_change_the_drawings(self):
-        plain = maia.build_atlas(self.repo, arch_spec=copy.deepcopy(self.spec))
+        plain = folio.build_atlas(self.repo, arch_spec=copy.deepcopy(self.spec))
         self.assertNotRegex(plain["report.html"], r"d-(path-\d \.|path-\d\"|origin|strip)")
         self.spec["paths"] = []
-        self.assertEqual(maia.build_atlas(self.repo, arch_spec=self.spec), plain)
+        self.assertEqual(folio.build_atlas(self.repo, arch_spec=self.spec), plain)
         self.spec["paths"] = [PATHS[0]]
         for edge in (*self.spec["edges"], *self.spec["flow"]["edges"]):
             edge["path"] = "main"
-        self.assertEqual(dione.validate_arch_spec(self.repo, self.spec).errors, ())
-        drawn = maia.build_atlas(self.repo, arch_spec=self.spec)
+        self.assertEqual(datum.validate_arch_spec(self.repo, self.spec).errors, ())
+        drawn = folio.build_atlas(self.repo, arch_spec=self.spec)
         self.assertIn('<g class="d-path-1"', drawn.pop("report.html"))
         del plain["report.html"]
         self.assertEqual(drawn, plain)
@@ -496,7 +496,7 @@ class TestCompatibility(RepoCase):
         text = (ROOT / "docs/file-formats.md").read_text(encoding="utf-8")
         blocks = [json.loads(block) for block in re.findall(r"```json\n(.*?)```", text, re.DOTALL)]
         example = next(block for block in blocks if "paths" in block)
-        result = dione.validate_arch_spec(self.repo, {**example, "omitted": []})
+        result = datum.validate_arch_spec(self.repo, {**example, "omitted": []})
         self.assertEqual(result.errors, ())
         self.assertEqual({issue.rule for issue in result.warnings}, {"unmapped-area"})
 

@@ -16,16 +16,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
-from atlas.common.checks import check_choice
-from atlas.common.files import resolve_local
-from atlas.hesperia.backend import (
+from atlas.cartographer.backend import (
     MAX_DETAIL,
     AgentRunError,
     blueprint_prompt,
     parse_blueprint,
 )
-from atlas.hesperia.config import AgentConfig
-from atlas.hesperia.tools import _SENSITIVE_NAMES, AtlasToolset, redact_secrets
+from atlas.cartographer.config import AgentConfig
+from atlas.cartographer.tools import _SENSITIVE_NAMES, AtlasToolset, redact_secrets
+from atlas.common.checks import check_choice
+from atlas.common.files import resolve_local
 from atlas.project.brief import AtlasBrief
 
 # -- environment and command -----------------------------------------------

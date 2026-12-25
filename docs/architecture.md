@@ -18,23 +18,23 @@ Codebase diagrams typically fail in one of two ways:
 
 Atlas bridges both by separating **semantic code evaluation** (structured JSON data only) from **deterministic AST grounding and visual rendering**.
 
-## The four subsystems (Children of Atlas)
+## The four subsystems
 
 ```text
 Atlas (CLI & Public API)
- ├── Calypso   — Static AST discovery, docstrings, views, Mermaid import, LLM context packet
- ├── Dione     — AST-grounded blueprint validator, density gates, style linter, brief & session
- ├── Maia      — Design language profiles, 6-tab HTML viewer, SVG & 2x PNG/JPEG exports
- └── Hesperia  — Standalone dual-backend agent (local CLI subscriptions | AWS Bedrock Strands)
+ ├── Survey       — Static AST discovery, docstrings, views, Mermaid import, LLM context packet
+ ├── Datum        — AST-grounded blueprint validator, density gates, style linter, brief & session
+ ├── Folio        — Design language profiles, 6-tab HTML viewer, SVG & 2x PNG/JPEG exports
+ └── Cartographer — Standalone dual-backend agent (local CLI subscriptions | AWS Bedrock Strands)
 ```
 
-### Calypso — Discovery & Grounding (`atlas.calypso`)
+### Survey — Discovery & Grounding (`atlas.survey`)
 - Parses Python files statically via stdlib `ast` (**never imports or executes target repository code**).
 - Respects root and nested `.gitignore` files and skips hidden/virtual-environment folders.
 - Extracts module dependencies, strongly connected cycles, HTTP/CLI entrypoints, line counts, and first-line module docstrings.
 - Produces a JSON packet of facts for the model (`build_llm_context`), usually 15–25 KB, of which the JSON Schema is about 12 KB. It contains exact valid area names, top connections, entrypoints, external signals, and the blueprint JSON Schema.
 
-### Dione — Validation, Linting & State (`atlas.dione`)
+### Datum — Validation, Linting & State (`atlas.datum`)
 - **`validate_arch_spec`:** Verifies `.atlas-arch.json` blueprints against the real AST before rendering:
   - *Hard errors:* Schema violations, internal nodes referencing unknown area names, orphan nodes, more than one `focal` node, missing `start`/`end` in flow, or `decision` diamonds with fewer than 2 labeled outgoing branches. An omission or guarantee that names an unknown node or location is an error as well, and so is an arrow without a path in a blueprint that has `paths`, or a detail chart that no step opens.
   - *Hard errors of a blueprint with an `omitted` list:* Flow steps that do not say how they fail (`unexplained-failure`), and `GATE`/`REVIEW` nodes or steps of a person that do not say how they can be skipped (`undeclared-bypass`).
@@ -45,7 +45,7 @@ Atlas (CLI & Public API)
 - **`check_layout` (`check-layout`):** Measures the drawn diagrams: boxes that overlap or are out of the frame, lines through boxes, labels that are cut off, text that is too small to read (`small-text`), and arrows of the architecture or of a flow chart that cross more than once per arrow (`many-crossings`).
 - **`AtlasBrief` & `AtlasSession`:** Closed 4-field intake (`audience`, `target`, `scope`, `design`) and append-only revision history (`rev-1`, `rev-2`, …) that store declarative refinements instead of patching generated HTML.
 
-### Maia — Editorial Rendering & Design Language (`atlas.maia`)
+### Folio — Editorial Rendering & Design Language (`atlas.folio`)
 - **Design Profiles (`.atlas-design.json`):** Semantic token palettes (`paper`, `surface`, `ink`, `muted`, `accent`, `focus`, `structure`, `danger`, and `path_1` to `path_4` for the paths of a blueprint), light/dark modes, typography, and layout rules. Built-in presets are `yggdrasil` (default), `parchment`, `claude-editorial`, and `cool-editorial`. Projects can inherit a company profile via `"extends"` and override only accent colors or project title/subtitle.
 - **Six question-driven views:**
   - *Architect & leadership views:* **Architecture** (landscape 5-column left-to-right diagram with zones, role badges, orthogonal pill-labeled edges, and swatch legend) and **Flow** (shape-carries-type flowchart with ovals, rectangles, decision diamonds, and retry/stop branches, with a detail chart for each busy step that has one). If the blueprint names paths, each has its own color and line in both views.
@@ -53,7 +53,7 @@ Atlas (CLI & Public API)
 - **Notes on every export:** Figures and reports say what a diagram leaves out, which approvals can be bypassed, who wrote the blueprint, whether it passed the check, and the commit.
 - **Machine-friendly backup:** `report.md` always emits clean, unadorned Mermaid without theme directives so GitHub, editors, and coding agents can consume it directly.
 
-### Hesperia — Standalone Dual-Backend Agent (`atlas.hesperia`)
+### Cartographer — Standalone Dual-Backend Agent (`atlas.cartographer`)
 - Orchestrates the closed loop: `get_context` → LLM blueprint generation → `validate_arch --strict` and a check that the figures can be read (up to `max_repair_rounds` self-repairs) → `build_atlas` → `check_style` → artifact publication → session persistence.
 - A figure that stays hard to read gets a notice and does not fail the run. A later blueprint that dropped over a quarter of its failures and bypasses does not replace an earlier one.
 - **Local subscription backends (`claude-cli`, `codex-cli`):** Run non-interactively in read-only mode on your existing CLI login while stripping metered API key environment variables.
@@ -65,7 +65,7 @@ Atlas (CLI & Public API)
 2. **Untrusted text escaping & CSS injection defense:** All repository paths, labels, docstrings, and profile tokens are validated and HTML-escaped.
 3. **Secret handling depends on the backend:**
    - *Every backend:* The static context packet, the validation feedback, and `--feedback` text are redacted before they reach a model, and the blueprint and artifacts are redacted again before publishing.
-   - *`bedrock-strands`:* The model reads files only through `hesperia.tools.read_repo_file`, which blocks path traversal, symlinks/reparse points, binary files, git-ignored files, and sensitive names (`.env`, `.npmrc`, `.netrc`, `id_rsa`, `*.pem`, `*.key`, `*credentials*`, `secrets.yaml`, `*.tfstate`, and similar), enforces `max_file_reads`, and redacts common key, token, and password formats.
+   - *`bedrock-strands`:* The model reads files only through `cartographer.tools.read_repo_file`, which blocks path traversal, symlinks/reparse points, binary files, git-ignored files, and sensitive names (`.env`, `.npmrc`, `.netrc`, `id_rsa`, `*.pem`, `*.key`, `*credentials*`, `secrets.yaml`, `*.tfstate`, and similar), enforces `max_file_reads`, and redacts common key, token, and password formats.
    - *`claude-cli` and `codex-cli`:* The CLI reads files **directly**, so their content is **not redacted**, git-ignored files and paths that the session excludes are not blocked (excluded paths are only left out of the context, the checks and the reports), and `max_file_reads` is only an instruction to the model. Claude Code gets `Read` deny rules for the same sensitive names, which it also applies to its Grep and Glob tools on a best-effort basis (`Grep(path)` rules have no effect). Codex has no such rules, only its read-only sandbox. Do not use these backends on a checkout that holds secrets you would not send to the provider.
    - Redaction matches known patterns and cannot recognize every secret. For example, an unquoted password is only found after an upper-case name, as in `DB_PASSWORD=...`, and not in YAML or as `password=...`, which looks like code.
 4. **No static API keys:** Local CLI backends strip metered API key environment variables; the Bedrock backend uses IAM/profiles and refuses `AWS_BEARER_TOKEN_BEDROCK`.

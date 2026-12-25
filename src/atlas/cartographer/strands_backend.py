@@ -19,18 +19,18 @@ from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
 
-from atlas.common.checks import as_object, as_text
-from atlas.hesperia.backend import (
+from atlas.cartographer.backend import (
     MAX_DETAIL,
     AgentBackend,
     AgentRunError,
     blueprint_prompt,
     parse_blueprint,
 )
-from atlas.hesperia.config import AgentConfig, load_agent_config
-from atlas.hesperia.publish import InMemoryPublisher, encode_artifact
-from atlas.hesperia.runner import BLUEPRINT_ARTIFACT, run_atlas_agent
-from atlas.hesperia.tools import AtlasToolset, redact_secrets
+from atlas.cartographer.config import AgentConfig, load_agent_config
+from atlas.cartographer.publish import InMemoryPublisher, encode_artifact
+from atlas.cartographer.runner import BLUEPRINT_ARTIFACT, run_atlas_agent
+from atlas.cartographer.tools import AtlasToolset, redact_secrets
+from atlas.common.checks import as_object, as_text
 from atlas.project.brief import AtlasBrief, load_brief
 from atlas.project.session import AtlasSession, load_session, save_session
 

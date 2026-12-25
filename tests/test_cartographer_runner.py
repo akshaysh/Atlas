@@ -15,8 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from atlas.blueprint.spec import ARCH_FILENAME
-from atlas.cli import main
-from atlas.hesperia import (
+from atlas.cartographer import (
     AgentAnswerError,
     AgentConfig,
     AgentRunError,
@@ -26,7 +25,8 @@ from atlas.hesperia import (
     LocalDirPublisher,
     run_atlas_agent,
 )
-from atlas.hesperia.runner import _statements
+from atlas.cartographer.runner import _statements
+from atlas.cli import main
 from atlas.output.export import ExportError
 from atlas.output.reports import build_atlas
 from atlas.output.style_lint import StyleViolation
@@ -171,9 +171,9 @@ class RepoCase(TempDirCase):
         for patch in (
             mock.patch("atlas.output.export.find_headless_browser", return_value=None),
             # No setting of whoever runs the tests, and no program of theirs.
-            mock.patch("atlas.hesperia.config.os.environ", {}),
+            mock.patch("atlas.cartographer.config.os.environ", {}),
             mock.patch(
-                "atlas.hesperia.local_cli._find_program",
+                "atlas.cartographer.local_cli._find_program",
                 side_effect=lambda name: f"/bin/{name}",
             ),
         ):
@@ -195,7 +195,7 @@ class LocalBackendTests(RepoCase):
             **{key: options.pop(key) for key in ("profile", "timeout_seconds") if key in options},
         )
         backend = LocalCLIBackend(provider, config=config, runner=run)
-        with mock.patch("atlas.hesperia.local_cli.os.environ", env or {}):
+        with mock.patch("atlas.cartographer.local_cli.os.environ", env or {}):
             return backend.generate_blueprint(
                 {"areas": []}, toolset=AtlasToolset(self.repo), brief=AtlasBrief(), **options
             )
@@ -374,7 +374,7 @@ class LocalBackendTests(RepoCase):
             self.assertNotIn(text, fenced + after)
 
     def test_instructions_name_what_is_untrusted(self):
-        from atlas.hesperia.strands_backend import _SYSTEM_PROMPT
+        from atlas.cartographer.strands_backend import _SYSTEM_PROMPT
 
         run = FakeRun("{}")
         self.generate(run)
@@ -487,7 +487,7 @@ class LocalBackendTests(RepoCase):
                 self.generate(run)
             self.assertNotIn(SECRET, str(caught.exception))
         with (
-            mock.patch("atlas.hesperia.local_cli._find_program", return_value=None),
+            mock.patch("atlas.cartographer.local_cli._find_program", return_value=None),
             self.assertRaisesRegex(AgentRunError, "not in PATH"),
         ):
             self.generate(FakeRun("{}"))
@@ -495,7 +495,7 @@ class LocalBackendTests(RepoCase):
 
 class RunProgramTests(unittest.TestCase):
     def run_program(self, code, *args, timeout=30):
-        from atlas.hesperia.local_cli import _run_program
+        from atlas.cartographer.local_cli import _run_program
 
         return _run_program(
             [sys.executable, "-c", code, *args],
@@ -532,7 +532,7 @@ class RunProgramTests(unittest.TestCase):
         parent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]])"
         start = time.monotonic()
         with (
-            mock.patch("atlas.hesperia.local_cli._END_SECONDS", 1),
+            mock.patch("atlas.cartographer.local_cli._END_SECONDS", 1),
             self.assertRaises(subprocess.TimeoutExpired),
         ):
             self.run_program(parent, child, timeout=1.5)
@@ -541,7 +541,7 @@ class RunProgramTests(unittest.TestCase):
 
 class FindProgramTests(unittest.TestCase):
     def test_only_looks_in_path(self):
-        from atlas.hesperia.local_cli import _find_program
+        from atlas.cartographer.local_cli import _find_program
 
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder).resolve()
@@ -676,7 +676,7 @@ class PublisherTests(TempDirCase):
         publisher.publish({"a": "old", "b": "old"})
         with (
             mock.patch(
-                "atlas.hesperia.publish.encode_artifact",
+                "atlas.cartographer.publish.encode_artifact",
                 side_effect=[b"new", OSError("disk full")],
             ),
             self.assertRaisesRegex(OSError, "disk full"),
@@ -782,7 +782,7 @@ class RunnerTests(RepoCase):
                 self.run_agent(answer, answer, answer, **options)
         violation = StyleViolation("palette-compliance", "wrong color")
         with (
-            mock.patch("atlas.dione.lint_artifact", return_value=[violation]),
+            mock.patch("atlas.datum.lint_artifact", return_value=[violation]),
             self.assertRaisesRegex(AgentRunError, "report.html.*wrong color"),
         ):
             self.run_agent(SPEC, **options)
@@ -969,7 +969,7 @@ class RunnerTests(RepoCase):
             self.assertEqual(_statements({"nodes": [{**SPEC["nodes"][0], "bypass": bypass}]}), 0)
 
     def test_a_figure_that_cannot_be_measured_does_not_fail_the_run(self):
-        with mock.patch("atlas.hesperia.runner.check_layout", side_effect=ValueError("odd")):
+        with mock.patch("atlas.cartographer.runner.check_layout", side_effect=ValueError("odd")):
             result = self.run_agent(SPEC)
         self.assertEqual(result.validation_rounds, 1)
         self.assertIn("flowchart.svg was not checked: odd", result.summary["notices"])
@@ -1093,10 +1093,10 @@ class RunnerTests(RepoCase):
         self.assertFalse(session.exists())
         self.assertEqual([path.name for path in self.out.iterdir()], ["report.md"])
 
-    def test_renders_with_maia(self):
+    def test_renders_with_folio(self):
         from atlas.output.reports import render_reports
 
-        with mock.patch("atlas.hesperia.runner.render_reports", wraps=render_reports) as render:
+        with mock.patch("atlas.cartographer.runner.render_reports", wraps=render_reports) as render:
             result = self.run_agent(SPEC)
         self.assertEqual(render.call_args.args[0].arch_spec, WRITTEN)
         self.assertNotIn("Order desk", build_atlas(self.repo)["report.html"])
@@ -1198,9 +1198,9 @@ class RunnerTests(RepoCase):
             return real(*args, **kwargs)
 
         with (
-            mock.patch("atlas.hesperia.tools.analyze_repo", side_effect=counted),
+            mock.patch("atlas.cartographer.tools.analyze_repo", side_effect=counted),
             mock.patch("atlas.project.content.analyze_repo", side_effect=counted),
-            mock.patch("atlas.calypso.analyze_repo", side_effect=counted),
+            mock.patch("atlas.survey.analyze_repo", side_effect=counted),
             mock.patch("atlas.blueprint.validation.analyze_repo", side_effect=counted),
         ):
             result = self.run_agent(SPEC)

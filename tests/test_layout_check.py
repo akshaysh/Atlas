@@ -6,7 +6,7 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest import mock
 
-from atlas import dione
+from atlas import datum
 from atlas.output.design import BUILTIN_PRESETS
 from atlas.output.export import export_figures, resolve_svg_standalone
 from atlas.output.geometry import crossings, path_lines
@@ -92,10 +92,10 @@ class TestReport(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             warning.rule = "x"
 
-    def test_exported_by_dione(self):
-        self.assertIs(dione.LayoutIssue, LayoutIssue)
-        self.assertIs(dione.LayoutReport, LayoutReport)
-        self.assertIs(dione.check_layout, check_layout)
+    def test_exported_by_datum(self):
+        self.assertIs(datum.LayoutIssue, LayoutIssue)
+        self.assertIs(datum.LayoutReport, LayoutReport)
+        self.assertIs(datum.check_layout, check_layout)
 
 
 class TestBoxOverlap(LayoutCase):

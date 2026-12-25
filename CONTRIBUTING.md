@@ -28,12 +28,12 @@ pip install -e ".[strands,dev]"
 | In `src/atlas/` | What it holds |
 | --- | --- |
 | `cli.py` | The `atlas` command |
-| `calypso.py`, `dione.py`, `maia.py` | The documented Python API; import from here, as other modules may move |
+| `survey.py`, `datum.py`, `folio.py` | The documented Python API; import from here, as other modules may move |
 | `analysis/` | Reading a repository: modules, calls, entrypoints, areas, what changed between commits |
 | `blueprint/` | The format of `.atlas-arch.json`, checking it, importing Mermaid |
 | `project/` | The brief, sessions, and the content that all reports share |
 | `output/` | Design profiles, diagrams, reports, figures, the style and layout checks |
-| `hesperia/` | The agent and its backends; the package itself is also part of the documented API |
+| `cartographer/` | The agent and its backends; the package itself is also part of the documented API |
 | `common/` | Safe file access, checks of JSON data, text measuring; imports no other part of Atlas |
 
 Tests share their setup in `tests/helpers.py`.

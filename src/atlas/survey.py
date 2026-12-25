@@ -1,4 +1,4 @@
-"""Calypso: discovery and context.
+"""Survey: discovery and context.
 
 One place to import from for what is known about a repository, and ``build_llm_context``,
 which condenses it for whoever writes the blueprint of the architecture. All of that comes

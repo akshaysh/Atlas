@@ -11,16 +11,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from atlas.hesperia import (
+from atlas.cartographer import (
     AgentConfig,
     AgentRunError,
     AtlasToolset,
     run_atlas_agent,
 )
-from atlas.hesperia.strands_backend import StrandsBedrockBackend, agentcore_handler
+from atlas.cartographer.strands_backend import StrandsBedrockBackend, agentcore_handler
 from atlas.project.brief import AtlasBrief
 from tests.helpers import ROOT
-from tests.test_hesperia_runner import (
+from tests.test_cartographer_runner import (
     BROKEN,
     REPORTS,
     SECRET,
@@ -88,7 +88,7 @@ class FakeStrands:
 class StrandsCase(RepoCase):
     def setUp(self):
         super().setUp()
-        patch = mock.patch("atlas.hesperia.strands_backend.os.environ", {})
+        patch = mock.patch("atlas.cartographer.strands_backend.os.environ", {})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -123,7 +123,7 @@ class PackagingTests(unittest.TestCase):
         code = (
             "import sys; sys.path.insert(0, sys.argv[1]); "
             "sys.modules['strands'] = sys.modules['boto3'] = None; "
-            "import atlas, atlas.hesperia.strands_backend"
+            "import atlas, atlas.cartographer.strands_backend"
         )
         done = subprocess.run(
             [sys.executable, "-B", "-c", code, str(ROOT / "src")],
@@ -177,7 +177,7 @@ class BackendTests(StrandsCase):
         fake = self.install("{}")
         with (
             mock.patch(
-                "atlas.hesperia.strands_backend.os.environ",
+                "atlas.cartographer.strands_backend.os.environ",
                 {"AWS_BEARER_TOKEN_BEDROCK": "hidden-value"},
             ),
             self.assertRaisesRegex(AgentRunError, "AWS_BEARER_TOKEN_BEDROCK") as caught,
@@ -252,7 +252,7 @@ class BackendTests(StrandsCase):
     def test_timeout(self):
         self.install("{}")
         with (
-            mock.patch("atlas.hesperia.strands_backend.time.monotonic", side_effect=[0, 8]),
+            mock.patch("atlas.cartographer.strands_backend.time.monotonic", side_effect=[0, 8]),
             self.assertRaisesRegex(AgentRunError, "longer than 7 seconds"),
         ):
             self.generate(AgentConfig("bedrock-strands", timeout_seconds=7))

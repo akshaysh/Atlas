@@ -7,7 +7,7 @@ import re
 import secrets
 from typing import Protocol
 
-from atlas.hesperia.tools import AtlasToolset
+from atlas.cartographer.tools import AtlasToolset
 from atlas.project.brief import AtlasBrief
 
 MAX_DETAIL = 500
@@ -45,9 +45,9 @@ class AgentBackend(Protocol):
 
 
 _INSTRUCTIONS = """\
-You are Hesperia, a software architect. Write the blueprint of the architecture and the flow of \
-the Python repository in the current directory: the main path, the ways around it, and what \
-happens when it fails.
+You are Cartographer, a software architect. Write the blueprint of the architecture and the \
+flow of the Python repository in the current directory: the main path, the ways around it, and \
+what happens when it fails.
 
 Read the main entrypoints and orchestrating modules first, and where the settings of the \
 repository are defined, at most {max_file_reads} files. Do not open files that may hold \
