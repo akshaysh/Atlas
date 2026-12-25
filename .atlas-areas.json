@@ -5,7 +5,7 @@
     { "name": "Agent", "paths": ["cartographer/"] },
     { "name": "Static analysis", "paths": ["survey.py", "analysis/"] },
     { "name": "Checks and sessions", "paths": ["datum.py", "blueprint/", "project/"] },
-    { "name": "Rendering", "paths": ["folio.py", "output/"] },
+    { "name": "Rendering", "paths": ["folio.py", "catalog.py", "output/"] },
     { "name": "Shared helpers", "paths": ["common/"] }
   ]
 }
