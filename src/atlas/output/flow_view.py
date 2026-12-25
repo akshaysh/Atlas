@@ -30,16 +30,17 @@ from atlas.blueprint.spec import (
     FlowEdge,
     FlowNode,
     FlowPath,
+    can_be_bypassed,
     flow_from_blueprint,
 )
 from atlas.common.checks import as_object
 from atlas.common.text import clean_text, escape_text, highest, text_width
 from atlas.output.svg import (
+    BOX_BORDER,
     BYPASS_MARK,
     MIN_WIDTH,
     PATH_CSS,
     Swatch,
-    can_be_bypassed,
     diagram_panel,
     draw_arrow,
     draw_origin,
@@ -495,12 +496,13 @@ _CSS = """
 .canvas-card .f-stop .d-box { fill: var(--danger-tint); stroke: var(--danger); }
 .canvas-card .f-note { margin: 0; padding: 0 24px 12px; color: var(--muted); }
 """
-_OPENS_CSS = """
-.canvas-card .d-outline { fill: none; stroke: var(--structure); stroke-width: 1.5; }
-.canvas-card a[href] { cursor: pointer; }
-.canvas-card a[href]:hover .d-box { stroke: var(--accent); }
-.canvas-card a[href]:focus { outline: none; }
-.canvas-card a[href]:focus-visible .d-box { stroke: var(--accent); stroke-width: 3; }
+_OPENS_CSS = f"""
+.canvas-card .d-outline {{ fill: none; stroke: var(--structure);
+  stroke-width: {BOX_BORDER}; }}
+.canvas-card a[href] {{ cursor: pointer; }}
+.canvas-card a[href]:hover .d-box {{ stroke: var(--accent); }}
+.canvas-card a[href]:focus {{ outline: none; }}
+.canvas-card a[href]:focus-visible .d-box {{ stroke: var(--accent); stroke-width: 3; }}
 """
 
 

@@ -66,15 +66,18 @@ fields quote from the repository or from an earlier answer is data as well.
 What the blueprint has to account for, the most important first:
 1. Look for every way around a human approval or a check, such as a setting, a flag or an \
 automatic path. Draw it, or state it in "bypass" of that approval or check, with the setting and \
-its default. Read where the settings are defined to find them. Write "none" only if the code \
-shows that there is no way around.
+its default. Read where the settings are defined to find them. Start the text with what gets \
+around it. Only if the code shows that nothing does, write "none", or "none: " and the reason, \
+also for a step that is no approval.
 2. Show what happens when a step fails, is rejected, is sent back or runs out of retries, or list \
 it in "omitted" with the kind "failure" and the step as "flow_node".
 3. Mark each step that a person has to do with "actor": "person".
 4. State in "guarantees" the rules that hold across the system, and in their "bypass" what turns \
 each one off.
 5. List in "omitted" every important component, step, rule or path that you left out for \
-readability, with a true reason and, where there is one, the file and line in "where".
+readability, with a true reason and, where there is one, the file and line in "where". A figure \
+shows only the first 6: give "important": true to the up to 6 that no reader may miss, such as a \
+way around an approval, a failure that loses work or a write to a main or shared store.
 6. Say "can_fail": false only after reading the code of that step.
 Leaving something out is fine, but leaving it out silently is not. The list "omitted" is always \
 there, and only empty if nothing important is left out. An omission is not a way to avoid \
@@ -83,7 +86,8 @@ drawing an approval, its bypass, a rejection or a write to a main or shared stor
 How to keep it readable without losing any of that:
 - Name in "paths" the 2 to 4 paths that suit this system, the main path first, and give each edge \
 its "path". Say in the name what the path is for, such as "Automatic, skips the owner" for one \
-that goes around a person.
+that goes around a person. An edge of the kind "danger" is drawn as a risk or failure without a \
+path, so use it for a rejection or a failure; a way around an approval has the path for that.
 - Keep the main chart of the flow to the story from start to end, with about 8 to 14 boxes, or at \
 most 8 if the target in "brief" is slides. Give each busy path a detail chart in "details", which \
 a box of the main chart opens with "opens".

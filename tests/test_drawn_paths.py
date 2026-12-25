@@ -156,6 +156,33 @@ class TestArrows(DrawnCase):
         self.assertNotIn("dash", danger)
         self.assertNotIn(danger.split(";")[0], colors)
 
+    def test_all_arrows_have_the_same_width(self):
+        for name, svg in self.files().items():
+            css = "".join(re.findall(r"<style>(.*?)</style>", svg, re.DOTALL))
+            widths = [
+                (selector.strip(), width)
+                for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+                if ".d-line" in selector and "d-strong" not in selector
+                for width in re.findall(r"stroke-width: ([\d.]+)", body)
+            ]
+            with self.subTest(name):
+                # None is for a single path.
+                self.assertEqual({width for _, width in widths}, {"1.5"})
+                self.assertFalse([s for s, _ in widths if "path" in s or "danger" in s])
+                self.assertNotIn('class="d-strong"', svg)
+
+    def test_all_boxes_have_the_same_border(self):
+        for name, svg in self.files().items():
+            css = "".join(re.findall(r"<style>(.*?)</style>", svg, re.DOTALL))
+            widths = {
+                width
+                for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+                if re.search(r"\.d-(box|outline)\b", selector) and ":focus" not in selector
+                for width in re.findall(r"stroke-width: ([\d.]+)", body)
+            }
+            with self.subTest(name):
+                self.assertEqual(widths, {"1.25"})
+
     def test_a_dot_where_each_arrow_starts(self):
         for name, svg in self.files().items():
             root = ElementTree.fromstring(svg)
@@ -182,7 +209,7 @@ class TestArrows(DrawnCase):
                     ],
                     starts,
                 )
-                self.assertEqual({dot.get("r") for dot in dots}, {"5"})
+                self.assertEqual({dot.get("r") for dot in dots}, {"3.5"})
                 # Above the boxes, as they are drawn later.
                 self.assertGreater(svg.index('<circle class="d-origin'), svg.index("d-title"))
 
@@ -291,9 +318,10 @@ class TestLegend(DrawnCase):
         return shown(svg).partition("Legend ")[2]
 
     def test_only_the_paths_of_the_figure(self):
+        others = ("Failure or stop", "Risk or failure", "Asynchronous")
         for target in TARGET_SIZES:
             for name, present in (
-                ("architecture.svg", (*NAMES, "Failure or stop", "Asynchronous")),
+                ("architecture.svg", (*NAMES, "Risk or failure", "Asynchronous")),
                 ("flowchart.svg", ("Main path", "Repair", "Way around", "Failure or stop")),
                 ("flowchart-2.svg", ("Main path", "A person decides", "Failure or stop")),
                 ("flowchart-3.svg", ("Way around",)),
@@ -304,9 +332,9 @@ class TestLegend(DrawnCase):
                     places = [text.find(entry) for entry in present]
                     self.assertNotIn(-1, places)
                     self.assertEqual(places, sorted(places))
-                    for other in {*NAMES, "Failure or stop", "Asynchronous"} - {*present}:
+                    for other in {*NAMES, *others} - {*present}:
                         self.assertNotIn(other, text)
-                    for other in ("Main route", "Branch", "Leads to", "Secondary", "Risk"):
+                    for other in ("Main route", "Branch", "Leads to", "Secondary"):
                         self.assertNotIn(other, text)
 
     def test_entries_have_the_line_and_the_dot(self):

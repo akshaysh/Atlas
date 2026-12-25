@@ -964,6 +964,9 @@ class RunnerTests(RepoCase):
         spec["omitted"].append({"what": "a", "reason": "b", "kind": "bypass"})
         self.assertEqual(_statements(spec), 17)
         self.assertEqual(_statements({"nodes": SPEC["nodes"]}), 0)
+        # So that an author can turn the first into the second.
+        for bypass in ("Not an approval: it only copies", "none: it only copies", "none"):
+            self.assertEqual(_statements({"nodes": [{**SPEC["nodes"][0], "bypass": bypass}]}), 0)
 
     def test_a_figure_that_cannot_be_measured_does_not_fail_the_run(self):
         with mock.patch("atlas.hesperia.runner.check_layout", side_effect=ValueError("odd")):

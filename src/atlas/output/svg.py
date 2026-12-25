@@ -23,13 +23,17 @@ from atlas.common.text import clean_text, escape_text, mono_width, shorten, text
 Point = tuple[float, float]
 
 _HEAD = (8, 4)  # length, and half of the width
-_PATH_HEAD = (10, 5)  # that of a path, whose line may be thicker
-_ORIGIN_RADIUS = 5
+_PATH_HEAD = (10, 5)  # that of a path, whose color shows better on a larger one
+# The look of every diagram: thin arrows, and the same border on all boxes.
+_ARROW_WIDTH = 1.5
+BOX_BORDER = 1.25
+_ORIGIN_RADIUS = 3.5
 _PILL_HEIGHT = 16
 MIN_WIDTH = 1200  # so that a small diagram is not blown up
 BYPASS_MARK = " *"  # after the title of a node that can be bypassed
 
-_BASE_CSS = """
+_BASE_CSS = (
+    """
 .canvas-card { background: var(--paper); color: var(--ink); border: 1px solid var(--rule);
   font: 13px/20px var(--font-body); }
 .canvas-card .diagram-svg { display: block; width: 100%; height: auto; }
@@ -37,12 +41,11 @@ _BASE_CSS = """
 .canvas-card .d-title { font-size: 15px; font-weight: 600; }
 .canvas-card .d-sub { font-size: 12px; fill: var(--muted); }
 .canvas-card .d-mono { font: 11px var(--font-mono); fill: var(--muted); }
-.canvas-card .d-box { fill: var(--surface); stroke: var(--rule-solid); stroke-width: 1.25; }
-.canvas-card .d-focal .d-box { fill: var(--focus); stroke: var(--focus-edge);
-  stroke-width: 2; }
+.canvas-card .d-box { fill: var(--surface); stroke: var(--rule-solid); }
+.canvas-card .d-focal .d-box { fill: var(--focus); stroke: var(--focus-edge); }
 .canvas-card .d-focal text { fill: var(--ink); }
 .canvas-card .d-pill { fill: var(--paper); stroke: var(--rule-solid); stroke-width: 1; }
-.canvas-card .d-line { fill: none; stroke: var(--structure); stroke-width: 1.5; }
+.canvas-card .d-line { fill: none; stroke: var(--structure); }
 .canvas-card .d-head { fill: var(--structure); }
 .canvas-card .d-strong .d-line { stroke-width: 2.25; }
 .canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
@@ -62,22 +65,29 @@ _BASE_CSS = """
 .canvas-card .legend-bar span { display: inline-flex; align-items: center; gap: 6px; }
 .canvas-card .legend-bar svg { flex: none; }
 """
+    + f"""
+.canvas-card .d-line {{ stroke-width: {_ARROW_WIDTH}; }}
+.canvas-card .d-box {{ stroke-width: {BOX_BORDER}; }}
+"""
+)
 
 DANGER = "d-danger"
 _NO_PATH = "d-no-path"  # an arrow without a path where it needs one, which is not valid
-# Width and dashes of the line of each path. No two are alike, also without color.
+# The dashes of the line of each path. No two are alike, also without color. All arrows have
+# the same thin line, that of .d-line, so that none looks more important than it is.
 _PATH_LINES = (
-    "stroke-width: 3;",
-    "stroke-width: 2; stroke-dasharray: 8 5;",
-    "stroke-width: 2.5; stroke-dasharray: 0.1 5; stroke-linecap: round;",
-    "stroke-width: 2; stroke-dasharray: 11 4 2 4;",
+    "",
+    " stroke-dasharray: 8 5;",
+    " stroke-dasharray: 0.1 4.5; stroke-linecap: round;",
+    " stroke-dasharray: 11 4 2 4;",
 )
-PATH_CSS = """
-.canvas-card .d-open-head { fill: none; stroke: var(--structure); stroke-width: 2; }
-.canvas-card .d-origin { fill: var(--structure); }
-.canvas-card .d-origin.d-danger { fill: var(--danger); }
+PATH_CSS = f"""
+.canvas-card .d-open-head {{ fill: none; stroke: var(--structure);
+  stroke-width: {_ARROW_WIDTH}; }}
+.canvas-card .d-origin {{ fill: var(--structure); }}
+.canvas-card .d-origin.d-danger {{ fill: var(--danger); }}
 """ + "".join(
-    f""".canvas-card .d-path-{number} .d-line {{ stroke: var(--path-{number}); {line} }}
+    f""".canvas-card .d-path-{number} .d-line {{ stroke: var(--path-{number});{line} }}
 .canvas-card .d-path-{number} .d-head {{ fill: var(--path-{number}); }}
 .canvas-card .d-path-{number} .d-open-head {{ stroke: var(--path-{number}); }}
 .canvas-card .d-origin.d-path-{number}, .canvas-card .d-strip.d-path-{number} {{
@@ -88,11 +98,6 @@ PATH_CSS = """
 
 def num(value: float) -> str:
     return f"{value:.1f}".removesuffix(".0")
-
-
-def can_be_bypassed(bypass: str) -> bool:
-    """Whether the ``bypass`` of a node or a rule says how to skip it."""
-    return bypass.strip().lower() not in ("", "none")
 
 
 def fit_text(text: str, width: float, size: float, mark: str = "") -> str:
@@ -205,11 +210,18 @@ def draw_origin(point: Point, style: str, attributes: str = "") -> str:
 
 
 def path_swatches(
-    styles: Collection[str], paths: Sequence[FlowPath], *, has_open_head: bool = False
+    styles: Collection[str],
+    paths: Sequence[FlowPath],
+    danger: str = "Failure or stop",
+    *,
+    has_open_head: bool = False,
 ) -> list[Swatch]:
-    """The legend of the arrows with these classes, in the order of ``paths``."""
+    """The legend of the arrows with these classes, in the order of ``paths``.
+
+    ``danger`` is what an arrow without a path stands for that has the color of danger.
+    """
     names = [(f"d-path-{number}", path.name) for number, path in enumerate(paths, 1)]
-    names += [(DANGER, "Failure or stop"), (_NO_PATH, "Without a path")]
+    names += [(DANGER, danger), (_NO_PATH, "Without a path")]
     points = [(_ORIGIN_RADIUS, 6), (52, 6)]
     swatches = [
         Swatch(style, 52, 12, draw_path_arrow(points) + draw_origin(points[0], style), name)

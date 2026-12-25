@@ -83,7 +83,7 @@ The first three examples on this page belong together. They describe a small sho
 | `column` | | Position from left to right, `0` to `7`. Use `0` to `4` for a readable diagram. |
 | `zone` | | The `id` of a zone, which draws a frame around its boxes |
 | `step` | | A small number in the corner, such as `01` |
-| `bypass` | with the badge `GATE` or `REVIEW` | How this approval can be skipped, such as the setting and its default, or `none` if it cannot be |
+| `bypass` | with the badge `GATE` or `REVIEW` | How this approval can be skipped, such as the setting and its default. If it cannot be: `none`, or `none: ` and the reason. |
 
 **`edges`** are the arrows. Each has a `source`, a `target`, and optionally a `label` and a `kind`:
 
@@ -105,7 +105,7 @@ An arrow can also have a `path`, the `id` of one of the [paths](#paths).
 
 - Node keys: `id`, `label`, `subtitle`, `area` and `kind`, which is `start`, `step` *(default)*, `decision`, `end` or `stop`. These are optional too:
   - `actor`: `system` *(default)*, or `person` for a step that a person has to do.
-  - `bypass`: how this check can be skipped, or `none`. A `step` or `decision` of a `person` needs it.
+  - `bypass`: how this check can be skipped, or `none`, as for a box. A `step` or `decision` of a `person` needs it.
   - `can_fail`: `true` or `false`. Leave it out if it is not known.
   - `opens`: only for a `step`, the `id` of the [detail chart](#detail-charts) that shows what happens in it.
 - Edge keys: `source`, `target`, `label`, `path` (the `id` of one of the [paths](#paths)) and `kind`, which is `happy` (the main path), `branch` *(default)*, `loop` or `stop`.
@@ -123,16 +123,17 @@ An arrow can also have a `path`, the `id` of one of the [paths](#paths).
 
 With this list, every arrow needs a `path`. Only the kinds `stop` (flow) and `danger` (architecture) need none: they have a color of their own, which no path can have.
 
-You choose the paths and their names, and Atlas how they look. A path looks the same in every diagram, and differs in more than its color:
+You choose the paths and their names, and Atlas how they look. A path looks the same in every diagram, and differs in more than its color. All arrows have the same thin line.
 
 | Path | Line |
 | --- | --- |
-| 1, the main path | solid and thick |
+| 1, the main path | solid |
 | 2 | dashed |
 | 3 | dotted |
 | 4 | dash-dot |
-| none: `stop` and `danger` | solid and thin, in the color for danger |
+| none: `stop` and `danger` | solid, in the color for danger: "Failure or stop" in a flow, "Risk or failure" on the architecture |
 
+- Arrows are 1.5 px wide, the borders of all boxes 1.25 px, and the dots 7 px across. No blueprint or profile has to set this.
 - A dot marks where an arrow leaves its box. An `async` arrow has an open arrowhead.
 - A `step` of the flow whose arrows all have the same path, other than the first, has a strip in its color.
 - The legend has the paths that occur on the figure, instead of the kinds of arrows.
@@ -215,6 +216,7 @@ A diagram cannot show everything. These lists at the top level say what it does 
 | `node` | | The `id` of the box that it concerns |
 | `flow_node` | | The `id` of the node of the flow, or of one of its detail charts, that it concerns |
 | `where` | | The file that shows it |
+| `important` | | `true` for at most 6 items that no reader may miss. They come first, as a figure does not show all. |
 
 **`guarantees`** has at most 12 rules that always hold, or hold by default. Each has a `text`, and optionally a `bypass` (what turns it off, such as a setting; leave it out if nothing does) and a `where`.
 
@@ -234,7 +236,8 @@ A text in these fields has at most 200 characters.
 | --- | --- | --- |
 | Legend | both | The kinds of boxes that occur, and the kinds of arrows, or the [paths](#paths) if the blueprint has some |
 | Can be bypassed | both | Each node with a `bypass` other than `none`. Its title has a `*` in the drawing. |
-| Left out | both | `omitted`, with the kinds `bypass` and `failure` first. An item with a `node` is on the architecture, one with a `flow_node` on the flowchart, and one with neither on both. Without an `omitted` list, it says "Not declared by the blueprint". |
+| Cannot be bypassed | both, in the reports only | Each node with a `bypass` like `none: this is no approval`, with that reason |
+| Left out | both | `omitted`, with the `important` ones first, then the kinds `bypass` and `failure`. An item with a `node` is on the architecture, one with a `flow_node` on the flowchart, and one with neither on both. Without an `omitted` list, it says "Not declared by the blueprint". |
 | Guarantees | architecture | `guarantees`, each with what turns it off after "Unless:" |
 | Import loop | architecture | The areas that import each other in a circle, if one of them is drawn |
 | Note | flowchart | The `note` of the flow |
@@ -294,6 +297,7 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `undeclared-omissions` | warning | Add an [`omitted` list](#what-is-left-out). It is an error with `require_omissions=True` of `validate_arch_spec`. |
 | `unexplained-failure` * | error | Say how this step of the flow fails, or that it cannot |
 | `undeclared-bypass` * | error | Give the `GATE` or `REVIEW` box, or the step of a person, a `bypass` |
+| `unclear-bypass` | warning | The `bypass` starts by denying one, as in "No automatic way, but …", and still marks the box with a `*`. Start with what gets around it, or write `none: ` and the reason. |
 | `unknown-omission-node` | error | Use the `id` of a box in `node`, and of a node of the flow or of a detail chart in `flow_node` |
 | `unknown-location` | error | Name a file of the repository in `where`, and a line that it has. Links, absolute paths and `..` are refused. |
 | `catch-all-area` * | warning | The box has the automatic area `Other`. Use a more exact area, or explain it with an omission that names it in `node`. |

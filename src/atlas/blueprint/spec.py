@@ -9,6 +9,7 @@ every item is checked.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,6 +24,7 @@ _MAX_EDGES = 80
 _MAX_COLUMN = 7  # the highest that a blueprint may ask for
 _MAX_OMISSIONS = 40
 _MAX_GUARANTEES = 12
+_MAX_IMPORTANT = 6  # omissions, as many as a figure has room for
 _MAX_PATHS = 4
 _MAX_DETAILS = 4
 # Unlike the lengths below, these are refused.
@@ -72,7 +74,7 @@ class ArchNode:
     step: str = ""
     area: str = ""  # the area of the map that a click opens
     column: int | None = None  # None to follow from the edges
-    bypass: str = ""  # how this approval can be skipped, or "none"; "" if not stated
+    bypass: str = ""  # see can_be_bypassed; "" if not stated
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,7 @@ class FlowNode:
     subtitle: str = ""
     kind: str = "step"  # one of FLOW_NODE_KINDS
     area: str = ""  # the area of the map that a click opens
-    bypass: str = ""  # how this check can be skipped, or "none"; "" if not stated
+    bypass: str = ""  # see can_be_bypassed; "" if not stated
     actor: str = "system"  # one of FLOW_ACTORS
     can_fail: bool | None = None  # None if not stated
     opens: str = ""  # id of the DetailChart that shows what happens in this step
@@ -149,6 +151,7 @@ class Omission:
     node: str = ""  # id of an ArchNode
     flow_node: str = ""  # id of a FlowNode
     where: str = ""  # a file of the repository, optionally with ":" and a line number
+    important: bool = False  # shown before the others
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,23 @@ class BlueprintNotes:
     omitted: tuple[Omission, ...] | None  # None if not stated; empty if nothing is left out
     guarantees: tuple[Guarantee, ...]
     written_by: str  # one of AUTHORS, or "" if not stated
+
+
+_NO_BYPASS = re.compile(r"none\s*(?:\.|:(.*))?", re.IGNORECASE | re.DOTALL)
+
+
+def can_be_bypassed(bypass: str) -> bool:
+    """Whether the ``bypass`` of a node or a rule says how to skip it.
+
+    The text "none", also as in "none: the reason", says that nothing does.
+    """
+    return bool(bypass.strip()) and not _NO_BYPASS.fullmatch(bypass.strip())
+
+
+def bypass_reason(bypass: str) -> str:
+    """The reason in "none: the reason", or an empty text."""
+    found = _NO_BYPASS.fullmatch(bypass.strip())
+    return (found[1] or "").strip() if found else ""
 
 
 # -- File and schema -------------------------------------------------------
@@ -289,7 +309,8 @@ def arch_schema() -> dict:
         "optionally followed by ':' and a line number, such as src/app/config.py:41."
     )
     bypass = (
-        "can be skipped, such as the setting and its default. The word none says that it cannot be."
+        "can be skipped, starting with what does it, such as the setting and its default. If "
+        "nothing does: the word none, or none: and the reason, such as none: this is no approval."
     )
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -392,6 +413,11 @@ def arch_schema() -> dict:
                             "details, that it concerns."
                         ),
                         "where": where,
+                        "important": {
+                            "type": "boolean",
+                            "description": f"true for at most {_MAX_IMPORTANT} that no reader "
+                            "may miss. They are shown first, as a figure has no room for all.",
+                        },
                     },
                     ["what", "reason"],
                     _MAX_OMISSIONS,
@@ -629,11 +655,17 @@ def notes_from_blueprint(spec: dict) -> BlueprintNotes:
             node=_optional(item, "node", label),
             flow_node=_optional(item, "flow_node", label),
             where=_optional(item, "where", label),
+            important=_flag(item, "important", label),
         )
         for item, label in _items(
             spec, "omitted", where, tuple(Omission.__dataclass_fields__), _MAX_OMISSIONS
         )
     ]
+    important = sum(omission.important for omission in omitted)
+    if important > _MAX_IMPORTANT:
+        raise ValueError(
+            f"omitted in {where} has {important} important items; at most {_MAX_IMPORTANT} can be"
+        )
     guarantees = [
         Guarantee(
             text=as_text(item.get("text"), f"text of {label}", SENTENCE_CHARS),
@@ -649,3 +681,10 @@ def notes_from_blueprint(spec: dict) -> BlueprintNotes:
         guarantees=tuple(guarantees),
         written_by=_choice(spec, "written_by", where, "", AUTHORS),
     )
+
+
+def _flag(item: dict, key: str, label: str) -> bool:
+    value = item.get(key, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{key} of {label} must be true or false: {value!r}")
+    return value

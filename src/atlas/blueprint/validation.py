@@ -29,6 +29,7 @@ from atlas.blueprint.spec import (
     FlowNode,
     FlowPath,
     architecture_from_blueprint,
+    can_be_bypassed,
     flow_from_blueprint,
     notes_from_blueprint,
     paths_from_blueprint,
@@ -210,6 +211,10 @@ def _issues(
         yield _error("schema", str(error))
         return
     yield from _location_issues(root, notes)
+    if architecture is not None:
+        yield from _unclear_bypass_issues("node", architecture.nodes)
+    for name, chart in _charts(flow):
+        yield from _in_chart(name, _unclear_bypass_issues("flow node", chart.nodes))
     if architecture is not None:
         yield from _oversized_issues(architecture, notes, system_map)
     if notes.omitted is None:
@@ -724,6 +729,25 @@ _HOW_TO_STATE = (
     "say in 'bypass' how it can be skipped, such as the setting and its default, or 'none' if "
     "it cannot be"
 )
+_DENIAL = re.compile(r"(?:no|none|not|never|nothing)\b", re.IGNORECASE)
+
+
+def denies_bypass(bypass: str) -> bool:
+    """Whether a text that counts as a way around starts by saying that there is none."""
+    return can_be_bypassed(bypass) and _DENIAL.match(bypass.strip()) is not None
+
+
+def _unclear_bypass_issues(
+    what: str, nodes: Iterable[ArchNode | FlowNode]
+) -> Iterator[ArchValidationIssue]:
+    for node in nodes:
+        if denies_bypass(node.bypass):
+            yield _warning(
+                "unclear-bypass",
+                f"bypass of {what} {node.id!r} starts by denying one, but marks it as one that "
+                "can be bypassed; start with what gets around it, such as a setting, or write "
+                "'none: ' and the reason if nothing does",
+            )
 
 
 def _undeclared_gate_issues(diagram: ArchitectureDiagram) -> Iterator[ArchValidationIssue]:

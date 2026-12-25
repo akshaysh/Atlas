@@ -22,11 +22,12 @@ from atlas.blueprint.spec import (
     ARCH_FILENAME,
     FlowchartDiagram,
     architecture_from_blueprint,
+    can_be_bypassed,
     flow_from_blueprint,
     load_arch_spec,
     notes_from_blueprint,
 )
-from atlas.blueprint.validation import _MAX_CHART_NODES, _charts, _with_new_names
+from atlas.blueprint.validation import _MAX_CHART_NODES, _charts, _with_new_names, denies_bypass
 from atlas.common.checks import json_copy
 from atlas.common.files import resolve_local, write_json
 from atlas.hesperia.backend import AgentAnswerError, AgentBackend, AgentRunError
@@ -44,7 +45,6 @@ from atlas.output.design import DesignProfile
 from atlas.output.export import TARGET_SIZES, export_figures, older_charts
 from atlas.output.layout_check import check_layout
 from atlas.output.reports import atlas_profile, render_reports
-from atlas.output.svg import can_be_bypassed
 from atlas.project.brief import AtlasBrief, load_brief
 from atlas.project.content import AtlasContent, load_content, original_names
 from atlas.project.session import (
@@ -438,7 +438,8 @@ def _statements(spec: dict) -> int:
     """How much a valid blueprint says about failures and bypasses, wherever it says it.
 
     These are the ways to a stop in all charts, the omissions of these kinds, and each text on
-    how a node or a guarantee can be bypassed.
+    how a node or a guarantee can be bypassed. One that denies it does not count, so that the
+    author can correct it.
     """
     charts = [chart for _, chart in _flow_figures(spec)]
     notes = notes_from_blueprint(spec)
@@ -451,7 +452,8 @@ def _statements(spec: dict) -> int:
     if "nodes" in spec:
         bypasses += [node.bypass for node in architecture_from_blueprint(spec).nodes]
     omissions = [item for item in notes.omitted or () if item.kind in ("failure", "bypass")]
-    return exits + len(omissions) + sum(map(can_be_bypassed, bypasses))
+    stated = [text for text in bypasses if can_be_bypassed(text) and not denies_bypass(text)]
+    return exits + len(omissions) + len(stated)
 
 
 def _dropped(problem: str) -> dict:

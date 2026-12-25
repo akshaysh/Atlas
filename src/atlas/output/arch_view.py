@@ -34,6 +34,7 @@ from atlas.blueprint.spec import (
     ArchZone,
     FlowPath,
     architecture_from_blueprint,
+    can_be_bypassed,
 )
 from atlas.common.checks import as_object
 from atlas.common.text import counted, escape_text
@@ -42,7 +43,6 @@ from atlas.output.svg import (
     MIN_WIDTH,
     PATH_CSS,
     Swatch,
-    can_be_bypassed,
     diagram_panel,
     draw_arrow,
     draw_origin,
@@ -757,7 +757,10 @@ def architecture_legend(
         )
     if paths:
         styles = {_path_style(edge, paths) for edge in edges}
-        return swatches + path_swatches(styles, paths, has_open_head="async" in edge_kinds)
+        # Unlike a stop of the flow, such an arrow can also be a risk that nothing stops.
+        return swatches + path_swatches(
+            styles, paths, "Risk or failure", has_open_head="async" in edge_kinds
+        )
     for kind, (style, text) in _EDGE_STYLES.items():
         if kind in edge_kinds:
             if diagram.source == "automatic":

@@ -769,6 +769,26 @@ class TestNotes(RepoCase):
         self.spec["flow"]["nodes"][0]["actor"] = "person"  # a start asks for no approval
         self.assertEqual(self.rules(), [])
 
+    def test_unclear_bypass(self):
+        found = [("warning", "unclear-bypass")]
+        for node in (self.spec["nodes"][3], self.spec["flow"]["nodes"][1]):
+            before = node.get("bypass", "none")
+            for node["bypass"] in ("No automatic way, but --by is any name", "None automatic"):
+                self.assertEqual(self.rules(), found)
+            for node["bypass"] in ("none: this is no approval", "None.", "--force", "Notes: yes"):
+                self.assertEqual(self.rules(), [], node["bypass"])
+            node["bypass"] = before
+
+    def test_important_omissions(self):
+        self.spec["omitted"] = [
+            {"what": f"Part {n}", "reason": "Small", "important": True} for n in range(6)
+        ]
+        self.assertNotIn(("error", "schema"), self.rules())
+        self.spec["omitted"].append({"what": "One more", "reason": "Small", "important": True})
+        self.assertIn(("error", "schema"), self.rules())
+        self.spec["omitted"][-1]["important"] = "no"
+        self.assertIn(("error", "schema"), self.rules())
+
     def test_unknown_omission_node(self):
         self.omit(node="d")  # of the other diagram
         self.omit(flow_node="db")

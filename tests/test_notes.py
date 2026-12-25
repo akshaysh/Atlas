@@ -217,6 +217,36 @@ class TestFigures(Case):
             # The mark does not hide from the check that the title is cut off.
             self.assertIn("is cut off", str(check_layout(svg).issues))
 
+    def test_important_omissions_come_first(self):
+        spec = blueprint()
+        spec["omitted"] = [
+            {"what": f"Item {n}", "reason": "Small", "kind": "failure", "node": "core"}
+            for n in range(8)
+        ]
+        spec["omitted"].append(
+            {"what": "Clean-up", "reason": "Rare", "kind": "step", "node": "db", "important": True}
+        )
+        for target in TARGET_SIZES:
+            text = shown(self.figures(spec, target)[0])
+            self.assertIn("Clean-up: Rare", text)
+            self.assertLess(text.index("Clean-up"), text.index("Item 0"))
+        self.assertNotIn("Item 7", shown(self.figures(spec, "design-doc")[0]))
+        text = build_atlas(self.repo, arch_spec=spec)["report.md"]
+        self.assertIn("| step, important | Clean-up |", text)
+
+    def test_why_nothing_gets_around_a_check(self):
+        spec = blueprint()
+        spec["nodes"][1]["bypass"] = "None: only a <person> can do it"
+        svg = self.figures(spec, "design-doc")[0]
+        self.assertNotIn("Approval *", shown(svg))
+        self.assertNotIn("can do it", shown(svg))
+        self.assertNotIn("an be bypassed", shown(svg))
+        reports = build_atlas(self.repo, arch_spec=spec)
+        self.assertIn("<h3>Cannot be bypassed</h3>", reports["report.html"])
+        self.assertIn("Approval: only a &lt;person&gt; can do it", reports["report.html"])
+        table = reports["report.md"].partition("### Cannot be bypassed")[2]
+        self.assertIn("| Architecture | Approval | only a", table)
+
     def test_more_than_six(self):
         spec = blueprint(omitted=many(9), guarantees=[{"text": f"Rule{n}"} for n in range(7)])
         architecture, flow = self.texts(spec)

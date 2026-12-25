@@ -106,8 +106,9 @@ This prints one deterministic JSON object:
    - **`omitted`**: `[{"what": "...", "reason": "...", "kind": "bypass|failure|step|component|rule", "node": "<node_id>", "flow_node": "<flow_node_id>", "where": "src/app/config.py:41"}]`
      - Always give this list: whatever a reader would miss in the diagrams, with the reason. Only `what` and `reason` are needed. An empty list states that nothing is left out; never use it to silence a rule.
      - Each flow `step` must say how it fails: a second edge out of it with a `branch`, `loop`, or `stop`, or a detail chart that it `opens` with such an edge, or an omission with `"kind": "failure"` and its id as `"flow_node"`, or `"can_fail": false` only if the code shows that it cannot fail.
+     - Give `"important": true` to the at most 6 items that no reader may miss; a figure shows only the first 6.
      - Explain a box that stands for more than 30% of the code, or for the automatic area `Other`, with an omission that names it as `"node"`, or split it.
-   - **`bypass`** on each `GATE`/`REVIEW` node, and on each flow `step` or `decision` with `"actor": "person"`: how it can be skipped, such as the setting and its default, or `"none"` if the code has no way around it.
+   - **`bypass`** on each `GATE`/`REVIEW` node, and on each flow `step` or `decision` with `"actor": "person"`: how it can be skipped, such as the setting and its default, starting with what does it, or `"none"` (or `"none: <reason>"`) if the code has no way around it.
    - **`guarantees`**: `[{"text": "...", "bypass": "...", "where": "..."}]` — at most 12 rules that the code enforces; `bypass` is what turns the rule off.
    - **`written_by`**: `"agent"` when you write the blueprint.
    - `where` is an existing file of the repository, relative and with `/`, optionally with a line number. Name only files that you have read.

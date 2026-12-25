@@ -19,6 +19,8 @@ from atlas.blueprint.spec import (
     FlowchartDiagram,
     Guarantee,
     Omission,
+    bypass_reason,
+    can_be_bypassed,
     notes_from_blueprint,
 )
 from atlas.common.text import escape_text, text_width, wrap_text
@@ -30,7 +32,7 @@ from atlas.output.flow_view import (
     numbered_details,
 )
 from atlas.output.markdown import markdown_text, render_chart_mermaid
-from atlas.output.svg import Swatch, can_be_bypassed, num, path_name, paths_of
+from atlas.output.svg import Swatch, num, path_name, paths_of
 from atlas.project.content import Origin
 
 _AUTHORS = {"agent": "AI-written", "person": "Written by a person"}
@@ -53,6 +55,7 @@ class Section:
     bullet: str = "•"
     is_statement: bool = False  # one sentence about the section, not an item to count
     rank: int = 0  # where a figure has no room, sections of a lower rank are shortened first
+    in_figure: bool = True  # and not only in the reports
 
 
 @dataclass(frozen=True)
@@ -85,7 +88,7 @@ def architecture_notes(
         tuple(architecture_legend(diagram, paths_of(diagram, arch_spec))),
         "",
         _filled(
-            _bypasses((node.title, node.bypass) for node in diagram.nodes),
+            *_bypasses([(node.title, node.bypass) for node in diagram.nodes]),
             _left_out(notes, diagram, lambda o: bool(o.node) or not o.flow_node),
             Section("Guarantees", tuple(map(_guarantee, notes.guarantees))),
             Section("Import loop", tuple(", ".join(tangle) for tangle in loops)),
@@ -116,7 +119,7 @@ def flowchart_notes(
         tuple(flowchart_legend(diagram, paths_of(diagram, arch_spec))),
         "" if note_is_drawn(diagram) else diagram.note,
         _filled(
-            _bypasses((node.label, node.bypass) for node in diagram.nodes),
+            *_bypasses([(node.label, node.bypass) for node in diagram.nodes]),
             _left_out(notes, diagram, belongs),
         ),
         origin_line(diagram, notes, origin),
@@ -155,14 +158,20 @@ def _guarantee(rule: Guarantee) -> str:
     return f"{text}{'' if text.endswith(('.', '!', '?')) else '.'} Unless: {rule.bypass}"
 
 
-def _bypasses(nodes: Iterable[tuple[str, str]]) -> Section:
+def _bypasses(nodes: Sequence[tuple[str, str]]) -> tuple[Section, Section]:
     # The bullet is the mark that the titles of these nodes have in the drawing.
-    return Section(
+    can_be = Section(
         "Can be bypassed",
         tuple(_joined(title, bypass) for title, bypass in nodes if can_be_bypassed(bypass)),
         "*",
         rank=_BYPASS_RANK,
     )
+    cannot_be = Section(
+        "Cannot be bypassed",
+        tuple(_joined(title, why) for title, bypass in nodes if (why := bypass_reason(bypass))),
+        in_figure=False,
+    )
+    return can_be, cannot_be
 
 
 def _left_out(
@@ -182,7 +191,8 @@ def _left_out(
 
 
 def _sorted(omitted: Iterable[Omission]) -> list[Omission]:
-    return sorted(omitted, key=lambda omission: _FIRST_KINDS.get(omission.kind, 2))
+    """The important ones first, as a figure has no room for all."""
+    return sorted(omitted, key=lambda o: (not o.important, _FIRST_KINDS.get(o.kind, 2)))
 
 
 # -- Reports ---------------------------------------------------------------
@@ -222,29 +232,34 @@ def notes_markdown(
         lines += _table(
             "Left out",
             ("Kind", "What", "Reason", "Where"),
-            [(o.kind, o.what, o.reason, o.where) for o in _sorted(notes.omitted)],
+            [
+                (f"{o.kind}, important" if o.important else o.kind, o.what, o.reason, o.where)
+                for o in _sorted(notes.omitted)
+            ],
         )
     elif notes.omitted is not None:
         lines += ["", "The blueprint states that nothing is left out."]
     elif "blueprint" in (architecture.source, flow.source):
         lines += ["", "### Left out", "", _UNDECLARED]
     details = numbered_details(flow)
+    checks = [
+        *(("Architecture", node.title, node.bypass) for node in architecture.nodes),
+        *(("Flow", node.label, node.bypass) for node in flow.nodes),
+        *(
+            (f"Flow, chart {number}", node.label, node.bypass)
+            for number, detail in details
+            for node in detail.diagram.nodes
+        ),
+    ]
     lines += _table(
         "Can be bypassed",
         ("Diagram", "Node", "How"),
-        [
-            (name, title, bypass)
-            for name, nodes in (
-                ("Architecture", [(node.title, node.bypass) for node in architecture.nodes]),
-                ("Flow", [(node.label, node.bypass) for node in flow.nodes]),
-                *(
-                    (f"Flow, chart {number}", [(n.label, n.bypass) for n in detail.diagram.nodes])
-                    for number, detail in details
-                ),
-            )
-            for title, bypass in nodes
-            if can_be_bypassed(bypass)
-        ],
+        [check for check in checks if can_be_bypassed(check[2])],
+    )
+    lines += _table(
+        "Cannot be bypassed",
+        ("Diagram", "Node", "Why"),
+        [(name, title, why) for name, title, text in checks if (why := bypass_reason(text))],
     )
     lines += _table(
         "Guarantees",
@@ -335,7 +350,7 @@ def draw_notes(notes: DiagramNotes, width: float, at_most: float | None = None) 
     What is left out then is counted, and in the report. Without any item left, it is as low
     as it can be, even if that is still too high.
     """
-    sections = list(notes.sections)
+    sections = [section for section in notes.sections if section.in_figure]
     if notes.note:
         sections.append(Section("Note", (notes.note,), ""))
     inner = width - 2 * _SIDE
