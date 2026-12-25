@@ -9,19 +9,23 @@ Blueprints, names and roles come from the analyzed repository and are therefore
 untrusted: each text is escaped where it is written into the markup, and a kind only ever
 selects one of the styles that are known here.
 
-No line needs a search for its way. The gap before each column has a lane for every line
-that turns in it and, right of the lanes, room for the labels. A line between two columns
-that are not neighbours passes below all of them on a track of its own. A line back to an
-earlier column leaves on the left and arrives on the right, so it never wraps around a box.
+The gap before each column has a lane for every line that turns in it and, right of the lanes,
+room for the labels. A line between two columns that are not neighbours passes below all of
+them on a track of its own. A line back to an earlier column leaves on the left and arrives on
+the right, so it never wraps around a box. Where lines cross, some of those long ones pass over
+the columns instead, or turn beside their own column, if that leaves fewer crossings.
 """
 
 from __future__ import annotations
 
 import html
+import math
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from itertools import combinations, pairwise
 
 from atlas.analysis.models import Module, RepoGraph
 from atlas.analysis.system_map import _ENTRY_POINTS, SystemMap, _is_test
@@ -38,6 +42,7 @@ from atlas.blueprint.spec import (
 )
 from atlas.common.checks import as_object
 from atlas.common.text import counted, escape_text
+from atlas.output.geometry import crossings
 from atlas.output.svg import (
     BYPASS_MARK,
     MIN_WIDTH,
@@ -344,6 +349,8 @@ _ZONE_SIDE, _ZONE_TOP, _ZONE_BOTTOM = 16, 32, 16
 _PORT_GAP = 20  # between two lines at one side of a node, so that their pills fit
 _NUDGE = 8
 _LANE = 12
+_BEFORE_TRACKS = 24  # between the boxes and the nearest line that goes around them
+_MAX_TRIES = 600  # to find ways with fewer crossings, of a few milliseconds each
 _BEFORE_LANES, _AFTER_PILLS = 28, 32
 _MIN_GAP = 88
 _PILL_TEXT = 144
@@ -374,12 +381,19 @@ class _Route:
     upright: int | None = None  # offset from the center, if it links two boxes of a stack
     start: float = 0  # y where it leaves
     end: float = 0  # y where it arrives
-    track: float | None = None  # y below the columns, if it has to go around them
+    number: int = 0  # of the edge
+    beside: bool = False  # it goes to a box of its own column in the gap before that
+    above: bool = False  # it goes around over the columns, and not below them
+    track: float | None = None  # y over or below the columns, if it has to go around them
     lanes: dict[int, float] = field(default_factory=dict)  # gap to x
 
     @property
     def around(self) -> bool:
-        return abs(self.target.column - self.source.column) != 1
+        return (
+            self.upright is None
+            and not self.beside
+            and abs(self.target.column - self.source.column) != 1
+        )
 
     @property
     def back(self) -> bool:
@@ -391,7 +405,10 @@ class _Route:
         return (self.target, self.source) if self.back else (self.source, self.target)
 
     def heights(self, gap: int) -> tuple[float | None, float | None]:
-        """The y at the box on the left of a gap and at the one on its right, if any."""
+        """The y at the box on the left of a gap and at the one on its right, if any.
+
+        Not for a line beside its column, which has two on the right.
+        """
         left, right = self.ends
         out, into = (self.end, self.start) if self.back else (self.start, self.end)
         return (out if left.column + 1 == gap else None, into if right.column == gap else None)
@@ -455,7 +472,81 @@ class _Layout:
     frames: list[tuple[str, float, float, float, float]]  # label, x, y, width, height
 
 
+@dataclass(frozen=True)
+class _Ways:
+    """What is free to choose for lines that do not lead to the next column, by edge number."""
+
+    order: tuple[int, ...]  # of those that go around, the nearest to the boxes first
+    above: frozenset[int] = frozenset()
+    beside: frozenset[int] = frozenset()
+
+
 def _place(diagram: ArchitectureDiagram) -> _Layout:
+    return _placed(diagram, _best_ways(diagram))
+
+
+@lru_cache(maxsize=32)
+def _best_ways(diagram: ArchitectureDiagram) -> _Ways:
+    """The ways with the fewest crossings that small changes lead to.
+
+    The boxes stay where the author put them. Without fewer crossings, nothing changes: all
+    lines go around below the boxes, in the order of the edges.
+    """
+    best = first = _Ways(tuple(range(len(diagram.edges))))
+    layout = _placed(diagram, first)
+    lowest = before = _tangle(layout)
+    tries = 0
+    improved = lowest[:2] > (0, 0)
+    while improved and tries < _MAX_TRIES:
+        improved = False
+        for ways in _changes(best, layout.routes):
+            tries += 1
+            changed = _placed(diagram, ways)
+            tangle = _tangle(changed)
+            if tangle < lowest:
+                best, lowest, layout, improved = ways, tangle, changed, True
+                break
+            if tries >= _MAX_TRIES:
+                break
+    return best if lowest[:2] < before[:2] else first
+
+
+def _changes(ways: _Ways, routes: list[_Route]) -> Iterator[_Ways]:
+    free = [r for r in routes if r.around or r.beside]
+    for route in free:
+        if route.source.column == route.target.column:
+            yield replace(ways, beside=ways.beside ^ {route.number})
+        if route.around:
+            yield replace(ways, above=ways.above ^ {route.number})
+    for one, other in combinations((r.number for r in free if r.around), 2):
+        swap = {one: other, other: one}
+        yield replace(ways, order=tuple(swap.get(number, number) for number in ways.order))
+
+
+def _tangle(layout: _Layout) -> tuple[int, int, float]:
+    """How often lines run on top of each other and cross, and how long they are together."""
+    ways = [_way(route) for route in layout.routes]
+    pairs = list(combinations(ways, 2))
+    return (
+        sum(_share_a_part(one, other) for one, other in pairs),
+        sum(crossings(one, other) for one, other in pairs),
+        round(sum(math.dist(a, b) for way in ways for a, b in pairwise(way)), 1),
+    )
+
+
+def _share_a_part(one: list[tuple[float, float]], other: list[tuple[float, float]]) -> bool:
+    """Whether two lines of level and upright parts run on top of each other."""
+    return any(
+        a[axis] == b[axis] == c[axis] == d[axis]
+        and min(max(a[1 - axis], b[1 - axis]), max(c[1 - axis], d[1 - axis]))
+        > max(min(a[1 - axis], b[1 - axis]), min(c[1 - axis], d[1 - axis]))
+        for a, b in pairwise(one)
+        for c, d in pairwise(other)
+        for axis in (0, 1)
+    )
+
+
+def _placed(diagram: ArchitectureDiagram, ways: _Ways) -> _Layout:
     columns = _columns(diagram)
     boxes = {node.id: _Box(node, columns[node.id]) for node in diagram.nodes}
     count = max(columns.values()) + 1
@@ -464,7 +555,7 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
     stacks: dict[tuple[str, int], list[_Box]] = defaultdict(list)
     for box in boxes.values():
         stacks[box.node.zone, box.column].append(box)
-    routes = _routes(diagram, boxes, stacks)
+    routes = _routes(diagram, boxes, stacks, ways)
     for box in boxes.values():
         ports = max(len(box.left), len(box.right))
         box.height = max(_NODE_HEIGHT, ports * _PORT_GAP + 16)
@@ -473,6 +564,21 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
         frozenset((r.source.node.id, r.target.node.id)) for r in routes if r.upright is not None
     }
     frames, height = _stack(stacks, linked, count)
+    around = sorted((r for r in routes if r.around), key=lambda r: ways.order.index(r.number))
+    over = [route for route in around if route.above]
+    below = [route for route in around if not route.above]
+    if over:
+        down = _BEFORE_TRACKS + (len(over) - 1) * _LANE
+        for box in boxes.values():
+            box.y += down
+        frames = [(zone, top + down, bottom + down) for zone, top, bottom in frames]
+        height += down
+    for index, route in enumerate(reversed(over)):
+        route.track = _MARGIN + index * _LANE
+    for index, route in enumerate(below):
+        route.track = height + _BEFORE_TRACKS + index * _LANE
+    if below:
+        height += _BEFORE_TRACKS + (len(below) - 1) * _LANE
     _set_ports(boxes.values())
 
     # A gap before each column, and one after the last.
@@ -480,14 +586,10 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
     for route in routes:
         if route.upright is None:
             left, right = route.ends
-            turning[left.column + 1].append(route)
-            if route.around:
+            if not route.beside:
+                turning[left.column + 1].append(route)
+            if route.around or route.beside:
                 turning[right.column].append(route)
-    around = [route for route in routes if route.upright is None and route.around]
-    for index, route in enumerate(around):
-        route.track = height + 24 + index * _LANE
-    if around and around[-1].track is not None:
-        height = around[-1].track
 
     x: float = _MARGIN
     for gap, lines in enumerate(turning):
@@ -521,12 +623,15 @@ def _place(diagram: ArchitectureDiagram) -> _Layout:
 
 
 def _routes(
-    diagram: ArchitectureDiagram, boxes: dict[str, _Box], stacks: dict[tuple[str, int], list[_Box]]
+    diagram: ArchitectureDiagram,
+    boxes: dict[str, _Box],
+    stacks: dict[tuple[str, int], list[_Box]],
+    ways: _Ways,
 ) -> list[_Route]:
     routes = []
     upright: Counter[frozenset[str]] = Counter()
     pairs = Counter(frozenset((edge.source, edge.target)) for edge in diagram.edges)
-    for edge in diagram.edges:
+    for number, edge in enumerate(diagram.edges):
         if edge.source not in boxes or edge.target not in boxes or edge.source == edge.target:
             continue
         source, target = boxes[edge.source], boxes[edge.target]
@@ -541,11 +646,13 @@ def _routes(
             offset = 0 if single else (-_PAIR_OFFSET, _PAIR_OFFSET)[upright[pair]]
             upright[pair] += 1
             label = fit_mono(edge.label, _PILL_TEXT if single else _PAIR_TEXT)
-            routes.append(_Route(edge, source, target, label, offset))
+            routes.append(_Route(edge, source, target, label, offset, number=number))
             continue
-        route = _Route(edge, source, target, fit_mono(edge.label, _PILL_TEXT))
+        route = _Route(edge, source, target, fit_mono(edge.label, _PILL_TEXT), number=number)
+        route.beside = number in ways.beside
+        route.above = number in ways.above
         left, right = route.ends
-        left.right.append(route)
+        (left.left if route.beside else left.right).append(route)
         right.left.append(route)
         routes.append(route)
     return routes
@@ -615,15 +722,33 @@ def _stack(
 def _set_ports(boxes: Iterable[_Box]) -> None:
     """Spread the lines at each side of a box in the order of where they lead."""
     for box in boxes:
-        box.left.sort(key=lambda r: (r.around, r.ends[0].center))
-        box.right.sort(key=lambda r: (r.around, r.ends[1].center))
-        for side, back_leaves in ((box.left, True), (box.right, False)):
+        for side, is_right in ((box.left, False), (box.right, True)):
+            side.sort(key=lambda route: _port_order(box, route, is_right))
             for index, route in enumerate(side):
                 y = box.center + (index - (len(side) - 1) / 2) * _PORT_GAP
-                if route.back == back_leaves:
+                if route.source is box:
                     route.start = y
                 else:
                     route.end = y
+
+
+def _port_order(box: _Box, route: _Route, is_right: bool) -> tuple[float, ...]:
+    """What to sort the lines at one side of ``box`` by, from top to bottom.
+
+    Over the columns, up beside this one, to the next column, down beside it, below them all.
+    In each group, lines that turn the same way are nested in each other.
+    """
+    if route.beside:
+        other = route.target if route.source is box else route.source
+        way = -1 if other.center < box.center else 1
+        return (2 + way, -way * abs(other.center - box.center), -way * route.number)
+    left, right = route.ends
+    if route.track is None:
+        return (2, (right if is_right else left).center)
+    if left.column + 1 < right.column:
+        return (0, 1, route.track) if route.above else (4, 0, route.track)
+    # It turns back below or over its own column.
+    return (0, 0, -route.track) if route.above else (4, 1, -route.track)
 
 
 def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
@@ -635,12 +760,14 @@ def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
     """
 
     def on_left(route: _Route) -> float | None:
-        return route.heights(gap)[0]
+        return None if route.beside else route.heights(gap)[0]
 
-    def on_right(route: _Route) -> float | None:
-        return route.heights(gap)[1]
+    def on_right(route: _Route) -> tuple[float | None, ...]:
+        return (route.start, route.end) if route.beside else route.heights(gap)[1:]
 
     def key(route: _Route) -> tuple:
+        if route.beside:  # nearest to its column, and the shortest most of all
+            return (2, -abs(route.end - route.start))
         # From left to right, whichever way the arrow points. Lines down: the lowest turns
         # first. Lines up: the highest does.
         pts = [route.track if y is None else y for y in route.heights(gap)]
@@ -655,8 +782,11 @@ def _lane_order(gap: int, routes: list[_Route]) -> list[_Route]:
         free = [
             route
             for route in waiting
-            if on_right(route) is None
-            or not any(on_left(other) == on_right(route) for other in waiting if other is not route)
+            if not any(
+                on_left(other) in on_right(route)
+                for other in waiting
+                if other is not route and on_left(other) is not None
+            )
         ]
         if free:
             ordered.append(free[0])
@@ -842,6 +972,14 @@ def _way(route: _Route) -> list[tuple[float, float]]:
         return [
             (x, source.y + source.height if down else source.y),
             (x, target.y if down else target.y + target.height),
+        ]
+    if route.beside:
+        x = route.lanes[source.column]
+        return [
+            (source.x, route.start),
+            (x, route.start),
+            (x, route.end),
+            (target.x, route.end),
         ]
     left, right = route.ends
     out, into = (left.x + _NODE_WIDTH, left.column + 1), (right.x, right.column)

@@ -400,9 +400,11 @@ class TestCrossings(LayoutCase):
         report = self.check(svg(*ends, *touching, along, attributes='aria-label="Flowchart"'))
         self.assertEqual([count.crossings for count in report.lines], [0])
 
-    def test_the_architecture_only_has_the_number(self):
-        report = self.check(self.grid(3, "Architecture"))
-        self.assertTrue(report.strict_valid)
+    def test_the_architecture_has_a_hint_of_its_own(self):
+        report = self.check(self.grid(3, "Architecture"), ("many-crossings", "Architecture"))
+        self.assertIn("neighbouring columns", report.issues[0].message)
+        self.assertIn("never drop a failure", report.issues[0].message)
+        self.assertNotIn("detail chart", report.issues[0].message)
         self.assertEqual(
             report.to_dict()["lines"], [{"diagram": "Architecture", "arrows": 6, "crossings": 9}]
         )

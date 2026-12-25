@@ -32,6 +32,7 @@ from atlas.output import arch_view, flow_view
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
 from atlas.output.design import BUILTIN_PRESETS, BrandMeta, load_profile
 from atlas.output.flow_view import build_flowchart, render_flowchart_panel
+from atlas.output.layout_check import check_layout
 from atlas.output.style_lint import lint_artifact
 from tests.helpers import Page, TempDirCase, make_reparse_point
 
@@ -440,6 +441,60 @@ class ArchitectureTests(PanelTestCase):
             for r in layout.routes
         ]
         check_lines(self, [], lines)
+
+    def tangle(self, diagram):
+        """Shared parts and crossings of the plain way around, and of what is drawn."""
+        plain = arch_view._placed(diagram, arch_view._Ways(tuple(range(len(diagram.edges)))))
+        drawn = arch_view._place(diagram)
+        return plain, drawn, arch_view._tangle(plain)[:2], arch_view._tangle(drawn)[:2]
+
+    def test_verdicts_to_the_box_above_turn_beside_the_column(self):
+        nodes = tuple(
+            ArchNode(name, name, column=column)
+            for name, column in (("cli", 0), ("core", 1), ("gate", 1), ("db", 2))
+        )
+        verdicts = tuple(ArchEdge("gate", "core", label) for label in ("PASS", "FIX", "ASK", "NO"))
+        edges = (ArchEdge("core", "gate"), *verdicts, ArchEdge("cli", "core"))
+        diagram = ArchitectureDiagram(nodes, (*edges, ArchEdge("core", "db")), ())
+        _, layout, before, after = self.tangle(diagram)
+        self.assertGreater(before[1], 0)
+        self.assertEqual(after, (0, 0))
+        beside = [route for route in layout.routes if route.beside]
+        self.assertEqual([route.label for route in beside], ["FIX", "ASK", "NO"])
+        for route in beside:
+            self.assertTrue(all(x <= route.source.x for x, _ in arch_view._way(route)))
+
+    def test_fewer_crossings_and_the_boxes_stay(self):
+        rng = random.Random(8)
+        improved = above = 0
+        for case in range(25):
+            names = [f"n{i}" for i in range(9)]
+            nodes = tuple(ArchNode(n, n, column=i // 3) for i, n in enumerate(names))
+            edges = tuple(ArchEdge(*rng.sample(names, 2), f"e{i}") for i in range(14))
+            diagram = ArchitectureDiagram(nodes, edges, ())
+            plain, layout, before, after = self.tangle(diagram)
+            with self.subTest(case):
+                self.assertLessEqual(after, before)
+                improved += after < before
+                above += any(route.above for route in layout.routes)
+                self.assertEqual(
+                    [
+                        [b.node.id for b in sorted(p.boxes, key=lambda b: (b.column, b.y))]
+                        for p in (plain, layout)
+                    ],
+                    [names, names],
+                )
+                ways = [arch_view._way(route) for route in layout.routes]
+                self.assertEqual(len(ways), len(edges))
+                for x, y in (point for way in ways for point in way):
+                    self.assertTrue(0 < x < layout.width and 0 < y < layout.height)
+                panel = render_architecture_panel(diagram)
+                self.check_panel(panel)
+                self.assertEqual(panel, render_architecture_panel(diagram))
+                rules = {issue.rule for issue in check_layout(panel).issues}
+                self.assertLessEqual(rules, {"many-crossings", "small-text"})
+        self.assertGreater(improved, 12)
+        self.assertGreater(above, 5)
 
     def test_labels_of_sixteen_characters_are_whole(self):
         labels = ("DIFF + MCP READ", "SIXTEEN LETTERS!")

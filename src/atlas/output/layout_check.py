@@ -9,7 +9,6 @@ texts are the estimates that the diagrams are laid out with, see ``common.text``
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from itertools import combinations, pairwise
@@ -29,7 +28,6 @@ _PADDING = 4.0  # between a text and the outline around it
 _HEAD_REACH = 24.0  # from the end of a line to the tip of its arrowhead, at most
 _MIN_TEXT = 7.5  # pixels, below which a text cannot be read
 _SHOWN_WIDTH = 1600  # pixels, that a page or a screen has for a figure
-_FLOW = re.compile(r"Flow|Chart \d+:.*", re.DOTALL)  # the names of the charts of a flow
 _MOVE = (
     "move a path into a detail chart of the flow, but never drop a failure, an approval, "
     "a bypass or a write for it"
@@ -400,15 +398,26 @@ def _crossings(diagram: Diagram) -> int:
 
 
 def _many_crossings(count: LineCount | None) -> Iterator[LayoutIssue]:
-    if count is None or not _FLOW.fullmatch(count.diagram) or count.crossings <= count.arrows:
+    if count is None or count.crossings <= count.arrows:
         return
+    is_architecture = count.diagram == "Architecture"
+    move = (
+        "put boxes that exchange the most in neighbouring columns, and join edges that say the "
+        "same, but never drop a failure, an approval, a bypass or a write, or join two outcomes"
+        if is_architecture
+        else _MOVE
+    )
     yield LayoutIssue(
         count.diagram,
         "many-crossings",
         "warning",
         count.diagram,
         f"{count.arrows} arrows cross each other {count.crossings} times, more than once per "
-        f"arrow; {_MOVE}",
-        "give the steps whose arrows cross the most a chart of their own, and list steps that "
-        "follow each other one after the other",
+        f"arrow; {move}",
+        (
+            "move the details of single steps into the flow"
+            if is_architecture
+            else "give the steps whose arrows cross the most a chart of their own, and list steps "
+            "that follow each other one after the other"
+        ),
     )

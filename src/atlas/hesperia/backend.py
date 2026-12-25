@@ -136,7 +136,8 @@ The last answer was refused for the errors and warnings in "validation_feedback"
 them from the facts in the code, and keep the rest of "previous_spec", if there is one. Do not \
 make up a reason, a bypass or a "can_fail" to pass a check: read the code first. For \
 small-text, many-crossings and crowded-flow, move a path into a detail chart, and for small-text \
-in architecture.svg use fewer columns or shorter edge labels; an answer that drops \
+in architecture.svg use fewer columns or shorter edge labels, and for many-crossings there put \
+boxes that exchange the most in neighbouring columns; an answer that drops \
 failures or bypasses instead is not used. What is listed as "advice" is no reason for a refusal.
 """
 _REVISE = """

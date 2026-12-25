@@ -81,7 +81,7 @@ Common errors and how to fix them. For any other message of `validate-arch`, see
 
 **Resolution:**
 - Move a path into a [detail chart](file-formats.md#detail-charts) that a step of the main chart `opens`. About 8 to 14 boxes in the main chart are easy to read, and at most 8 on a slide.
-- For `architecture.svg`, move single steps into the `flow`, and use fewer columns or shorter labels of edges. A figure for `design-doc` is 1200 px wide, which is often too narrow for 5 columns: put a caller in the column of its entry point.
+- For `architecture.svg`, move single steps into the `flow`, and use fewer columns or shorter labels of edges. A figure for `design-doc` is 1200 px wide, which is often too narrow for 5 columns: put a caller in the column of its entry point. If its arrows cross too often, put boxes that exchange the most in neighbouring columns, and join arrows that say the same.
 - **Never drop** a failure, an approval, a bypass or a write to get rid of the warning. Move it into a detail chart, or list it in [`omitted`](file-formats.md#what-is-left-out).
 - `atlas agent` tries this by itself in its repair rounds. If the notice stays, run it again with `--feedback "Move the repair path into a detail chart"`, or allow more rounds with `max_repair_rounds` in `.atlas-agent.json`.
 
