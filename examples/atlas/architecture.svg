@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="284" viewBox="-0 -0.122 2063 488.243" role="img" aria-label="Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="807" viewBox="-0 -0.126 1633 1098.193" role="img" aria-label="Architecture">
 <style>
 .canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
 .canvas-card .d-title { font-size: 15px; font-weight: 600; }
 .canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
 .canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
-.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; stroke-width: 1.25; }
-.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; stroke-width: 2; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; }
 .canvas-card .d-focal text { fill: #14202a; }
 .canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
-.canvas-card .d-line { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; }
 .canvas-card .d-head { fill: #8c6a33; }
 .canvas-card .d-strong .d-line { stroke-width: 2.25; }
 .canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
@@ -16,46 +16,136 @@
 .canvas-card .d-change .d-head { fill: #2c6a70; }
 .canvas-card .d-danger .d-line { stroke: #883e35; }
 .canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .d-line { stroke-width: 1.5; }
+.canvas-card .d-box { stroke-width: 1.25; }
 .canvas-card .a-zone { fill: #e8e5da; stroke: #7d7663; stroke-width: 1; stroke-dasharray: 3 4; }
 .canvas-card .a-zone-label { font: 600 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; letter-spacing: 0.08em; fill: #4f5a5e; }
 .canvas-card .a-badge { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
 .canvas-card .a-entry .d-box { stroke: #14202a; }
 .canvas-card .a-store .d-box { fill: #e8e5da; stroke: #8c6a33; }
 .canvas-card .a-external .d-box { fill: #f2f0e8; stroke: #8c6a33; stroke-dasharray: 5 4; }
+.canvas-card .d-open-head { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-origin { fill: #8c6a33; }
+.canvas-card .d-origin.d-danger { fill: #883e35; }
+.canvas-card .d-path-1 .d-line { stroke: #14202a; }
+.canvas-card .d-path-1 .d-head { fill: #14202a; }
+.canvas-card .d-path-1 .d-open-head { stroke: #14202a; }
+.canvas-card .d-origin.d-path-1, .canvas-card .d-strip.d-path-1 { fill: #14202a; }
+.canvas-card .d-path-2 .d-line { stroke: #a87400; stroke-dasharray: 8 5; }
+.canvas-card .d-path-2 .d-head { fill: #a87400; }
+.canvas-card .d-path-2 .d-open-head { stroke: #a87400; }
+.canvas-card .d-origin.d-path-2, .canvas-card .d-strip.d-path-2 { fill: #a87400; }
+.canvas-card .d-path-3 .d-line { stroke: #2a78d6; stroke-dasharray: 0.1 4.5; stroke-linecap: round; }
+.canvas-card .d-path-3 .d-head { fill: #2a78d6; }
+.canvas-card .d-path-3 .d-open-head { stroke: #2a78d6; }
+.canvas-card .d-origin.d-path-3, .canvas-card .d-strip.d-path-3 { fill: #2a78d6; }
+.canvas-card .d-path-4 .d-line { stroke: #6b2fa0; stroke-dasharray: 11 4 2 4; }
+.canvas-card .d-path-4 .d-head { fill: #6b2fa0; }
+.canvas-card .d-path-4 .d-open-head { stroke: #6b2fa0; }
+.canvas-card .d-origin.d-path-4, .canvas-card .d-strip.d-path-4 { fill: #6b2fa0; }
+.canvas-card .n-text { font-size: 12px; }
+.canvas-card .n-label { font-size: 12px; font-weight: 600; }
+.canvas-card .n-muted { fill: #4f5a5e; }
+.canvas-card .n-frame { fill: none; stroke: #7d7663; stroke-width: 1; }
 </style>
-<rect x="-0" y="-0.122" width="2063" height="488.243" fill="#f2f0e8"/>
-<rect class="a-zone" x="24" y="96" width="682" height="248" rx="4"/><text class="a-zone-label" x="40" y="116">CALLERS &amp; ENTRY</text>
-<rect class="a-zone" x="882" y="44" width="240" height="352" rx="4"/><text class="a-zone-label" x="898" y="64">FACTS &amp; AGENT</text>
-<rect class="a-zone" x="1384" y="40" width="240" height="360" rx="4"/><text class="a-zone-label" x="1400" y="60">CHECK &amp; DRAW</text>
-<rect class="a-zone" x="1799" y="40" width="240" height="360" rx="4"/><text class="a-zone-label" x="1815" y="60">RESULTS &amp; MODELS</text>
-<g class="d-primary"><title>From CLI user to Command line: command</title><path class="d-line" d="M248 162L474 162"/><path class="d-head" d="M482 162L474 158L474 166z"/><rect class="d-pill" x="394" y="154" width="60" height="16" rx="8"/><text class="d-mono" x="424" y="166" text-anchor="middle">command</text></g>
-<g class="d-dashed"><title>From Command line to CLI user: status + paths</title><path class="d-line" d="M482 182L256 182"/><path class="d-head" d="M248 182L256 186L256 178z"/><rect class="d-pill" x="348" y="174" width="106" height="16" rx="8"/><text class="d-mono" x="401" y="186" text-anchor="middle">status + paths</text></g>
-<g class="d-primary"><title>From AgentCore caller to Hosted handler: payload</title><path class="d-line" d="M248 274L474 274"/><path class="d-head" d="M482 274L474 270L474 278z"/><rect class="d-pill" x="394" y="266" width="60" height="16" rx="8"/><text class="d-mono" x="424" y="278" text-anchor="middle">payload</text></g>
-<g class="d-dashed"><title>From Hosted handler to AgentCore caller: state + artifacts</title><path class="d-line" d="M482 294L256 294"/><path class="d-head" d="M248 294L256 298L256 290z"/><rect class="d-pill" x="328" y="286" width="126" height="16" rx="8"/><text class="d-mono" x="391" y="298" text-anchor="middle">state + artifacts</text></g>
-<g class="d-primary"><title>From Command line to Agent runner: agent command</title><path class="d-line" d="M690 162L718 162L718 144L890 144"/><path class="d-head" d="M898 144L890 140L890 148z"/><rect class="d-pill" x="771" y="136" width="99" height="16" rx="8"/><text class="d-mono" x="820.5" y="148" text-anchor="middle">agent command</text></g>
-<g class="d-primary"><title>From Hosted handler to Agent runner: run_atlas_agent</title><path class="d-line" d="M690 284L730 284L730 164L890 164"/><path class="d-head" d="M898 164L890 160L890 168z"/><rect class="d-pill" x="758" y="156" width="112" height="16" rx="8"/><text class="d-mono" x="814" y="168" text-anchor="middle">run_atlas_agent</text></g>
-<g class="d-primary"><title>From Agent runner to Static analysis: get_context</title><path class="d-line" d="M1002 232L1002 284"/><path class="d-head" d="M1002 292L998 284L1006 284z"/><rect class="d-pill" x="959" y="250" width="86" height="16" rx="8"/><text class="d-mono" x="1002" y="262" text-anchor="middle">get_context</text></g>
-<g class="d-primary"><title>From Agent runner to Agent backends: context + brief</title><path class="d-line" d="M1106 94L1230 94L1230 106L1392 106"/><path class="d-head" d="M1400 106L1392 102L1392 110z"/><rect class="d-pill" x="1260" y="98" width="112" height="16" rx="8"/><text class="d-mono" x="1316" y="110" text-anchor="middle">context + brief</text></g>
-<g class="d-dashed"><title>From Agent backends to Agent runner: blueprint</title><path class="d-line" d="M1400 126L1218 126L1218 114L1114 114"/><path class="d-head" d="M1106 114L1114 118L1114 110z"/><rect class="d-pill" x="1299" y="118" width="73" height="16" rx="8"/><text class="d-mono" x="1335.5" y="130" text-anchor="middle">blueprint</text></g>
-<g class="d-primary"><title>From Agent backends to Model services: prompt</title><path class="d-line" d="M1608 106L1807 106"/><path class="d-head" d="M1815 106L1807 102L1807 110z"/><rect class="d-pill" x="1734" y="98" width="53" height="16" rx="8"/><text class="d-mono" x="1760.5" y="110" text-anchor="middle">prompt</text></g>
-<g class="d-dashed"><title>From Model services to Agent backends: JSON answer</title><path class="d-line" d="M1815 126L1616 126"/><path class="d-head" d="M1608 126L1616 130L1616 122z"/><rect class="d-pill" x="1701" y="118" width="86" height="16" rx="8"/><text class="d-mono" x="1744" y="130" text-anchor="middle">JSON answer</text></g>
-<g class="d-primary"><title>From Agent runner to Checks: spec + artifacts</title><path class="d-line" d="M1106 134L1206 134L1206 218L1392 218"/><path class="d-head" d="M1400 218L1392 214L1392 222z"/><rect class="d-pill" x="1253" y="210" width="119" height="16" rx="8"/><text class="d-mono" x="1312.5" y="222" text-anchor="middle">spec + artifacts</text></g>
-<g class="d-danger"><title>From Checks to Agent runner: PASS / REJECTED</title><path class="d-line" d="M1400 238L1194 238L1194 154L1114 154"/><path class="d-head" d="M1106 154L1114 158L1114 150z"/><rect class="d-pill" x="1260" y="230" width="112" height="16" rx="8"/><text class="d-mono" x="1316" y="242" text-anchor="middle">PASS / REJECTED</text></g>
-<g class="d-primary"><title>From Agent runner to Rendering: checked blueprint</title><path class="d-line" d="M1106 174L1182 174L1182 320L1392 320"/><path class="d-head" d="M1400 320L1392 316L1392 324z"/><rect class="d-pill" x="1246" y="312" width="126" height="16" rx="8"/><text class="d-mono" x="1309" y="324" text-anchor="middle">checked blueprint</text></g>
-<g class="d-dashed"><title>From Rendering to Static analysis: analyze_repo</title><path class="d-line" d="M1400 340L1146 340L1146 336L1114 336"/><path class="d-head" d="M1106 336L1114 340L1114 332z"/><rect class="d-pill" x="1279" y="332" width="93" height="16" rx="8"/><text class="d-mono" x="1325.5" y="344" text-anchor="middle">analyze_repo</text></g>
-<g class="d-dashed"><title>From Command line to Rendering: analyze command</title><path class="d-line" d="M690 182L742 182L742 424L1134 424L1134 360L1392 360"/><path class="d-head" d="M1400 360L1392 356L1392 364z"/><rect class="d-pill" x="1260" y="352" width="112" height="16" rx="8"/><text class="d-mono" x="1316" y="364" text-anchor="middle">analyze command</text></g>
-<g class="d-change"><title>From Agent runner to Session file: save revision</title><path class="d-line" d="M1106 194L1170 194L1170 436L1660 436L1660 228L1807 228"/><path class="d-head" d="M1815 228L1807 224L1807 232z"/><rect class="d-pill" x="1688" y="220" width="99" height="16" rx="8"/><text class="d-mono" x="1737.5" y="232" text-anchor="middle">save revision</text></g>
-<g class="d-primary"><title>From Agent runner to Publishers: artifacts</title><path class="d-line" d="M1106 214L1158 214L1158 448L1672 448L1672 340L1807 340"/><path class="d-head" d="M1815 340L1807 336L1807 344z"/><rect class="d-pill" x="1714" y="332" width="73" height="16" rx="8"/><text class="d-mono" x="1750.5" y="344" text-anchor="middle">artifacts</text></g>
-<g class="a-external"><title>CLI user: Runs atlas commands</title><rect class="d-box" x="40" y="128" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="140" width="33" height="16" rx="2"/><text class="d-mono" x="70.5" y="152" text-anchor="middle">EXT</text><text class="d-title" x="54" y="179">CLI user</text><text class="d-sub" x="54" y="199">Runs atlas commands</text></g>
-<g class="a-external"><title>AgentCore caller: Invokes the hosted handler</title><rect class="d-box" x="40" y="240" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="252" width="33" height="16" rx="2"/><text class="d-mono" x="70.5" y="264" text-anchor="middle">EXT</text><text class="d-title" x="54" y="291">AgentCore caller</text><text class="d-sub" x="54" y="311">Invokes the hosted handler</text></g>
-<g class="a-entry"><title>Command line: cli.main and subcommands</title><rect class="d-box" x="482" y="128" width="208" height="88" rx="4"/><rect class="a-badge" x="496" y="140" width="47" height="16" rx="2"/><text class="d-mono" x="519.5" y="152" text-anchor="middle">ENTRY</text><text class="d-mono" x="676" y="152" text-anchor="end">01</text><text class="d-title" x="496" y="179">Command line</text><text class="d-sub" x="496" y="199">cli.main and subcommands</text></g>
-<g class="a-entry"><title>Hosted handler: agentcore_handler</title><rect class="d-box" x="482" y="240" width="208" height="88" rx="4"/><rect class="a-badge" x="496" y="252" width="47" height="16" rx="2"/><text class="d-mono" x="519.5" y="264" text-anchor="middle">ENTRY</text><text class="d-mono" x="676" y="264" text-anchor="end">01</text><text class="d-title" x="496" y="291">Hosted handler</text><text class="d-sub" x="496" y="311">agentcore_handler</text></g>
-<g class="d-focal"><title>Agent runner: run_atlas_agent</title><rect class="d-box" x="898" y="76" width="208" height="156" rx="4"/><rect class="a-badge" x="912" y="122" width="40" height="16" rx="2"/><text class="d-mono" x="932" y="134" text-anchor="middle">CORE</text><text class="d-mono" x="1092" y="134" text-anchor="end">02</text><text class="d-title" x="912" y="161">Agent runner</text><text class="d-sub" x="912" y="181">run_atlas_agent</text></g>
-<g class="a-service"><title>Static analysis: Graph, map and context</title><rect class="d-box" x="898" y="292" width="208" height="88" rx="4"/><rect class="a-badge" x="912" y="304" width="33" height="16" rx="2"/><text class="d-mono" x="928.5" y="316" text-anchor="middle">SVC</text><text class="d-mono" x="1092" y="316" text-anchor="end">03</text><text class="d-title" x="912" y="343">Static analysis</text><text class="d-sub" x="912" y="363">Graph, map and context</text></g>
-<g class="a-service"><title>Agent backends: Local CLI or Strands</title><rect class="d-box" x="1400" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="1414" y="84" width="33" height="16" rx="2"/><text class="d-mono" x="1430.5" y="96" text-anchor="middle">SVC</text><text class="d-mono" x="1594" y="96" text-anchor="end">04</text><text class="d-title" x="1414" y="123">Agent backends</text><text class="d-sub" x="1414" y="143">Local CLI or Strands</text></g>
-<g class="a-service"><title>Checks: Blueprint and style rules</title><rect class="d-box" x="1400" y="184" width="208" height="88" rx="4"/><rect class="a-badge" x="1414" y="196" width="40" height="16" rx="2"/><text class="d-mono" x="1434" y="208" text-anchor="middle">GATE</text><text class="d-mono" x="1594" y="208" text-anchor="end">05</text><text class="d-title" x="1414" y="235">Checks</text><text class="d-sub" x="1414" y="255">Blueprint and style rules</text></g>
-<g class="a-service"><title>Rendering: HTML, SVG and PNG</title><rect class="d-box" x="1400" y="296" width="208" height="88" rx="4"/><rect class="a-badge" x="1414" y="308" width="33" height="16" rx="2"/><text class="d-mono" x="1430.5" y="320" text-anchor="middle">SVC</text><text class="d-mono" x="1594" y="320" text-anchor="end">06</text><text class="d-title" x="1414" y="347">Rendering</text><text class="d-sub" x="1414" y="367">HTML, SVG and PNG</text></g>
-<g class="a-external"><title>Model services: Claude, Codex or Bedrock</title><rect class="d-box" x="1815" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="1829" y="84" width="33" height="16" rx="2"/><text class="d-mono" x="1845.5" y="96" text-anchor="middle">EXT</text><text class="d-title" x="1829" y="123">Model services</text><text class="d-sub" x="1829" y="143">Claude, Codex or Bedrock</text></g>
-<g class="a-store"><title>Session file: Choices and feedback</title><rect class="d-box" x="1815" y="184" width="208" height="88" rx="4"/><rect class="a-badge" x="1829" y="196" width="47" height="16" rx="2"/><text class="d-mono" x="1852.5" y="208" text-anchor="middle">STORE</text><text class="d-mono" x="2009" y="208" text-anchor="end">07</text><text class="d-title" x="1829" y="235">Session file</text><text class="d-sub" x="1829" y="255">Choices and feedback</text></g>
-<g class="a-service"><title>Publishers: Local directory or memory</title><rect class="d-box" x="1815" y="296" width="208" height="88" rx="4"/><rect class="a-badge" x="1829" y="308" width="33" height="16" rx="2"/><text class="d-mono" x="1845.5" y="320" text-anchor="middle">SVC</text><text class="d-mono" x="2009" y="320" text-anchor="end">08</text><text class="d-title" x="1829" y="347">Publishers</text><text class="d-sub" x="1829" y="367">Local directory or memory</text></g>
+<rect x="-0" y="-0.126" width="1633" height="1098.193" fill="#f2f0e8"/>
+<rect class="a-zone" x="24" y="40" width="240" height="544" rx="4"/><text class="a-zone-label" x="40" y="60">CALLERS &amp; ENTRY</text>
+<rect class="a-zone" x="440" y="126" width="240" height="372" rx="4"/><text class="a-zone-label" x="456" y="146">FACTS &amp; AGENT</text>
+<rect class="a-zone" x="954" y="132" width="240" height="360" rx="4"/><text class="a-zone-label" x="970" y="152">CHECK &amp; DRAW</text>
+<rect class="a-zone" x="1369" y="132" width="240" height="360" rx="4"/><text class="a-zone-label" x="1385" y="152">RESULTS &amp; MODELS</text>
+<g class="d-path-1"><title>From CLI user to Command line: command (Agent run)</title><path class="d-line" d="M84 160L84 210"/><path class="d-head" d="M84 220L79 210L89 210z"/><rect class="d-pill" x="54" y="178" width="60" height="16" rx="8"/><text class="d-mono" x="84" y="190" text-anchor="middle">command</text></g>
+<g class="d-path-1"><title>From Command line to CLI user: status + paths (Agent run)</title><path class="d-line" d="M204 220L204 170"/><path class="d-head" d="M204 160L209 170L199 170z"/><rect class="d-pill" x="151" y="186" width="106" height="16" rx="8"/><text class="d-mono" x="204" y="198" text-anchor="middle">status + paths</text></g>
+<g class="d-path-1"><title>From AgentCore caller to Hosted handler: payload (Agent run)</title><path class="d-line" d="M84 480L84 430"/><path class="d-head" d="M84 420L89 430L79 430z"/><rect class="d-pill" x="54" y="446" width="60" height="16" rx="8"/><text class="d-mono" x="84" y="458" text-anchor="middle">payload</text></g>
+<g class="d-path-1"><title>From Hosted handler to AgentCore caller: state + files (Agent run)</title><path class="d-line" d="M204 420L204 470"/><path class="d-head" d="M204 480L199 470L209 470z"/><rect class="d-pill" x="154.5" y="438" width="99" height="16" rx="8"/><text class="d-mono" x="204" y="450" text-anchor="middle">state + files</text></g>
+<g class="d-path-1"><title>From Command line to Agent runner: agent command (Agent run)</title><path class="d-line" d="M248 254L276 254L276 236L446 236"/><path class="d-head" d="M456 236L446 231L446 241z"/><rect class="d-pill" x="329" y="228" width="99" height="16" rx="8"/><text class="d-mono" x="378.5" y="240" text-anchor="middle">agent command</text></g>
+<g class="d-path-1"><title>From Hosted handler to Agent runner: run_atlas_agent (Agent run)</title><path class="d-line" d="M248 376L288 376L288 256L446 256"/><path class="d-head" d="M456 256L446 251L446 261z"/><rect class="d-pill" x="316" y="248" width="112" height="16" rx="8"/><text class="d-mono" x="372" y="260" text-anchor="middle">run_atlas_agent</text></g>
+<g class="d-path-1"><title>From Agent runner to Static analysis: get_context (Agent run)</title><path class="d-line" d="M560 334L560 384"/><path class="d-head" d="M560 394L555 384L565 384z"/><rect class="d-pill" x="517" y="352" width="86" height="16" rx="8"/><text class="d-mono" x="560" y="364" text-anchor="middle">get_context</text></g>
+<g class="d-path-1"><title>From Agent runner to Agent backends: context + brief (Agent run)</title><path class="d-line" d="M664 176L800 176L800 198L960 198"/><path class="d-head" d="M970 198L960 193L960 203z"/><rect class="d-pill" x="830" y="190" width="112" height="16" rx="8"/><text class="d-mono" x="886" y="202" text-anchor="middle">context + brief</text></g>
+<g class="d-path-1"><title>From Agent backends to Agent runner: blueprint (Agent run)</title><path class="d-line" d="M970 218L788 218L788 196L674 196"/><path class="d-head" d="M664 196L674 201L674 191z"/><rect class="d-pill" x="869" y="210" width="73" height="16" rx="8"/><text class="d-mono" x="905.5" y="222" text-anchor="middle">blueprint</text></g>
+<g class="d-path-1"><title>From Agent backends to Model services: prompt (Agent run)</title><path class="d-line" d="M1178 198L1375 198"/><path class="d-head" d="M1385 198L1375 193L1375 203z"/><rect class="d-pill" x="1304" y="190" width="53" height="16" rx="8"/><text class="d-mono" x="1330.5" y="202" text-anchor="middle">prompt</text></g>
+<g class="d-path-1"><title>From Model services to Agent backends: JSON answer (Agent run)</title><path class="d-line" d="M1385 218L1188 218"/><path class="d-head" d="M1178 218L1188 223L1188 213z"/><rect class="d-pill" x="1271" y="210" width="86" height="16" rx="8"/><text class="d-mono" x="1314" y="222" text-anchor="middle">JSON answer</text></g>
+<g class="d-path-1"><title>From Agent runner to Checks: spec + artifacts (Agent run)</title><path class="d-line" d="M664 216L776 216L776 300L960 300"/><path class="d-head" d="M970 300L960 295L960 305z"/><rect class="d-pill" x="823" y="292" width="119" height="16" rx="8"/><text class="d-mono" x="882.5" y="304" text-anchor="middle">spec + artifacts</text></g>
+<g class="d-path-1"><title>From Checks to Agent runner: PASS (Agent run)</title><path class="d-line" d="M970 320L764 320L764 236L674 236"/><path class="d-head" d="M664 236L674 241L674 231z"/><rect class="d-pill" x="902" y="312" width="40" height="16" rx="8"/><text class="d-mono" x="922" y="324" text-anchor="middle">PASS</text></g>
+<g class="d-danger"><title>From Checks to Agent runner: REJECTED</title><path class="d-line" d="M970 340L752 340L752 256L674 256"/><path class="d-head" d="M664 256L674 261L674 251z"/><rect class="d-pill" x="876" y="332" width="66" height="16" rx="8"/><text class="d-mono" x="909" y="344" text-anchor="middle">REJECTED</text></g>
+<g class="d-path-1"><title>From Agent runner to Rendering: checked blueprint (Agent run)</title><path class="d-line" d="M664 276L740 276L740 412L960 412"/><path class="d-head" d="M970 412L960 407L960 417z"/><rect class="d-pill" x="816" y="404" width="126" height="16" rx="8"/><text class="d-mono" x="879" y="416" text-anchor="middle">checked blueprint</text></g>
+<g class="d-path-4"><title>From Rendering to Static analysis: analyze_repo (Plain atlas, without AI)</title><path class="d-line" d="M970 432L692 432L692 438L674 438"/><path class="d-head" d="M664 438L674 443L674 433z"/><rect class="d-pill" x="849" y="424" width="93" height="16" rx="8"/><text class="d-mono" x="895.5" y="436" text-anchor="middle">analyze_repo</text></g>
+<g class="d-path-4"><title>From Command line to Rendering: analyze command (Plain atlas, without AI)</title><path class="d-line" d="M248 274L300 274L300 608L704 608L704 452L960 452"/><path class="d-head" d="M970 452L960 447L960 457z"/><rect class="d-pill" x="830" y="444" width="112" height="16" rx="8"/><text class="d-mono" x="886" y="456" text-anchor="middle">analyze command</text></g>
+<g class="d-path-1"><title>From Agent runner to Session file: save revision (Agent run)</title><path class="d-line" d="M664 296L728 296L728 620L1230 620L1230 320L1375 320"/><path class="d-head" d="M1385 320L1375 315L1375 325z"/><rect class="d-pill" x="1258" y="312" width="99" height="16" rx="8"/><text class="d-mono" x="1307.5" y="324" text-anchor="middle">save revision</text></g>
+<g class="d-path-1"><title>From Agent runner to Publishers: artifacts (Agent run)</title><path class="d-line" d="M664 316L716 316L716 632L1242 632L1242 432L1375 432"/><path class="d-head" d="M1385 432L1375 427L1375 437z"/><rect class="d-pill" x="1284" y="424" width="73" height="16" rx="8"/><text class="d-mono" x="1320.5" y="436" text-anchor="middle">artifacts</text></g>
+<g class="a-external"><title>CLI user: Runs atlas commands</title><rect class="d-box" x="40" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="84" width="33" height="16" rx="2"/><text class="d-mono" x="70.5" y="96" text-anchor="middle">EXT</text><text class="d-title" x="54" y="123">CLI user</text><text class="d-sub" x="54" y="143">Runs atlas commands</text></g>
+<g class="a-entry"><title>Command line: cli.main and subcommands</title><rect class="d-box" x="40" y="220" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="232" width="47" height="16" rx="2"/><text class="d-mono" x="77.5" y="244" text-anchor="middle">ENTRY</text><text class="d-mono" x="234" y="244" text-anchor="end">01</text><text class="d-title" x="54" y="271">Command line</text><text class="d-sub" x="54" y="291">cli.main and subcommands</text></g>
+<g class="a-entry"><title>Hosted handler: agentcore_handler</title><rect class="d-box" x="40" y="332" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="344" width="47" height="16" rx="2"/><text class="d-mono" x="77.5" y="356" text-anchor="middle">ENTRY</text><text class="d-mono" x="234" y="356" text-anchor="end">01</text><text class="d-title" x="54" y="383">Hosted handler</text><text class="d-sub" x="54" y="403">agentcore_handler</text></g>
+<g class="a-external"><title>AgentCore caller: Invokes the hosted handler</title><rect class="d-box" x="40" y="480" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="492" width="33" height="16" rx="2"/><text class="d-mono" x="70.5" y="504" text-anchor="middle">EXT</text><text class="d-title" x="54" y="531">AgentCore caller</text><text class="d-sub" x="54" y="551">Invokes the hosted handler</text></g>
+<g class="d-focal"><title>Agent runner: run_atlas_agent</title><rect class="d-box" x="456" y="158" width="208" height="176" rx="4"/><rect class="a-badge" x="470" y="214" width="40" height="16" rx="2"/><text class="d-mono" x="490" y="226" text-anchor="middle">CORE</text><text class="d-mono" x="650" y="226" text-anchor="end">02</text><text class="d-title" x="470" y="253">Agent runner</text><text class="d-sub" x="470" y="273">run_atlas_agent</text></g>
+<g class="a-service"><title>Static analysis: Graph, map and context</title><rect class="d-box" x="456" y="394" width="208" height="88" rx="4"/><rect class="a-badge" x="470" y="406" width="33" height="16" rx="2"/><text class="d-mono" x="486.5" y="418" text-anchor="middle">SVC</text><text class="d-mono" x="650" y="418" text-anchor="end">03</text><text class="d-title" x="470" y="445">Static analysis</text><text class="d-sub" x="470" y="465">Graph, map and context</text></g>
+<g class="a-service"><title>Agent backends: Local CLI or Strands</title><rect class="d-box" x="970" y="164" width="208" height="88" rx="4"/><rect class="a-badge" x="984" y="176" width="33" height="16" rx="2"/><text class="d-mono" x="1000.5" y="188" text-anchor="middle">SVC</text><text class="d-mono" x="1164" y="188" text-anchor="end">04</text><text class="d-title" x="984" y="215">Agent backends</text><text class="d-sub" x="984" y="235">Local CLI or Strands</text></g>
+<g class="a-service"><title>Checks: Blueprint and style rules</title><rect class="d-box" x="970" y="276" width="208" height="88" rx="4"/><rect class="a-badge" x="984" y="288" width="40" height="16" rx="2"/><text class="d-mono" x="1004" y="300" text-anchor="middle">GATE</text><text class="d-mono" x="1164" y="300" text-anchor="end">05</text><text class="d-title" x="984" y="327">Checks *</text><text class="d-sub" x="984" y="347">Blueprint and style rules</text></g>
+<g class="a-service"><title>Rendering: HTML, SVG and PNG</title><rect class="d-box" x="970" y="388" width="208" height="88" rx="4"/><rect class="a-badge" x="984" y="400" width="33" height="16" rx="2"/><text class="d-mono" x="1000.5" y="412" text-anchor="middle">SVC</text><text class="d-mono" x="1164" y="412" text-anchor="end">06</text><text class="d-title" x="984" y="439">Rendering</text><text class="d-sub" x="984" y="459">HTML, SVG and PNG</text></g>
+<g class="a-external"><title>Model services: Claude, Codex or Bedrock</title><rect class="d-box" x="1385" y="164" width="208" height="88" rx="4"/><rect class="a-badge" x="1399" y="176" width="33" height="16" rx="2"/><text class="d-mono" x="1415.5" y="188" text-anchor="middle">EXT</text><text class="d-title" x="1399" y="215">Model services</text><text class="d-sub" x="1399" y="235">Claude, Codex or Bedrock</text></g>
+<g class="a-store"><title>Session file: Choices and feedback</title><rect class="d-box" x="1385" y="276" width="208" height="88" rx="4"/><rect class="a-badge" x="1399" y="288" width="47" height="16" rx="2"/><text class="d-mono" x="1422.5" y="300" text-anchor="middle">STORE</text><text class="d-mono" x="1579" y="300" text-anchor="end">07</text><text class="d-title" x="1399" y="327">Session file</text><text class="d-sub" x="1399" y="347">Choices and feedback</text></g>
+<g class="a-service"><title>Publishers: Local directory or memory</title><rect class="d-box" x="1385" y="388" width="208" height="88" rx="4"/><rect class="a-badge" x="1399" y="400" width="33" height="16" rx="2"/><text class="d-mono" x="1415.5" y="412" text-anchor="middle">SVC</text><text class="d-mono" x="1579" y="412" text-anchor="end">08</text><text class="d-title" x="1399" y="439">Publishers</text><text class="d-sub" x="1399" y="459">Local directory or memory</text></g>
+<circle class="d-origin d-path-1" cx="84" cy="160" r="3.5"/>
+<circle class="d-origin d-path-1" cx="204" cy="220" r="3.5"/>
+<circle class="d-origin d-path-1" cx="84" cy="480" r="3.5"/>
+<circle class="d-origin d-path-1" cx="204" cy="420" r="3.5"/>
+<circle class="d-origin d-path-1" cx="248" cy="254" r="3.5"/>
+<circle class="d-origin d-path-1" cx="248" cy="376" r="3.5"/>
+<circle class="d-origin d-path-1" cx="560" cy="334" r="3.5"/>
+<circle class="d-origin d-path-1" cx="664" cy="176" r="3.5"/>
+<circle class="d-origin d-path-1" cx="970" cy="218" r="3.5"/>
+<circle class="d-origin d-path-1" cx="1178" cy="198" r="3.5"/>
+<circle class="d-origin d-path-1" cx="1385" cy="218" r="3.5"/>
+<circle class="d-origin d-path-1" cx="664" cy="216" r="3.5"/>
+<circle class="d-origin d-path-1" cx="970" cy="320" r="3.5"/>
+<circle class="d-origin d-danger" cx="970" cy="340" r="3.5"/>
+<circle class="d-origin d-path-1" cx="664" cy="276" r="3.5"/>
+<circle class="d-origin d-path-4" cx="970" cy="432" r="3.5"/>
+<circle class="d-origin d-path-4" cx="248" cy="274" r="3.5"/>
+<circle class="d-origin d-path-1" cx="664" cy="296" r="3.5"/>
+<circle class="d-origin d-path-1" cx="664" cy="316" r="3.5"/>
+<g transform="translate(0 672.126) scale(1.360833)">
+<path class="n-frame" d="M0 0L1200 0"/>
+<text class="n-label" x="32" y="30">Legend</text>
+<svg class="d-focal" x="85.2" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="115.2" y="30">Core</text>
+<svg class="a-service" x="152.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="182.8" y="30">Part of the system</text>
+<svg class="a-entry" x="301.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="331.8" y="30">Entry</text>
+<svg class="a-store" x="373.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="403.8" y="30">Foundation or store</text>
+<svg class="a-external" x="526.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="556.8" y="30">Outside the repository</text>
+<svg class="a-frame" x="695" y="19" width="24" height="14"><rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="725" y="30">Zone</text>
+<svg class="d-path-1" x="765" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-1" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="823" y="30">Agent run</text>
+<svg class="d-path-4" x="889.1" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-4" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="947.1" y="30">Plain atlas, without AI</text>
+<svg class="d-danger" x="85.2" y="40" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-danger" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="143.2" y="50">Risk or failure</text>
+<text class="n-label" x="32" y="80">Can be bypassed</text>
+<text class="n-text" x="32" y="99">*</text>
+<text class="n-text" x="44" y="99">Checks: Errors: none. Warnings alone do not stop atlas agent, and plain atlas draws the</text>
+<text class="n-text" x="44" y="115">blueprint of the repository without these checks.</text>
+<text class="n-label" x="614" y="80">Left out</text>
+<text class="n-text" x="614" y="99">•</text>
+<text class="n-text" x="626" y="99">The parts of rendering: Code Map, HTML and Markdown reports, figures, design profiles:</text>
+<text class="n-text" x="626" y="115">They share one box, as they all draw the same content and none decides anything</text>
+<text class="n-text" x="614" y="134">•</text>
+<text class="n-text" x="626" y="134">The local Edge or Chrome that turns SVG figures into PNG or JPEG: Only documents and</text>
+<text class="n-text" x="626" y="150">slides need it</text>
+<text class="n-text" x="614" y="169">•</text>
+<text class="n-text" x="626" y="169">The shared helpers for text, files and checks of input: Nearly every part uses them, so their</text>
+<text class="n-text" x="626" y="185">arrows would hide the others</text>
+<text class="n-text" x="614" y="204">•</text>
+<text class="n-text" x="626" y="204">The other commands, such as diff, import-mermaid, validate-arch, check-style, check-layout</text>
+<text class="n-text" x="626" y="220">and session: Each is a short way through the same parts</text>
+<text class="n-label" x="32" y="143">Guarantees</text>
+<text class="n-text" x="32" y="162">•</text>
+<text class="n-text" x="44" y="162">The analyzed repository is parsed, and never imported or run</text>
+<text class="n-text" x="32" y="181">•</text>
+<text class="n-text" x="44" y="181">The agent publishes and saves nothing if the blueprint has errors or the style check fails</text>
+<text class="n-text" x="32" y="200">•</text>
+<text class="n-text" x="44" y="200">Known formats of secrets are redacted from what Atlas gives to a model. Unless: The</text>
+<text class="n-text" x="44" y="216">backends claude-cli (the default) and codex-cli read files themselves, which Atlas does not</text>
+<text class="n-text" x="44" y="232">redact</text>
+<text class="n-text" x="32" y="251">•</text>
+<text class="n-text" x="44" y="251">The local backends run without the API keys that are billed by use</text>
+<text class="n-label" x="614" y="248">Import loop</text>
+<text class="n-text" x="614" y="267">•</text>
+<text class="n-text" x="626" y="267">Static analysis, Checks and sessions, Rendering</text>
+<text class="n-text n-muted" x="32" y="295">AI-written; structure and imports checked, completeness not checked; commit 5c5eceec1b9e</text>
+</g>
 </svg>

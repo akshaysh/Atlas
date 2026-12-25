@@ -31,7 +31,7 @@ Imports alone say which parts exist, not what they do. So there are two levels o
 
 **Without a blueprint**, Atlas draws what the imports show:
 
-![Three boxes joined by import counts](examples/atlas-no-blueprint/architecture.png)
+![Eight boxes joined by import counts](examples/atlas-no-blueprint/architecture.png)
 
 **With a blueprint**, a small JSON file that you or an AI agent writes, it draws the real architecture:
 

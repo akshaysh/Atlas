@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="1453" viewBox="-0.06 0 1242.12 1504" role="img" aria-label="Flowchart">
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="1403" viewBox="-182.5 0 1200 1403" role="img" aria-label="Flowchart">
 <style>
 .canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
 .canvas-card .d-title { font-size: 15px; font-weight: 600; }
 .canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
 .canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
-.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; stroke-width: 1.25; }
-.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; stroke-width: 2; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; }
 .canvas-card .d-focal text { fill: #14202a; }
 .canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
-.canvas-card .d-line { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; }
 .canvas-card .d-head { fill: #8c6a33; }
 .canvas-card .d-strong .d-line { stroke-width: 2.25; }
 .canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
@@ -16,48 +16,94 @@
 .canvas-card .d-change .d-head { fill: #2c6a70; }
 .canvas-card .d-danger .d-line { stroke: #883e35; }
 .canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .d-line { stroke-width: 1.5; }
+.canvas-card .d-box { stroke-width: 1.25; }
 .canvas-card .f-start .d-box { stroke: #14202a; }
 .canvas-card .f-decision .d-box { fill: #e8e5da; stroke: #8c6a33; }
 .canvas-card .f-stop .d-box { fill: rgba(136, 62, 53, 0.10); stroke: #883e35; }
+.canvas-card .d-open-head { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-origin { fill: #8c6a33; }
+.canvas-card .d-origin.d-danger { fill: #883e35; }
+.canvas-card .d-path-1 .d-line { stroke: #14202a; }
+.canvas-card .d-path-1 .d-head { fill: #14202a; }
+.canvas-card .d-path-1 .d-open-head { stroke: #14202a; }
+.canvas-card .d-origin.d-path-1, .canvas-card .d-strip.d-path-1 { fill: #14202a; }
+.canvas-card .d-path-2 .d-line { stroke: #a87400; stroke-dasharray: 8 5; }
+.canvas-card .d-path-2 .d-head { fill: #a87400; }
+.canvas-card .d-path-2 .d-open-head { stroke: #a87400; }
+.canvas-card .d-origin.d-path-2, .canvas-card .d-strip.d-path-2 { fill: #a87400; }
+.canvas-card .d-path-3 .d-line { stroke: #2a78d6; stroke-dasharray: 0.1 4.5; stroke-linecap: round; }
+.canvas-card .d-path-3 .d-head { fill: #2a78d6; }
+.canvas-card .d-path-3 .d-open-head { stroke: #2a78d6; }
+.canvas-card .d-origin.d-path-3, .canvas-card .d-strip.d-path-3 { fill: #2a78d6; }
+.canvas-card .d-path-4 .d-line { stroke: #6b2fa0; stroke-dasharray: 11 4 2 4; }
+.canvas-card .d-path-4 .d-head { fill: #6b2fa0; }
+.canvas-card .d-path-4 .d-open-head { stroke: #6b2fa0; }
+.canvas-card .d-origin.d-path-4, .canvas-card .d-strip.d-path-4 { fill: #6b2fa0; }
+.canvas-card .d-outline { fill: none; stroke: #8c6a33; stroke-width: 1.25; }
+.canvas-card .d-outline.d-path-1 { stroke: #14202a; }
+.canvas-card .d-outline.d-path-2 { stroke: #a87400; }
+.canvas-card .d-outline.d-path-3 { stroke: #2a78d6; }
+.canvas-card .d-outline.d-path-4 { stroke: #6b2fa0; }
+.canvas-card .n-text { font-size: 12px; }
+.canvas-card .n-label { font-size: 12px; font-weight: 600; }
+.canvas-card .n-muted { fill: #4f5a5e; }
+.canvas-card .n-frame { fill: none; stroke: #7d7663; stroke-width: 1; }
 </style>
-<rect x="-0.06" y="0" width="1242.12" height="1504" fill="#f2f0e8"/>
-<g class="d-strong"><title>From atlas agent to Build repository context</title><path class="d-line" d="M192 112L192 152"/><path class="d-head" d="M192 160L188 152L196 152z"/></g>
-<g class="d-strong"><title>From Build repository context to Model writes the blueprint</title><path class="d-line" d="M192 240L192 280"/><path class="d-head" d="M192 288L188 280L196 280z"/></g>
-<g class="d-strong"><title>From Model writes the blueprint to Backend failed?</title><path class="d-line" d="M192 368L192 408"/><path class="d-head" d="M192 416L188 408L196 408z"/></g>
-<g class="d-danger"><title>From Backend failed? to Stop: backend failed: yes</title><path class="d-line" d="M352 498L503 498"/><path class="d-head" d="M511 498L503 494L503 502z"/></g>
-<g class="d-strong"><title>From Backend failed? to Blueprint valid?: no</title><path class="d-line" d="M192 580L192 620"/><path class="d-head" d="M192 628L188 620L196 620z"/></g>
-<g class="d-strong"><title>From Blueprint valid? to Render reports and figures: yes</title><path class="d-line" d="M192 792L192 874"/><path class="d-head" d="M192 882L188 874L196 874z"/></g>
-<g class="d-branch"><title>From Blueprint valid? to Repair rounds left?: no</title><path class="d-line" d="M352 710L503 710"/><path class="d-head" d="M511 710L503 706L503 714z"/></g>
-<g class="d-dashed d-change"><title>From Repair rounds left? to Model writes the blueprint: yes, repair</title><path class="d-line" d="M538.3 696L444 696L444 328L360 328"/><path class="d-head" d="M352 328L360 332L360 324z"/></g>
-<g class="d-branch"><title>From Repair rounds left? to Usable answer so far?: no</title><path class="d-line" d="M671 792L671 832"/><path class="d-head" d="M671 840L667 832L675 832z"/></g>
-<g class="d-branch"><title>From Usable answer so far? to Render reports and figures: yes</title><path class="d-line" d="M511 922L360 922"/><path class="d-head" d="M352 922L360 926L360 918z"/></g>
-<g class="d-danger"><title>From Usable answer so far? to Stop: invalid blueprint: no</title><path class="d-line" d="M831 922L882 922"/><path class="d-head" d="M890 922L882 918L882 926z"/></g>
-<g class="d-strong"><title>From Render reports and figures to Style check passed?</title><path class="d-line" d="M192 962L192 1044"/><path class="d-head" d="M192 1052L188 1044L196 1044z"/></g>
-<g class="d-strong"><title>From Style check passed? to Save and publish: yes</title><path class="d-line" d="M192 1216L192 1256"/><path class="d-head" d="M192 1264L188 1256L196 1256z"/></g>
-<g class="d-danger"><title>From Style check passed? to Stop: style violations: no</title><path class="d-line" d="M352 1134L503 1134"/><path class="d-head" d="M511 1134L503 1130L503 1138z"/></g>
-<g class="d-strong"><title>From Save and publish to Report the result</title><path class="d-line" d="M192 1344L192 1384"/><path class="d-head" d="M192 1392L188 1384L196 1384z"/></g>
-<rect class="d-pill" x="358" y="490" width="33" height="16" rx="8"/><text class="d-mono" x="374.5" y="502" text-anchor="middle">yes</text>
-<rect class="d-pill" x="178.5" y="588" width="27" height="16" rx="8"/><text class="d-mono" x="192" y="600" text-anchor="middle">no</text>
-<rect class="d-pill" x="175.5" y="800" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="812" text-anchor="middle">yes</text>
-<rect class="d-pill" x="358" y="702" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="714" text-anchor="middle">no</text>
-<rect class="d-pill" x="401" y="504" width="86" height="16" rx="8"/><text class="d-mono" x="444" y="516" text-anchor="middle">yes, repair</text>
-<rect class="d-pill" x="657.5" y="800" width="27" height="16" rx="8"/><text class="d-mono" x="671" y="812" text-anchor="middle">no</text>
-<rect class="d-pill" x="358" y="914" width="33" height="16" rx="8"/><text class="d-mono" x="374.5" y="926" text-anchor="middle">yes</text>
-<rect class="d-pill" x="837" y="914" width="27" height="16" rx="8"/><text class="d-mono" x="850.5" y="926" text-anchor="middle">no</text>
-<rect class="d-pill" x="175.5" y="1224" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="1236" text-anchor="middle">yes</text>
-<rect class="d-pill" x="358" y="1126" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="1138" text-anchor="middle">no</text>
+<rect x="-182.5" y="0" width="1200" height="1403" fill="#f2f0e8"/>
+<g class="d-path-1"><title>From atlas agent to Build repository context (Agent run)</title><path class="d-line" d="M192 112L192 170"/><path class="d-head" d="M192 180L187 170L197 170z"/></g>
+<g class="d-path-1"><title>From Build repository context to Get a checked blueprint (Agent run)</title><path class="d-line" d="M192 260L192 318"/><path class="d-head" d="M192 328L187 318L197 318z"/></g>
+<g class="d-path-1"><title>From Get a checked blueprint to Render reports and figures (Agent run)</title><path class="d-line" d="M192 428L192 486"/><path class="d-head" d="M192 496L187 486L197 486z"/></g>
+<g class="d-danger"><title>From Get a checked blueprint to Stop: no valid blueprint: no usable one</title><path class="d-line" d="M352 378L473 378"/><path class="d-head" d="M483 378L473 373L473 383z"/></g>
+<g class="d-path-1"><title>From Render reports and figures to Style check passed? (Agent run)</title><path class="d-line" d="M192 576L192 634"/><path class="d-head" d="M192 644L187 634L197 634z"/></g>
+<g class="d-path-1"><title>From Style check passed? to Save and publish: yes (Agent run)</title><path class="d-line" d="M192 808L192 866"/><path class="d-head" d="M192 876L187 866L197 866z"/></g>
+<g class="d-danger"><title>From Style check passed? to Stop: style violations: no</title><path class="d-line" d="M352 726L473 726"/><path class="d-head" d="M483 726L473 721L473 731z"/></g>
+<g class="d-path-1"><title>From Save and publish to Report the result (Agent run)</title><path class="d-line" d="M192 956L192 1014"/><path class="d-head" d="M192 1024L187 1014L197 1014z"/></g>
+<rect class="d-pill" x="358" y="370" width="99" height="16" rx="8"/><text class="d-mono" x="407.5" y="382" text-anchor="middle">no usable one</text>
+<rect class="d-pill" x="175.5" y="816" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="828" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="718" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="730" text-anchor="middle">no</text>
 <g class="f-start"><title>atlas agent: Target repository and --out</title><rect class="d-box" x="32" y="32" width="320" height="80" rx="40"/><text class="d-title" x="192" y="69" text-anchor="middle">atlas agent</text><text class="d-sub" x="192" y="85" text-anchor="middle">Target repository and --out</text></g>
-<g class="f-step"><title>Build repository context: Areas, entrypoints, signals, schema</title><rect class="d-box" x="32" y="160" width="320" height="80"/><text class="d-title" x="192" y="197" text-anchor="middle">Build repository context</text><text class="d-sub" x="192" y="213" text-anchor="middle">Areas, entrypoints, signals, schema</text></g>
-<g class="f-step"><title>Model writes the blueprint: Claude, Codex or Strands on Bedrock</title><rect class="d-box" x="32" y="288" width="320" height="80"/><text class="d-title" x="192" y="325" text-anchor="middle">Model writes the blueprint</text><text class="d-sub" x="192" y="341" text-anchor="middle">Claude, Codex or Strands on Bedrock</text></g>
-<g class="f-decision"><title>Backend failed?: Not signed in, or out of time</title><polygon class="d-box" points="192,416 352,498 192,580 32,498"/><text class="d-title" x="192" y="495" text-anchor="middle">Backend failed?</text><text class="d-sub" x="192" y="511" text-anchor="middle">Not signed in, or out of time</text></g>
-<g class="f-stop"><title>Stop: backend failed: Unless an earlier answer is usable</title><rect class="d-box" x="511" y="458" width="320" height="80" rx="40"/><text class="d-title" x="671" y="495" text-anchor="middle">Stop: backend failed</text><text class="d-sub" x="671" y="511" text-anchor="middle">Unless an earlier answer is usable</text></g>
-<g class="f-decision"><title>Blueprint valid?: Checked strictly against the code</title><polygon class="d-box" points="192,628 352,710 192,792 32,710"/><text class="d-title" x="192" y="707" text-anchor="middle">Blueprint valid?</text><text class="d-sub" x="192" y="723" text-anchor="middle">Checked strictly against the code</text></g>
-<g class="f-decision"><title>Repair rounds left?: Up to max_repair_rounds</title><polygon class="d-box" points="671,628 831,710 671,792 511,710"/><text class="d-title" x="671" y="707" text-anchor="middle">Repair rounds left?</text><text class="d-sub" x="671" y="723" text-anchor="middle">Up to max_repair_rounds</text></g>
-<g class="f-decision"><title>Usable answer so far?: Warnings alone do not stop the run</title><polygon class="d-box" points="671,840 831,922 671,1004 511,922"/><text class="d-title" x="671" y="919" text-anchor="middle">Usable answer so far?</text><text class="d-sub" x="671" y="935" text-anchor="middle">Warnings alone do not stop the run</text></g>
-<g class="f-stop"><title>Stop: invalid blueprint: The message lists the errors</title><rect class="d-box" x="890" y="882" width="320" height="80" rx="40"/><text class="d-title" x="1050" y="919" text-anchor="middle">Stop: invalid blueprint</text><text class="d-sub" x="1050" y="935" text-anchor="middle">The message lists the errors</text></g>
-<g class="f-step"><title>Render reports and figures: Figures only for documents or slides</title><rect class="d-box" x="32" y="882" width="320" height="80"/><text class="d-title" x="192" y="919" text-anchor="middle">Render reports and figures</text><text class="d-sub" x="192" y="935" text-anchor="middle">Figures only for documents or slides</text></g>
-<g class="f-decision"><title>Style check passed?: HTML and SVG against the profile</title><polygon class="d-box" points="192,1052 352,1134 192,1216 32,1134"/><text class="d-title" x="192" y="1131" text-anchor="middle">Style check passed?</text><text class="d-sub" x="192" y="1147" text-anchor="middle">HTML and SVG against the profile</text></g>
-<g class="f-stop"><title>Stop: style violations: Nothing is written</title><rect class="d-box" x="511" y="1094" width="320" height="80" rx="40"/><text class="d-title" x="671" y="1131" text-anchor="middle">Stop: style violations</text><text class="d-sub" x="671" y="1147" text-anchor="middle">Nothing is written</text></g>
-<g class="f-step"><title>Save and publish: Session, blueprint and artifacts</title><rect class="d-box" x="32" y="1264" width="320" height="80"/><text class="d-title" x="192" y="1301" text-anchor="middle">Save and publish</text><text class="d-sub" x="192" y="1317" text-anchor="middle">Session, blueprint and artifacts</text></g>
-<g class="d-focal"><title>Report the result: Rounds, artifacts and warnings</title><rect class="d-box" x="32" y="1392" width="320" height="80" rx="40"/><text class="d-title" x="192" y="1429" text-anchor="middle">Report the result</text><text class="d-sub" x="192" y="1445" text-anchor="middle">Rounds, artifacts and warnings</text></g>
+<g class="f-step"><title>Build repository context: Areas, entrypoints, signals, schema</title><rect class="d-box" x="32" y="180" width="320" height="80"/><text class="d-title" x="192" y="217" text-anchor="middle">Build repository context</text><text class="d-sub" x="192" y="233" text-anchor="middle">Areas, entrypoints, signals, schema</text></g>
+<g class="f-step"><title>Get a checked blueprint: From the model, with repair rounds</title><rect class="d-box" x="32" y="328" width="320" height="100"/><rect class="d-outline d-path-2" x="36" y="332" width="312" height="92"/><text class="d-title" x="192" y="367" text-anchor="middle">Get a checked blueprint</text><text class="d-sub" x="192" y="383" text-anchor="middle">From the model, with repair rounds</text><text class="d-sub" x="192" y="399" text-anchor="middle">See chart 2</text></g>
+<g class="f-stop"><title>Stop: no valid blueprint: Nothing is written</title><rect class="d-box" x="483" y="338" width="320" height="80" rx="40"/><text class="d-title" x="643" y="375" text-anchor="middle">Stop: no valid blueprint</text><text class="d-sub" x="643" y="391" text-anchor="middle">Nothing is written</text></g>
+<g class="f-step"><title>Render reports and figures: Figures only for documents or slides</title><rect class="d-box" x="32" y="496" width="320" height="80"/><text class="d-title" x="192" y="533" text-anchor="middle">Render reports and figures</text><text class="d-sub" x="192" y="549" text-anchor="middle">Figures only for documents or slides</text></g>
+<g class="f-decision"><title>Style check passed?: HTML and SVG against the profile</title><polygon class="d-box" points="192,644 352,726 192,808 32,726"/><text class="d-title" x="192" y="723" text-anchor="middle">Style check passed?</text><text class="d-sub" x="192" y="739" text-anchor="middle">HTML and SVG against the profile</text></g>
+<g class="f-stop"><title>Stop: style violations: Nothing is written</title><rect class="d-box" x="483" y="686" width="320" height="80" rx="40"/><text class="d-title" x="643" y="723" text-anchor="middle">Stop: style violations</text><text class="d-sub" x="643" y="739" text-anchor="middle">Nothing is written</text></g>
+<g class="f-step"><title>Save and publish: Session, blueprint and artifacts</title><rect class="d-box" x="32" y="876" width="320" height="80"/><text class="d-title" x="192" y="913" text-anchor="middle">Save and publish</text><text class="d-sub" x="192" y="929" text-anchor="middle">Session, blueprint and artifacts</text></g>
+<g class="d-focal"><title>Report the result: Rounds, artifacts and warnings</title><rect class="d-box" x="32" y="1024" width="320" height="80" rx="40"/><text class="d-title" x="192" y="1061" text-anchor="middle">Report the result</text><text class="d-sub" x="192" y="1077" text-anchor="middle">Rounds, artifacts and warnings</text></g>
+<circle class="d-origin d-path-1" cx="192" cy="112" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="260" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="428" r="3.5"/>
+<circle class="d-origin d-danger" cx="352" cy="378" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="576" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="808" r="3.5"/>
+<circle class="d-origin d-danger" cx="352" cy="726" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="956" r="3.5"/>
+<g transform="translate(-182.5 1136) scale(1.000000)">
+<path class="n-frame" d="M0 0L1200 0"/>
+<text class="n-label" x="32" y="30">Legend</text>
+<svg class="f-start" x="85.2" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="115.2" y="30">Start</text>
+<svg class="f-step" x="154.9" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12"/></svg><text class="n-text n-muted" x="184.9" y="30">Step</text>
+<svg class="f-decision" x="222.6" y="19" width="24" height="14"><polygon class="d-box" points="12,1 23,7 12,13 1,7"/></svg><text class="n-text n-muted" x="252.6" y="30">Decision</text>
+<svg class="d-focal" x="314.4" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="344.4" y="30">End</text>
+<svg class="f-stop" x="377.7" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="407.7" y="30">Stops here</text>
+<svg class="d-path-1" x="480.4" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-1" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="538.4" y="30">Agent run</text>
+<svg class="d-danger" x="604.6" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-danger" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="662.6" y="30">Failure or stop</text>
+<text class="n-label" x="32" y="60">Left out</text>
+<text class="n-text" x="32" y="79">•</text>
+<text class="n-text" x="44" y="79">An invalid areas or story file, or a folder that cannot be read, ends the run with a message: It happens before the model is asked, and nothing is written</text>
+<text class="n-text" x="32" y="98">•</text>
+<text class="n-text" x="44" y="98">Without Edge or Chrome, or if it fails, only the SVG figures are made, with a notice: The run goes on, so it is no exit of the flow</text>
+<text class="n-text" x="32" y="117">•</text>
+<text class="n-text" x="44" y="117">A link in place of an output file, or a failure to write, ends the run: A rare exit; the publisher checks all destinations first and writes temporary files before it replaces any</text>
+<text class="n-text" x="32" y="136">•</text>
+<text class="n-text" x="44" y="136">If the session cannot be saved, the artifacts are already published: The session comes last, so that it never tells of artifacts that do not exist</text>
+<text class="n-text" x="32" y="155">•</text>
+<text class="n-text" x="44" y="155">Settings, session, design and output places are checked before the model is asked: They only refuse wrong options</text>
+<text class="n-text" x="32" y="174">•</text>
+<text class="n-text" x="44" y="174">The shared helpers for text, files and checks of input: Nearly every part uses them, so their arrows would hide the others</text>
+<text class="n-label" x="32" y="202">Note</text>
+<text class="n-text" x="32" y="221">The flow of atlas agent. Plain atlas skips the model: it reads the blueprint of the repository and renders.</text>
+<text class="n-text n-muted" x="32" y="249">AI-written; structure and imports checked, completeness not checked; commit 5c5eceec1b9e</text>
+</g>
 </svg>

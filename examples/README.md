@@ -11,7 +11,7 @@ Output of Atlas, each sample in its own folder.
 
 | Sample | What it shows | Files |
 | --- | --- | --- |
-| [atlas](atlas/) | This repository, with its [blueprint](../.atlas-arch.json) | Architecture ([PNG](atlas/architecture.png), [SVG](atlas/architecture.svg)), flow ([PNG](atlas/flowchart.png), [SVG](atlas/flowchart.svg)) |
+| [atlas](atlas/) | This repository, with its [blueprint](../.atlas-arch.json) | Architecture ([PNG](atlas/architecture.png), [SVG](atlas/architecture.svg)), flow ([PNG](atlas/flowchart.png), [SVG](atlas/flowchart.svg)), detail chart ([PNG](atlas/flowchart-2.png), [SVG](atlas/flowchart-2.svg)) |
 | [atlas-no-blueprint](atlas-no-blueprint/) | The same code without a blueprint or named areas | Architecture ([PNG](atlas-no-blueprint/architecture.png), [SVG](atlas-no-blueprint/architecture.svg)) |
 
 ## Atlas, with its blueprint
@@ -26,11 +26,15 @@ atlas . --target design-doc
 
 ![What happens when you run atlas agent](atlas/flowchart.png)
 
+The step marked "See chart 2" has a detail chart:
+
+![Chart 2, the detail chart of the flow](atlas/flowchart-2.png)
+
 ## Atlas, without a blueprint
 
 What you get from imports alone:
 
-![Three boxes joined by import counts](atlas-no-blueprint/architecture.png)
+![Eight boxes joined by import counts](atlas-no-blueprint/architecture.png)
 
 ## Adding a new sample
 

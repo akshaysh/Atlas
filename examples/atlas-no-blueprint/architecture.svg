@@ -1,14 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="216" viewBox="-99.5 0 1200 216" role="img" aria-label="Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="595" viewBox="-0.181 0 1409.362 698.809" role="img" aria-label="Architecture">
 <style>
 .canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
 .canvas-card .d-title { font-size: 15px; font-weight: 600; }
 .canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
 .canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
-.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; stroke-width: 1.25; }
-.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; stroke-width: 2; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; }
 .canvas-card .d-focal text { fill: #14202a; }
 .canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
-.canvas-card .d-line { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; }
 .canvas-card .d-head { fill: #8c6a33; }
 .canvas-card .d-strong .d-line { stroke-width: 2.25; }
 .canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
@@ -16,18 +16,49 @@
 .canvas-card .d-change .d-head { fill: #2c6a70; }
 .canvas-card .d-danger .d-line { stroke: #883e35; }
 .canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .d-line { stroke-width: 1.5; }
+.canvas-card .d-box { stroke-width: 1.25; }
 .canvas-card .a-zone { fill: #e8e5da; stroke: #7d7663; stroke-width: 1; stroke-dasharray: 3 4; }
 .canvas-card .a-zone-label { font: 600 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; letter-spacing: 0.08em; fill: #4f5a5e; }
 .canvas-card .a-badge { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
 .canvas-card .a-entry .d-box { stroke: #14202a; }
 .canvas-card .a-store .d-box { fill: #e8e5da; stroke: #8c6a33; }
 .canvas-card .a-external .d-box { fill: #f2f0e8; stroke: #8c6a33; stroke-dasharray: 5 4; }
+.canvas-card .n-text { font-size: 12px; }
+.canvas-card .n-label { font-size: 12px; font-weight: 600; }
+.canvas-card .n-muted { fill: #4f5a5e; }
+.canvas-card .n-frame { fill: none; stroke: #7d7663; stroke-width: 1; }
 </style>
-<rect x="-99.5" y="0" width="1200" height="216" fill="#f2f0e8"/>
-<rect class="a-zone" x="737" y="40" width="240" height="136" rx="4"/><text class="a-zone-label" x="753" y="60">SUBSYSTEMS</text>
-<g class="d-primary"><title>From Entry points to hesperia: 2 imports</title><path class="d-line" d="M248 108L385 108"/><path class="d-head" d="M393 108L385 104L385 112z"/><rect class="d-pill" x="292" y="100" width="73" height="16" rx="8"/><text class="d-mono" x="328.5" y="112" text-anchor="middle">2 imports</text></g>
-<g class="d-primary"><title>From hesperia to Shared files: 27 imports</title><path class="d-line" d="M601 108L629 108L629 116L745 116"/><path class="d-head" d="M753 116L745 112L745 120z"/><rect class="d-pill" x="645" y="108" width="80" height="16" rx="8"/><text class="d-mono" x="685" y="120" text-anchor="middle">27 imports</text></g>
-<g class="a-entry"><title>Entry points: 2 files, 901 lines</title><rect class="d-box" x="40" y="64" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="76" width="47" height="16" rx="2"/><text class="d-mono" x="77.5" y="88" text-anchor="middle">ENTRY</text><text class="d-mono" x="234" y="88" text-anchor="end">01</text><text class="d-title" x="54" y="115">Entry points</text><text class="d-sub" x="54" y="135">2 files, 901 lines</text></g>
-<g class="d-focal"><title>hesperia: 7 files, 1,688 lines</title><rect class="d-box" x="393" y="64" width="208" height="88" rx="4"/><rect class="a-badge" x="407" y="76" width="40" height="16" rx="2"/><text class="d-mono" x="427" y="88" text-anchor="middle">CORE</text><text class="d-mono" x="587" y="88" text-anchor="end">02</text><text class="d-title" x="407" y="115">hesperia</text><text class="d-sub" x="407" y="135">7 files, 1,688 lines</text></g>
-<g class="a-service"><title>Shared files: 18 files, 10,679 lines</title><rect class="d-box" x="753" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="767" y="84" width="40" height="16" rx="2"/><text class="d-mono" x="787" y="96" text-anchor="middle">AREA</text><text class="d-mono" x="947" y="96" text-anchor="end">03</text><text class="d-title" x="767" y="123">Shared files</text><text class="d-sub" x="767" y="143">18 files, 10,679 lines</text></g>
+<rect x="-0.181" y="0" width="1409.362" height="698.809" fill="#f2f0e8"/>
+<rect class="a-zone" x="773" y="40" width="240" height="472" rx="4"/><text class="a-zone-label" x="789" y="60">SUBSYSTEMS</text>
+<rect class="a-zone" x="1145" y="152" width="240" height="248" rx="4"/><text class="a-zone-label" x="1161" y="172">FOUNDATIONS</text>
+<g class="d-primary"><title>From Entry points to hesperia: 2 imports</title><path class="d-line" d="M248 276L385 276"/><path class="d-head" d="M393 276L385 272L385 280z"/><rect class="d-pill" x="292" y="268" width="73" height="16" rx="8"/><text class="d-mono" x="328.5" y="280" text-anchor="middle">2 imports</text></g>
+<g class="d-primary"><title>From hesperia to blueprint: 2 imports</title><path class="d-line" d="M601 246L629 246L629 116L781 116"/><path class="d-head" d="M789 116L781 112L781 120z"/><rect class="d-pill" x="688" y="108" width="73" height="16" rx="8"/><text class="d-mono" x="724.5" y="120" text-anchor="middle">2 imports</text></g>
+<g class="d-primary"><title>From hesperia to output: 7 imports</title><path class="d-line" d="M601 266L641 266L641 228L781 228"/><path class="d-head" d="M789 228L781 224L781 232z"/><rect class="d-pill" x="688" y="220" width="73" height="16" rx="8"/><text class="d-mono" x="724.5" y="232" text-anchor="middle">7 imports</text></g>
+<g class="d-primary"><title>From hesperia to project: 10 imports</title><path class="d-line" d="M601 286L665 286L665 340L781 340"/><path class="d-head" d="M789 340L781 336L781 344z"/><rect class="d-pill" x="681" y="332" width="80" height="16" rx="8"/><text class="d-mono" x="721" y="344" text-anchor="middle">10 imports</text></g>
+<g class="d-primary"><title>From hesperia to Shared files: 3 imports</title><path class="d-line" d="M601 306L653 306L653 452L781 452"/><path class="d-head" d="M789 452L781 448L781 456z"/><rect class="d-pill" x="688" y="444" width="73" height="16" rx="8"/><text class="d-mono" x="724.5" y="456" text-anchor="middle">3 imports</text></g>
+<g class="d-primary"><title>From output to analysis: 15 imports</title><path class="d-line" d="M997 218L1037 218L1037 228L1153 228"/><path class="d-head" d="M1161 228L1153 224L1153 232z"/><rect class="d-pill" x="1053" y="220" width="80" height="16" rx="8"/><text class="d-mono" x="1093" y="232" text-anchor="middle">15 imports</text></g>
+<g class="d-primary"><title>From output to common: 15 imports</title><path class="d-line" d="M997 238L1025 238L1025 340L1153 340"/><path class="d-head" d="M1161 340L1153 336L1153 344z"/><rect class="d-pill" x="1053" y="332" width="80" height="16" rx="8"/><text class="d-mono" x="1093" y="344" text-anchor="middle">15 imports</text></g>
+<g class="a-entry"><title>Entry points: 2 files, 1,061 lines</title><rect class="d-box" x="40" y="232" width="208" height="88" rx="4"/><rect class="a-badge" x="54" y="244" width="47" height="16" rx="2"/><text class="d-mono" x="77.5" y="256" text-anchor="middle">ENTRY</text><text class="d-mono" x="234" y="256" text-anchor="end">01</text><text class="d-title" x="54" y="283">Entry points</text><text class="d-sub" x="54" y="303">2 files, 1,061 lines</text></g>
+<g class="d-focal"><title>hesperia: 8 files, 1,944 lines</title><rect class="d-box" x="393" y="228" width="208" height="96" rx="4"/><rect class="a-badge" x="407" y="244" width="40" height="16" rx="2"/><text class="d-mono" x="427" y="256" text-anchor="middle">CORE</text><text class="d-mono" x="587" y="256" text-anchor="end">02</text><text class="d-title" x="407" y="283">hesperia</text><text class="d-sub" x="407" y="303">8 files, 1,944 lines</text></g>
+<g class="a-service"><title>blueprint: 4 files, 2,025 lines</title><rect class="d-box" x="789" y="72" width="208" height="88" rx="4"/><rect class="a-badge" x="803" y="84" width="40" height="16" rx="2"/><text class="d-mono" x="823" y="96" text-anchor="middle">AREA</text><text class="d-mono" x="983" y="96" text-anchor="end">03</text><text class="d-title" x="803" y="123">blueprint</text><text class="d-sub" x="803" y="143">4 files, 2,025 lines</text></g>
+<g class="a-service"><title>output: 17 files, 8,029 lines</title><rect class="d-box" x="789" y="184" width="208" height="88" rx="4"/><rect class="a-badge" x="803" y="196" width="40" height="16" rx="2"/><text class="d-mono" x="823" y="208" text-anchor="middle">AREA</text><text class="d-mono" x="983" y="208" text-anchor="end">03</text><text class="d-title" x="803" y="235">output</text><text class="d-sub" x="803" y="255">17 files, 8,029 lines</text></g>
+<g class="a-service"><title>project: 4 files, 795 lines</title><rect class="d-box" x="789" y="296" width="208" height="88" rx="4"/><rect class="a-badge" x="803" y="308" width="40" height="16" rx="2"/><text class="d-mono" x="823" y="320" text-anchor="middle">AREA</text><text class="d-mono" x="983" y="320" text-anchor="end">03</text><text class="d-title" x="803" y="347">project</text><text class="d-sub" x="803" y="367">4 files, 795 lines</text></g>
+<g class="a-service"><title>Shared files: 3 files, 345 lines</title><rect class="d-box" x="789" y="408" width="208" height="88" rx="4"/><rect class="a-badge" x="803" y="420" width="40" height="16" rx="2"/><text class="d-mono" x="823" y="432" text-anchor="middle">AREA</text><text class="d-mono" x="983" y="432" text-anchor="end">03</text><text class="d-title" x="803" y="459">Shared files</text><text class="d-sub" x="803" y="479">3 files, 345 lines</text></g>
+<g class="a-store"><title>analysis: 6 files, 3,173 lines</title><rect class="d-box" x="1161" y="184" width="208" height="88" rx="4"/><rect class="a-badge" x="1175" y="196" width="40" height="16" rx="2"/><text class="d-mono" x="1195" y="208" text-anchor="middle">AREA</text><text class="d-mono" x="1355" y="208" text-anchor="end">04</text><text class="d-title" x="1175" y="235">analysis</text><text class="d-sub" x="1175" y="255">6 files, 3,173 lines</text></g>
+<g class="a-store"><title>common: 5 files, 549 lines</title><rect class="d-box" x="1161" y="296" width="208" height="88" rx="4"/><rect class="a-badge" x="1175" y="308" width="40" height="16" rx="2"/><text class="d-mono" x="1195" y="320" text-anchor="middle">AREA</text><text class="d-mono" x="1355" y="320" text-anchor="end">04</text><text class="d-title" x="1175" y="347">common</text><text class="d-sub" x="1175" y="367">5 files, 549 lines</text></g>
+<g transform="translate(-0.181 552) scale(1.174468)">
+<path class="n-frame" d="M0 0L1200 0"/>
+<text class="n-label" x="32" y="30">Legend</text>
+<svg class="d-focal" x="85.2" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="115.2" y="30">Core</text>
+<svg class="a-service" x="152.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="182.8" y="30">Part of the system</text>
+<svg class="a-entry" x="301.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="331.8" y="30">Entry</text>
+<svg class="a-store" x="373.8" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="403.8" y="30">Foundation or store</text>
+<svg class="a-frame" x="526.8" y="19" width="24" height="14"><rect class="a-zone" x="1" y="1" width="22" height="12" rx="2"/></svg><text class="n-text n-muted" x="556.8" y="30">Zone</text>
+<svg class="d-primary" x="596.7" y="20" width="28" height="12"><path class="d-line" d="M0 6L20 6"/><path class="d-head" d="M28 6L20 2L20 10z"/></svg><text class="n-text n-muted" x="630.7" y="30">Strongest use of each part</text>
+<text class="n-label" x="32" y="60">Import loop</text>
+<text class="n-text" x="32" y="79">•</text>
+<text class="n-text" x="44" y="79">blueprint, output, project</text>
+<text class="n-text n-muted" x="32" y="107">Drawn from the imports, without a blueprint; commit unknown</text>
+</g>
 </svg>

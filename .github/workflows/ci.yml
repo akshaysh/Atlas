@@ -39,6 +39,7 @@ jobs:
         run: |
           atlas check-style examples/atlas/architecture.svg
           atlas check-style examples/atlas/flowchart.svg
+          atlas check-style examples/atlas/flowchart-2.svg
 
   package:
     runs-on: ubuntu-latest

@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="canvas-card" width="1200" height="1111" viewBox="-97.5 -44 1200 1111" role="img" aria-label="Chart 2: How a blueprint is checked and repaired">
+<style>
+.canvas-card text { font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif; fill: #14202a; }
+.canvas-card .d-title { font-size: 15px; font-weight: 600; }
+.canvas-card .d-sub { font-size: 12px; fill: #4f5a5e; }
+.canvas-card .d-mono { font: 11px "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; fill: #4f5a5e; }
+.canvas-card .d-box { fill: #fbfaf5; stroke: #7d7663; }
+.canvas-card .d-focal .d-box { fill: #d5e4da; stroke: #174d3b; }
+.canvas-card .d-focal text { fill: #14202a; }
+.canvas-card .d-pill { fill: #f2f0e8; stroke: #7d7663; stroke-width: 1; }
+.canvas-card .d-line { fill: none; stroke: #8c6a33; }
+.canvas-card .d-head { fill: #8c6a33; }
+.canvas-card .d-strong .d-line { stroke-width: 2.25; }
+.canvas-card .d-dashed .d-line { stroke-dasharray: 5 4; }
+.canvas-card .d-change .d-line { stroke: #2c6a70; }
+.canvas-card .d-change .d-head { fill: #2c6a70; }
+.canvas-card .d-danger .d-line { stroke: #883e35; }
+.canvas-card .d-danger .d-head { fill: #883e35; }
+.canvas-card .d-line { stroke-width: 1.5; }
+.canvas-card .d-box { stroke-width: 1.25; }
+.canvas-card .f-start .d-box { stroke: #14202a; }
+.canvas-card .f-decision .d-box { fill: #e8e5da; stroke: #8c6a33; }
+.canvas-card .f-stop .d-box { fill: rgba(136, 62, 53, 0.10); stroke: #883e35; }
+.canvas-card .d-open-head { fill: none; stroke: #8c6a33; stroke-width: 1.5; }
+.canvas-card .d-origin { fill: #8c6a33; }
+.canvas-card .d-origin.d-danger { fill: #883e35; }
+.canvas-card .d-path-1 .d-line { stroke: #14202a; }
+.canvas-card .d-path-1 .d-head { fill: #14202a; }
+.canvas-card .d-path-1 .d-open-head { stroke: #14202a; }
+.canvas-card .d-origin.d-path-1, .canvas-card .d-strip.d-path-1 { fill: #14202a; }
+.canvas-card .d-path-2 .d-line { stroke: #a87400; stroke-dasharray: 8 5; }
+.canvas-card .d-path-2 .d-head { fill: #a87400; }
+.canvas-card .d-path-2 .d-open-head { stroke: #a87400; }
+.canvas-card .d-origin.d-path-2, .canvas-card .d-strip.d-path-2 { fill: #a87400; }
+.canvas-card .d-path-3 .d-line { stroke: #2a78d6; stroke-dasharray: 0.1 4.5; stroke-linecap: round; }
+.canvas-card .d-path-3 .d-head { fill: #2a78d6; }
+.canvas-card .d-path-3 .d-open-head { stroke: #2a78d6; }
+.canvas-card .d-origin.d-path-3, .canvas-card .d-strip.d-path-3 { fill: #2a78d6; }
+.canvas-card .d-path-4 .d-line { stroke: #6b2fa0; stroke-dasharray: 11 4 2 4; }
+.canvas-card .d-path-4 .d-head { fill: #6b2fa0; }
+.canvas-card .d-path-4 .d-open-head { stroke: #6b2fa0; }
+.canvas-card .d-origin.d-path-4, .canvas-card .d-strip.d-path-4 { fill: #6b2fa0; }
+.canvas-card .n-text { font-size: 12px; }
+.canvas-card .n-label { font-size: 12px; font-weight: 600; }
+.canvas-card .n-muted { fill: #4f5a5e; }
+.canvas-card .n-frame { fill: none; stroke: #7d7663; stroke-width: 1; }
+.canvas-card .n-title { font-size: 16px; font-weight: 600; }
+</style>
+<rect x="-97.5" y="-44" width="1200" height="1111" fill="#f2f0e8"/>
+<g class="d-path-1"><title>From Context and brief to Model writes the blueprint (Agent run)</title><path class="d-line" d="M192 112L192 170"/><path class="d-head" d="M192 180L187 170L197 170z"/></g>
+<g class="d-path-1"><title>From Model writes the blueprint to Blueprint valid? (Agent run)</title><path class="d-line" d="M192 260L192 318"/><path class="d-head" d="M192 328L187 318L197 318z"/></g>
+<g class="d-danger"><title>From Model writes the blueprint to Stop: backend failed: backend error</title><path class="d-line" d="M352 220L643 220"/><path class="d-head" d="M653 220L643 215L643 225z"/></g>
+<g class="d-path-1"><title>From Blueprint valid? to Figures readable?: yes (Agent run)</title><path class="d-line" d="M192 492L192 550"/><path class="d-head" d="M192 560L187 550L197 550z"/></g>
+<g class="d-path-2"><title>From Blueprint valid? to Repair rounds left?: no (Repair by the model)</title><path class="d-line" d="M352 410L643 410"/><path class="d-head" d="M653 410L643 405L643 415z"/></g>
+<g class="d-path-1"><title>From Figures readable? to The best blueprint: yes (Agent run)</title><path class="d-line" d="M192 724L192 782"/><path class="d-head" d="M192 792L187 782L197 782z"/></g>
+<g class="d-path-2"><title>From Figures readable? to Repair rounds left?: no (Repair by the model)</title><path class="d-line" d="M352 642L480.5 642L480.5 424L670.3 424"/><path class="d-head" d="M680.3 424L670.3 419L670.3 429z"/></g>
+<g class="d-path-2"><title>From Repair rounds left? to Model writes the blueprint: yes, repair (Repair by the model)</title><path class="d-line" d="M680.3 396L545 396L545 234L362 234"/><path class="d-head" d="M352 234L362 239L362 229z"/></g>
+<g class="d-path-3"><title>From Repair rounds left? to Usable answer so far?: no (Goes on despite warnings)</title><path class="d-line" d="M813 492L813 550"/><path class="d-head" d="M813 560L808 550L818 550z"/></g>
+<g class="d-path-3"><title>From Usable answer so far? to The best blueprint: yes (Goes on despite warnings)</title><path class="d-line" d="M680.3 656L612.5 656L612.5 832L362 832"/><path class="d-head" d="M352 832L362 837L362 827z"/></g>
+<g class="d-danger"><title>From Usable answer so far? to Stop: invalid blueprint: no</title><path class="d-line" d="M813 724L813 782"/><path class="d-head" d="M813 792L808 782L818 782z"/></g>
+<rect class="d-pill" x="358" y="212" width="99" height="16" rx="8"/><text class="d-mono" x="407.5" y="224" text-anchor="middle">backend error</text>
+<rect class="d-pill" x="175.5" y="500" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="512" text-anchor="middle">yes</text>
+<rect class="d-pill" x="358" y="402" width="27" height="16" rx="8"/><text class="d-mono" x="371.5" y="414" text-anchor="middle">no</text>
+<rect class="d-pill" x="175.5" y="732" width="33" height="16" rx="8"/><text class="d-mono" x="192" y="744" text-anchor="middle">yes</text>
+<rect class="d-pill" x="467" y="524" width="27" height="16" rx="8"/><text class="d-mono" x="480.5" y="536" text-anchor="middle">no</text>
+<rect class="d-pill" x="502" y="306" width="86" height="16" rx="8"/><text class="d-mono" x="545" y="318" text-anchor="middle">yes, repair</text>
+<rect class="d-pill" x="799.5" y="500" width="27" height="16" rx="8"/><text class="d-mono" x="813" y="512" text-anchor="middle">no</text>
+<rect class="d-pill" x="596" y="736" width="33" height="16" rx="8"/><text class="d-mono" x="612.5" y="748" text-anchor="middle">yes</text>
+<rect class="d-pill" x="799.5" y="732" width="27" height="16" rx="8"/><text class="d-mono" x="813" y="744" text-anchor="middle">no</text>
+<g class="f-start"><title>Context and brief: The first round</title><rect class="d-box" x="32" y="32" width="320" height="80" rx="40"/><text class="d-title" x="192" y="69" text-anchor="middle">Context and brief</text><text class="d-sub" x="192" y="85" text-anchor="middle">The first round</text></g>
+<g class="f-step"><title>Model writes the blueprint: Claude, Codex or Strands on Bedrock</title><rect class="d-box" x="32" y="180" width="320" height="80"/><text class="d-title" x="192" y="217" text-anchor="middle">Model writes the blueprint</text><text class="d-sub" x="192" y="233" text-anchor="middle">Claude, Codex or Strands on Bedrock</text></g>
+<g class="f-stop"><title>Stop: backend failed: Unless an earlier answer is usable</title><rect class="d-box" x="653" y="180" width="320" height="80" rx="40"/><text class="d-title" x="813" y="217" text-anchor="middle">Stop: backend failed</text><text class="d-sub" x="813" y="233" text-anchor="middle">Unless an earlier answer is usable</text></g>
+<g class="f-decision"><title>Blueprint valid?: Checked strictly against the code</title><polygon class="d-box" points="192,328 352,410 192,492 32,410"/><text class="d-title" x="192" y="407" text-anchor="middle">Blueprint valid?</text><text class="d-sub" x="192" y="423" text-anchor="middle">Checked strictly against the code</text></g>
+<g class="f-decision"><title>Figures readable?: Text size and crossing arrows</title><polygon class="d-box" points="192,560 352,642 192,724 32,642"/><text class="d-title" x="192" y="639" text-anchor="middle">Figures readable?</text><text class="d-sub" x="192" y="655" text-anchor="middle">Text size and crossing arrows</text></g>
+<g class="f-decision"><title>Repair rounds left?: Up to max_repair_rounds</title><polygon class="d-box" points="813,328 973,410 813,492 653,410"/><text class="d-title" x="813" y="407" text-anchor="middle">Repair rounds left?</text><text class="d-sub" x="813" y="423" text-anchor="middle">Up to max_repair_rounds</text></g>
+<g class="f-decision"><title>Usable answer so far?: Warnings alone do not stop the run</title><polygon class="d-box" points="813,560 973,642 813,724 653,642"/><text class="d-title" x="813" y="639" text-anchor="middle">Usable answer so far?</text><text class="d-sub" x="813" y="655" text-anchor="middle">Warnings alone do not stop the run</text></g>
+<g class="f-stop"><title>Stop: invalid blueprint: The message lists the errors</title><rect class="d-box" x="653" y="792" width="320" height="80" rx="40"/><text class="d-title" x="813" y="829" text-anchor="middle">Stop: invalid blueprint</text><text class="d-sub" x="813" y="845" text-anchor="middle">The message lists the errors</text></g>
+<g class="d-focal"><title>The best blueprint: With a notice if it is hard to read</title><rect class="d-box" x="32" y="792" width="320" height="80" rx="40"/><text class="d-title" x="192" y="829" text-anchor="middle">The best blueprint</text><text class="d-sub" x="192" y="845" text-anchor="middle">With a notice if it is hard to read</text></g>
+<circle class="d-origin d-path-1" cx="192" cy="112" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="260" r="3.5"/>
+<circle class="d-origin d-danger" cx="352" cy="220" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="492" r="3.5"/>
+<circle class="d-origin d-path-2" cx="352" cy="410" r="3.5"/>
+<circle class="d-origin d-path-1" cx="192" cy="724" r="3.5"/>
+<circle class="d-origin d-path-2" cx="352" cy="642" r="3.5"/>
+<circle class="d-origin d-path-2" cx="680.3" cy="396" r="3.5"/>
+<circle class="d-origin d-path-3" cx="813" cy="492" r="3.5"/>
+<circle class="d-origin d-path-3" cx="680.3" cy="656" r="3.5"/>
+<circle class="d-origin d-danger" cx="813" cy="724" r="3.5"/>
+<g transform="translate(-97.5 -44) scale(1.000000)"><text class="n-title" x="32" y="30">Chart 2: How a blueprint is checked and repaired</text></g>
+<g transform="translate(-97.5 904) scale(1.000000)">
+<path class="n-frame" d="M0 0L1200 0"/>
+<text class="n-label" x="32" y="30">Legend</text>
+<svg class="f-start" x="85.2" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="115.2" y="30">Start</text>
+<svg class="f-step" x="154.9" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12"/></svg><text class="n-text n-muted" x="184.9" y="30">Step</text>
+<svg class="f-decision" x="222.6" y="19" width="24" height="14"><polygon class="d-box" points="12,1 23,7 12,13 1,7"/></svg><text class="n-text n-muted" x="252.6" y="30">Decision</text>
+<svg class="d-focal" x="314.4" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="344.4" y="30">End</text>
+<svg class="f-stop" x="377.7" y="19" width="24" height="14"><rect class="d-box" x="1" y="1" width="22" height="12" rx="6"/></svg><text class="n-text n-muted" x="407.7" y="30">Stops here</text>
+<svg class="d-path-1" x="480.4" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-1" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="538.4" y="30">Agent run</text>
+<svg class="d-path-2" x="604.6" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-2" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="662.6" y="30">Repair by the model</text>
+<svg class="d-path-3" x="790.4" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-path-3" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="848.4" y="30">Goes on despite warnings</text>
+<svg class="d-danger" x="1009.2" y="20" width="52" height="12"><path class="d-line" d="M3.5 6L42 6"/><path class="d-head" d="M52 6L42 1L42 11z"/><circle class="d-origin d-danger" cx="3.5" cy="6" r="3.5"/></svg><text class="n-text n-muted" x="1067.2" y="30">Failure or stop</text>
+<text class="n-label" x="32" y="60">Left out</text>
+<text class="n-text" x="32" y="79">•</text>
+<text class="n-text" x="44" y="79">If the backend fails in a repair round, an earlier blueprint without errors is used: The flow shows the usual case, a failure in the first round</text>
+<text class="n-text" x="32" y="98">•</text>
+<text class="n-text" x="44" y="98">An answer that is no blueprint goes to the next repair round, like an invalid one: It takes the same way through the flow</text>
+<text class="n-text" x="32" y="117">•</text>
+<text class="n-text" x="44" y="117">A later blueprint that dropped over a quarter of its failures and bypasses does not replace an earlier one: It goes to the next repair round, like an unreadable one</text>
+<text class="n-text n-muted" x="32" y="145">AI-written; structure and imports checked, completeness not checked; commit 5c5eceec1b9e</text>
+</g>
+</svg>
