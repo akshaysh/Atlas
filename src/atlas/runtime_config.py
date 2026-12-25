@@ -298,6 +298,7 @@ def is_in_git(path: Path) -> bool:
     """
     # The path as it is spelled comes second, as resolving it refuses network paths.
     places = (resolve_local(path), path.absolute())
+    homes: tuple[Path, ...]
     try:
         homes = (Path.home(), Path.home().resolve())
     except RuntimeError:  # as for some services
