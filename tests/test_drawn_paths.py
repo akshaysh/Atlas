@@ -213,6 +213,38 @@ class TestArrows(DrawnCase):
                 # Above the boxes, as they are drawn later.
                 self.assertGreater(svg.index('<circle class="d-origin'), svg.index("d-title"))
 
+    def test_arrows_between_the_same_boxes_stay_apart(self):
+        spec = drawn_spec()
+        spec["omitted"] = []
+        spec["flow"] = {
+            "nodes": [
+                {"id": "s", "label": "Start", "kind": "start"},
+                {"id": "a", "label": "Check", "can_fail": False},
+                {"id": "b", "label": "Settle", "can_fail": False},
+                {"id": "e", "label": "End", "kind": "end"},
+            ],
+            "edges": [
+                edge("s", "a", "happy", "m"),
+                edge("a", "e", "happy", "m"),
+                *(edge("a", "b", "branch", path, f"to {path}") for path in "mrpa"),
+                edge("a", "b", "stop", "", "failed"),
+                edge("b", "a", "loop", "r", "back"),
+            ],
+        }
+        svg = self.files(spec)["flowchart.svg"].partition('class="n-frame"')[0]
+        ways = re.findall(r'<path class="d-line" d="M([^"]*)"', svg)
+        self.assertEqual(len(ways), 8)
+        self.assertEqual(len(set(re.findall(r'<path class="d-head" d="([^"]*)"', svg))), 8)
+        parts = []
+        for number, way in enumerate(ways):
+            points = [tuple(map(float, point.split())) for point in way.split("L")]
+            parts += [(number, *sorted(pair)) for pair in zip(points, points[1:], strict=False)]
+        for (one, first, last), (other, start, end) in combinations(parts, 2):
+            for along, across in ((0, 1), (1, 0)):
+                if one != other and len({p[across] for p in (first, last, start, end)}) == 1:
+                    shared = min(last[along], end[along]) - max(first[along], start[along])
+                    self.assertLessEqual(shared, 0, (ways[one], ways[other]))
+
     def test_architecture_kinds(self):
         svg = self.files()["architecture.svg"]
         body = svg.partition("</style>")[2]

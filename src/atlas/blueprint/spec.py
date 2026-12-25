@@ -257,7 +257,11 @@ def arch_schema() -> dict:
             {
                 "source": text("The id of a node.", required=True),
                 "target": text("The id of another node.", required=True),
-                "label": label(limit),
+                "label": label(
+                    limit,
+                    "One outcome: a success and a failure are two edges, which may join "
+                    "the same nodes.",
+                ),
                 "kind": kind(kinds, default),
                 "path": text(
                     "The id of a path. Needed if there are paths, except for the kinds stop "

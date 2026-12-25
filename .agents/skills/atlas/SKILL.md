@@ -103,6 +103,7 @@ This prints one deterministic JSON object:
    - Always author `nodes`, not only a `flow`: each major area needs an architecture node, or `--strict` fails.
    - Keep the architecture concise and spread horizontally: **7–11 logical subsystems** (at most **12 nodes**) with explicit integer **`column` (`0..4`)** and at most **4 nodes per column** (put step-by-step detail in `flow`, not `nodes`).
    - There is no fixed limit of edges. `too-many-edges` is only advice (more than 1.5 edges per node): merge edges that say the same, but never remove one that shows an approval, a bypass, a failure, or a write.
+   - One edge stands for one outcome. Draw `PASS` and `REJECTED` as two edges, also between the same two nodes, each with its own path or kind (`mixed-outcome`).
    - **`omitted`**: `[{"what": "...", "reason": "...", "kind": "bypass|failure|step|component|rule", "node": "<node_id>", "flow_node": "<flow_node_id>", "where": "src/app/config.py:41"}]`
      - Always give this list: whatever a reader would miss in the diagrams, with the reason. Only `what` and `reason` are needed. An empty list states that nothing is left out; never use it to silence a rule.
      - Each flow `step` must say how it fails: a second edge out of it with a `branch`, `loop`, or `stop`, or a detail chart that it `opens` with such an edge, or an omission with `"kind": "failure"` and its id as `"flow_node"`, or `"can_fail": false` only if the code shows that it cannot fail.

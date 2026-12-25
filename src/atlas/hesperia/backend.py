@@ -114,8 +114,12 @@ none. Each major area needs a node.
 - Exactly one node is "focal": the core orchestrator.
 - Each person, caller or service that starts work is an "external" node, and an edge shows what \
 it gets back.
-- Each GATE or REVIEW node has an outgoing edge with a verdict such as PASS or REJECTED, or one \
-back to an earlier node, and then the flow has a branch or a stop.
+- Each GATE or REVIEW node has an outgoing edge with a verdict, such as one for PASS and one for \
+REJECTED, or one back to an earlier node, and then the flow has a branch or a stop.
+- One edge stands for one outcome. Never join a success and a failure, or two results that go on \
+in different ways, in one label such as "PASS or REJECTED" or "next or conflict", or in one vague \
+label such as "rebase". Two edges may join the same two nodes: give each its own label, and the \
+path or kind that it belongs to. Causes with the same result can share one, as "quota or crash".
 - The flow leads from a "start" to an "end". Each decision has at least two outgoing edges, all \
 with labels.
 - Every node is connected to the rest of its diagram.

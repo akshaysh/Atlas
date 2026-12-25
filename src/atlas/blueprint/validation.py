@@ -273,6 +273,7 @@ def _architecture_issues(
                 f"kind of edge {_edge_name(edge)} is unknown: {edge.kind!r}; "
                 f"valid: {', '.join(ARCH_EDGE_KINDS)}",
             )
+    yield from _outcome_issues("edge", diagram.edges)
     yield from _area_issues(
         "node",
         ((node.id, node.area) for node in diagram.nodes if node.kind != "external"),
@@ -304,7 +305,7 @@ def _architecture_issues(
             yield _warning(
                 "gate-without-verdict",
                 f"{node.badge.strip().upper()} node {node.id!r} has no outgoing edge "
-                "with a verdict (a label such as PASS or REJECTED) or back to an "
+                "with a verdict (such as one edge for PASS and one for REJECTED) or back to an "
                 "earlier node",
             )
 
@@ -422,6 +423,39 @@ def _unmapped_issues(
 
 def _is_gate(badge: str) -> bool:
     return badge.strip().upper() in _GATE_BADGES
+
+
+_GOOD_WORDS = frozenset(
+    "accepted approved clean complete merged next ok pass passed passes ready success valid".split()
+)
+_BAD_WORDS = frozenset(
+    "blocked conflict conflicts crash denied error errors exhausted fail failed fails failure "
+    "invalid not refused rejected timeout".split()
+)
+
+
+def _joins_outcomes(label: str) -> bool:
+    """Whether a label such as "PASS or REJECTED" stands for a success and a failure at once."""
+    parts = [
+        set(re.findall("[a-z]+", part))
+        for part in re.split(r"\b(?:or|and)\b|[/,;|&+]", label.lower())
+    ]
+    bad = [not _BAD_WORDS.isdisjoint(words) for words in parts]
+    good = [not _GOOD_WORDS.isdisjoint(words) for words in parts]
+    return any(bad) and any(g and not b for g, b in zip(good, bad, strict=True))
+
+
+def _outcome_issues(
+    what: str, edges: Iterable[ArchEdge | FlowEdge]
+) -> Iterator[ArchValidationIssue]:
+    for edge in edges:
+        if _joins_outcomes(edge.label):
+            yield _warning(
+                "mixed-outcome",
+                f"{what} {_edge_name(edge)} stands for a success and a failure: {edge.label!r}; "
+                "give each its own edge, which may join the same two nodes, with its own label "
+                "and path or kind",
+            )
 
 
 def _is_verdict(label: str) -> bool:
@@ -642,6 +676,7 @@ def _chart_issues(
         "flow node", ((repr(node.id), node) for node in diagram.nodes), {"label": "flow_node_label"}
     )
     yield from _label_issues("flow edge", _named(diagram.edges), {"label": "flow_edge_label"})
+    yield from _outcome_issues("flow edge", diagram.edges)
     if len(diagram.nodes) > _MAX_CHART_NODES:
         yield _warning(
             "crowded-flow",

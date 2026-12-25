@@ -157,6 +157,7 @@ _OPENS_HEIGHT = 100  # of a step that opens a chart, with a line that names it
 _STRIP, _INSET = 7, 4  # width of a strip, and from an outline to the one inside of it
 _MAX_COLUMNS = 4
 _SLOTS = (14, 26)  # offsets of lines from the middle of a node's side
+_MORE_SLOTS = (36, 7, 20)  # only where many lines meet, as some of these are close together
 _LANE = 16
 _TRACK = 12
 _SIDE = 20  # between a node and the nearest lane; an arrowhead fits into it
@@ -288,6 +289,8 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
     # Offsets in use, by row and gutter. Nodes on both sides of a gutter share them, so
     # that no line that leaves one lies on a line that arrives at the other.
     used: dict[Cell, set[float]] = defaultdict(set)
+    # What arrives at such an offset: the node, and what the color of the arrow stands for.
+    arriving: dict[tuple[Cell, float], tuple[str, str]] = {}
     down: set[Cell] = set()
     for route in routes:
         source, target = route.source, route.target
@@ -305,13 +308,24 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
                 for gutter in gutters:
                     used[gutter].add(0)
 
-    def offset(shape: _Shape, gutter: int, up: bool) -> float:
-        taken = used[shape.row, gutter]
+    def offset(route: _Route, shape: _Shape, gutter: int, up: bool) -> float:
+        cell = (shape.row, gutter)
+        taken = used[cell]
         first, second = (-1, 1) if up else (1, -1)
         options = [0, *(sign * slot for sign in (first, second) for slot in _SLOTS)]
-        # Lines only share an end where more meet than a node has room for.
-        chosen = next((option for option in options if option not in taken), options[1])
+        look = "stop" if route.edge.kind == "stop" else f"path {route.edge.path}"
+        what = (shape.node.id, look) if shape is route.target else None
+        # Where many lines meet, those that say the same share an end. Others only do if
+        # there are more than a node has room for.
+        chosen = next((option for option in options if option not in taken), None)
+        if chosen is None:
+            more = [sign * slot for slot in _MORE_SLOTS for sign in (first, second)]
+            same = [slot for slot in options if what and arriving.get((cell, slot)) == what]
+            free = [slot for slot in more if slot not in taken]
+            chosen = [*same, *free, options[1]][0]
         taken.add(chosen)
+        if what:
+            arriving.setdefault((cell, chosen), what)
         return chosen
 
     # A line back to its own node needs two ends that are apart, so it chooses first.
@@ -337,8 +351,8 @@ def _routes(diagram: FlowchartDiagram, shapes: dict[str, _Shape]) -> list[_Route
         up = target.row < source.row
         if route.leaves != route.arrives:
             route.channel = target.row if target.row > source.row else target.row + 1
-        route.start = offset(source, route.leaves, up)
-        route.end = offset(target, route.arrives, not up)
+        route.start = offset(route, source, route.leaves, up)
+        route.end = offset(route, target, route.arrives, not up)
     return routes
 
 

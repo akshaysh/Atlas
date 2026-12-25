@@ -289,6 +289,7 @@ Longer text is allowed, but may be cut in the drawing, and `--strict` warns abou
 | `unbacked-edge` | warning | No import connects these two. Correct the arrow, or use `async` if they meet only while running. |
 | `missing-return-path` | warning | Show what an outside caller gets back |
 | `gate-without-verdict` | warning | Give a `GATE` or `REVIEW` box an arrow such as `PASS` or one that leads back |
+| `mixed-outcome` | warning | An arrow has a label like "PASS or REJECTED", for a success and a failure. Draw one arrow for each; two arrows may join the same two boxes. |
 | `gate-without-branch` | warning | Show in the flow what happens when a gate says no |
 | `too-many-nodes`, `crowded-column` | warning | Stay within 12 boxes and 4 boxes in a column |
 | `crowded-flow` | warning | A flow chart has more than 16 nodes. Move a busy path into a [detail chart](#detail-charts), without dropping a failure, an approval, a bypass or a write. |

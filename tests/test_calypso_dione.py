@@ -769,6 +769,21 @@ class TestNotes(RepoCase):
         self.spec["flow"]["nodes"][0]["actor"] = "person"  # a start asks for no approval
         self.assertEqual(self.rules(), [])
 
+    def test_an_edge_for_two_outcomes(self):
+        found = [("warning", "mixed-outcome")]
+        for edges in (self.spec["edges"], self.spec["flow"]["edges"]):
+            edge = next(edge for edge in edges if edge.get("label"))
+            before = edge["label"]
+            for edge["label"] in ("PASS or REJECTED", "PASS / FAIL", "next, conflict"):
+                self.assertEqual(self.rules(), found, edge["label"])
+            for edge["label"] in ("failed or busy", "PASS", "not valid, error", "yes, all PASS"):
+                self.assertNotIn(found[0], self.rules(), edge["label"])
+            edge["label"] = before
+        # Two edges between the same nodes are fine.
+        edge = next(edge for edge in self.spec["edges"] if edge.get("label"))
+        self.spec["edges"].append({**edge, "label": "FAILED", "kind": "danger"})
+        self.assertEqual(self.rules(), [])
+
     def test_unclear_bypass(self):
         found = [("warning", "unclear-bypass")]
         for node in (self.spec["nodes"][3], self.spec["flow"]["nodes"][1]):
