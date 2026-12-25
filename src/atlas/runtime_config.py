@@ -37,7 +37,7 @@ from typing import Any
 from atlas.cartographer.config import _BOUNDS
 from atlas.cartographer.tools import redact_secrets
 from atlas.common.checks import as_text, check_positive
-from atlas.common.files import MAX_FILE_BYTES, resolve_local
+from atlas.common.files import MAX_FILE_BYTES, reject_network, resolve_local
 from atlas.common.git import _has_repository
 
 RUNTIME_SCHEMA_VERSION = "1.0"
@@ -70,7 +70,7 @@ class RuntimeModeError(RuntimeConfigError):
 
 
 class RuntimePermissionError(RuntimeConfigError):
-    """The permissions do not allow a backend."""
+    """The permissions do not allow a backend, or the agent at all."""
 
 
 @dataclass(frozen=True)
@@ -253,7 +253,8 @@ def enforce_atlas_runtime(
     Raises:
         RuntimeModeError: The mode is not available, or does not allow the backend.
         RuntimeConfigError: The model or the region is not allowed.
-        RuntimePermissionError: The backend does not redact secrets, but has to.
+        RuntimePermissionError: The backend does not redact secrets, but has to, or the agent
+            may not use the tools that it needs to inspect the repository.
     """
     _check_mode(config.mode)
     allowed = _MODE_BACKENDS[config.mode]
@@ -271,6 +272,11 @@ def enforce_atlas_runtime(
             "region", aws_region, default=settings.region, allowed=settings.allowed_regions
         )
     permissions = replace(config.permissions, allow_shell=False, allow_repo_write=False)
+    if not permissions.allow_evidence_tools:
+        raise RuntimePermissionError(
+            "the agent needs tools to inspect the repository, but allow_evidence_tools is false; "
+            f"to use it, set it to true in [permissions.tools.{_TOOL}] of the runtime config"
+        )
     if backend in LOCAL_BACKENDS and permissions.require_secret_redaction:
         raise RuntimePermissionError(
             f"the backend {backend} reads files without redacting secrets, but "
@@ -318,11 +324,13 @@ def _default_dir(env: Mapping[str, str]) -> Path | None:
 
 
 def _read_outside_git(path: Path) -> bytes:
-    if is_in_git(path):
-        raise RuntimeConfigError("it is inside of a Git repository; keep it outside of any")
-    for place in (path, path.absolute().parent):
+    path = path.absolute()
+    reject_network(str(path))
+    for place in (*reversed(path.parents), path):  # from the top, so that no link is followed
         if place.is_symlink() or place.is_junction():
             raise RuntimeConfigError(f"{place} is a symbolic link or a junction")
+    if is_in_git(path):
+        raise RuntimeConfigError("it is inside of a Git repository; keep it outside of any")
     if not path.is_file():
         raise RuntimeConfigError("there is no such file")
     with path.open("rb") as file:

@@ -158,6 +158,24 @@ class LocalFileTests(FileCase):
                 with self.subTest((method, name)), mock.patch.object(Path, method, is_link):
                     self.assert_refused(f"{name} is a symbolic link or a junction")
 
+    def test_links_further_up(self):
+        self.folder = self.root / "linked" / "between" / "config"
+        self.path = self.folder / "runtime.toml"
+        self.assertEqual(self.load(SUBSCRIPTION).mode, "subscription")
+        for method in ("is_symlink", "is_junction"):
+            for name in ("linked", "between"):
+
+                def is_link(path, name=name):
+                    return path.name == name
+
+                with self.subTest((method, name)), mock.patch.object(Path, method, is_link):
+                    self.assert_refused(f"{name} is a symbolic link or a junction")
+                    with (
+                        contextlib.chdir(self.folder),
+                        self.assertRaisesRegex(RuntimeConfigError, f"{name} is a symbolic link"),
+                    ):
+                        LocalFileConfigAdapter(config_path="runtime.toml").load()
+
     def test_invalid_files(self):
         for text, message in (
             ("mode = ", "Invalid"),
@@ -292,6 +310,20 @@ class EnforceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimePermissionError, "without redacting"):
                 enforce_atlas_runtime(self.config("subscription"), backend=backend)
 
+    def test_evidence_tools(self):
+        denied = ToolPermissions(allow_evidence_tools=False, require_secret_redaction=False)
+        for mode, backend in (
+            ("subscription", "claude-cli"),
+            ("subscription", "codex-cli"),
+            ("bedrock", "bedrock-strands"),
+        ):
+            config = self.config(mode, permissions=denied, model_id=MODEL, region=REGION)
+            with (
+                self.subTest(backend),
+                self.assertRaisesRegex(RuntimePermissionError, "allow_evidence_tools is false"),
+            ):
+                enforce_atlas_runtime(config, backend=backend)
+
     def test_allowlists(self):
         lists = {"allowed_models": (MODEL,), "allowed_regions": (REGION,)}
         pinned = {"model_id": MODEL, "region": REGION}
@@ -390,6 +422,11 @@ class CommandTests(FileCase):
             (UNREDACTED, ("--backend", "bedrock-strands"), "does not allow the backend"),
             (SUBSCRIPTION, (), "without redacting"),
             (HEAD + 'mode = "bedrock"', (), "needs a model"),
+            (
+                BEDROCK + "[permissions]\nallow_evidence_tools = false\n",
+                (),
+                "allow_evidence_tools is false",
+            ),
         ):
             with self.subTest(message):
                 config, errors = self.agent(*options, text=text, status=1)
