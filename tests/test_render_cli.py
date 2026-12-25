@@ -38,7 +38,7 @@ from atlas.project.session import (
     SessionOverrides,
     load_session,
 )
-from tests.helpers import ROOT, TempDirCase, run_cli, write_files
+from tests.helpers import NO_CONFIG_NOTICE, ROOT, TempDirCase, run_cli, write_files
 
 HOSTILE = '<script>alert("x")</script> `%%{init}%%`\n```'
 
@@ -822,7 +822,7 @@ class TestCli(TempDirCase):
 
     def test_writes_all_reports(self):
         status, errors = self.run_main(str(self.repo), "--out", str(self.out))
-        self.assertEqual((status, errors), (0, ""))
+        self.assertEqual((status, errors), (0, NO_CONFIG_NOTICE))
         graph = json.loads((self.out / "graph.json").read_text(encoding="utf-8"))
         self.assertEqual(graph["flows"][0]["steps"], ["main:main", "main:work"])
         self.assertIn("```mermaid", (self.out / "report.md").read_text(encoding="utf-8"))
@@ -902,14 +902,14 @@ class TestCli(TempDirCase):
     def test_map_files_and_options(self):
         base = [str(self.repo), "--out", str(self.out)]
         self.write_map_files()
-        self.assertEqual(self.run_main(*base), (0, ""))
+        self.assertEqual(self.run_main(*base), (0, NO_CONFIG_NOTICE))
         overview = self.report()
         others = {name: (self.out / name).read_bytes() for name in ("graph.json", "report.md")}
         self.assertIn("My system", overview)
         self.assertNotIn('class="files"', overview)
 
         def listed(*options):
-            self.assertEqual(self.run_main(*base, *options), (0, ""))
+            self.assertEqual(self.run_main(*base, *options), (0, NO_CONFIG_NOTICE))
             for name, content in others.items():
                 self.assertEqual((self.out / name).read_bytes(), content)
             return re.findall(r'class="path" title="([^"]*)"', self.report())
@@ -961,7 +961,9 @@ class TestCli(TempDirCase):
         self.assertIn("--accent: #abcdef;", self.report())
 
     def test_default_design(self):
-        self.assertEqual(self.run_main(str(self.repo), "--out", str(self.out)), (0, ""))
+        self.assertEqual(
+            self.run_main(str(self.repo), "--out", str(self.out)), (0, NO_CONFIG_NOTICE)
+        )
         self.assertIn(render_tokens_css(BUILTIN_PRESETS["yggdrasil"]), self.report())
 
     def test_faint_colors_give_a_warning(self):
@@ -982,9 +984,9 @@ class TestCli(TempDirCase):
                 )
                 self.assertNotIn("dark theme", errors)
         # A preset is used as it is, even one with a faint accent.
-        for argv in (analyze, export):
+        for argv, expected in ((analyze, NO_CONFIG_NOTICE), (export, "")):
             for name in BUILTIN_PRESETS:
-                self.assertEqual(self.run_main(*argv, "--design", name), (0, ""))
+                self.assertEqual(self.run_main(*argv, "--design", name), (0, expected))
 
     def test_invalid_design_fails_without_output(self):
         base = [str(self.repo), "--out", str(self.out)]

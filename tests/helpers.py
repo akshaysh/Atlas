@@ -14,6 +14,8 @@ from atlas.analysis.models import Dependency, Flow, Module, RepoGraph
 from atlas.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
+# What plain ``atlas <repo>`` prints to stderr, as the tests run without a runtime config.
+NO_CONFIG_NOTICE = "atlas: notice: no runtime.toml found; using the defaults\n"
 
 
 class TempDirCase(unittest.TestCase):

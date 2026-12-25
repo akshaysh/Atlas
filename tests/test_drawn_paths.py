@@ -26,7 +26,7 @@ from atlas.output.notes import DiagramNotes, Section, draw_notes
 from atlas.output.reports import build_atlas, render_reports
 from atlas.output.style_lint import lint_artifact
 from atlas.project.session import create_session, refine_session
-from tests.helpers import Page, TempDirCase, run_cli
+from tests.helpers import NO_CONFIG_NOTICE, Page, TempDirCase, run_cli
 from tests.test_notes import SVG, Case, blueprint, every_kind, shown
 
 NAMES = ("Main path", "Repair", "A person decides", "Way around")
@@ -570,7 +570,7 @@ class TestDetails(DrawnCase):
         self.assertNotIn("flowchart-notes", errors)
         self.assertTrue((out / "flowchart-3.svg").is_file())
         # A run that writes no charts says nothing of them.
-        self.assertEqual(run_cli(self.repo, "--out", out)[2], "")
+        self.assertEqual(run_cli(self.repo, "--out", out)[2], NO_CONFIG_NOTICE)
         self.assertEqual(older_charts(self.root / "missing", ["flowchart.svg"]), "")
 
     def test_panels_alone(self):

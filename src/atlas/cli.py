@@ -35,6 +35,7 @@ from atlas.cartographer import (
     load_agent_config,
     run_atlas_agent,
 )
+from atlas.cartographer.config import _BOUNDS, _ENVIRONMENT, CONFIG_FILENAME, AgentConfig
 from atlas.cartographer.publish import encode_artifact
 from atlas.catalog import (
     DESIGN_SYSTEM_KIND,
@@ -51,6 +52,7 @@ from atlas.catalog_admin import (
     publish_design_bundle,
     validate_design_bundle,
 )
+from atlas.common.files import read_repo_json, resolve_local
 from atlas.datum import validate_arch_spec
 from atlas.output.design import (
     BUILTIN_PRESETS,
@@ -91,6 +93,15 @@ from atlas.project.session import (
     load_session,
     refine_session,
     save_session,
+)
+from atlas.runtime_config import (
+    BEDROCK_BACKEND,
+    LOCAL_BACKENDS,
+    RUNTIME_FILENAME,
+    RuntimeConfig,
+    enforce_atlas_runtime,
+    is_in_git,
+    load_runtime_config,
 )
 from atlas.survey import (
     build_llm_context,
@@ -154,6 +165,16 @@ def _add_design_ref(parser: argparse.ArgumentParser) -> None:
         "--expected-design-sha256",
         metavar="HEX",
         help="fail unless the profile of --design-ref has this digest",
+    )
+
+
+def _add_runtime(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--runtime-config",
+        metavar="PATH",
+        help=f"{RUNTIME_FILENAME} with the mode and the permissions of 'atlas agent', outside of "
+        "any Git repository (default: RUNEWRIGHT_MODE and its related variables, else the file "
+        "in RUNEWRIGHT_CONFIG_DIR or the user's config directory, if any)",
     )
 
 
@@ -257,6 +278,7 @@ def _parser() -> argparse.ArgumentParser:
         f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}",
     )
     _add_design_ref(parser)
+    _add_runtime(parser)
     _keep_abbreviations(parser, "--design", "--des")
     _keep_abbreviations(parser, "--expand", "--e")
     return parser
@@ -580,6 +602,7 @@ def _agent_parser() -> argparse.ArgumentParser:
     _add_brief(parser, default)
     _add_design(parser, default)
     _add_design_ref(parser)
+    _add_runtime(parser)
     _keep_abbreviations(parser, "--design", "--d")
     parser.add_argument(
         "--session-file",
@@ -744,9 +767,15 @@ def _brief_options(args: argparse.Namespace) -> dict[str, str]:
     }
 
 
+def _runtime(args: argparse.Namespace) -> RuntimeConfig | None:
+    _check_given(args, "runtime_config")
+    return load_runtime_config(config_path=args.runtime_config)
+
+
 def _analyze(args: argparse.Namespace) -> int:
     repo = _repository(args.target_repo)
     _check_given(args, "out")
+    runtime = _runtime(args)  # not needed here, but a mistake in it should not go unnoticed
     brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
     profile = _catalog_profile(args) or _chosen_profile(args, repo, brief)
     content = load_content(
@@ -756,7 +785,10 @@ def _analyze(args: argparse.Namespace) -> int:
     if brief.target in TARGET_SIZES:
         files |= _figures(content, profile)
     _warn_contrast(profile)
-    return _write(Path(args.out), files)
+    status = _write(Path(args.out), files)
+    if runtime is None:
+        print(f"atlas: notice: no {RUNTIME_FILENAME} found; using the defaults", file=sys.stderr)
+    return status
 
 
 def _figures(
@@ -1114,18 +1146,64 @@ def _export_session(args: argparse.Namespace) -> int:
     return _report(", ".join(path.name for path in written), Path(args.repo))
 
 
+def _runtime_agent_config(
+    runtime: RuntimeConfig, options: Mapping[str, str], env: Mapping[str, str]
+) -> AgentConfig:
+    """The settings of the agent within ``runtime``, or an error if it does not allow them.
+
+    The settings of ``runtime`` come first, then ``options``, ``env`` and the agent config. One
+    that is in a Git repository can only lower the limits, as whoever wrote it may be anyone.
+    """
+    load_agent_config(env=env)  # refuses an invalid file, whatever is used of it
+    local = read_repo_json(resolve_local(Path()), CONFIG_FILENAME) or {}
+    limits = {key: local[key] for key in _BOUNDS if key in local}
+    if local.keys() - limits.keys() and is_in_git(Path()):
+        ignored = ", ".join(sorted(local.keys() - limits.keys()))
+        print(
+            f"atlas: notice: {CONFIG_FILENAME} is in a Git repository, so the runtime config "
+            f"does not let it set: {ignored}",
+            file=sys.stderr,
+        )
+        local = limits
+    bedrock = runtime.bedrock
+    chosen = {
+        "backend": BEDROCK_BACKEND if runtime.mode == "bedrock" else LOCAL_BACKENDS[0],
+        **local,
+        **{key: env[name] for name, key in _ENVIRONMENT.items() if env.get(name)},
+        **options,
+    }
+    for key, value in (
+        ("bedrock_model_id", bedrock.model_id),
+        ("aws_region", bedrock.region),
+        ("aws_profile", bedrock.aws_profile),
+    ):
+        if value is not None:
+            chosen[key] = value
+    config = AgentConfig.from_dict(chosen)
+    permissions = enforce_atlas_runtime(
+        runtime,
+        backend=config.backend,
+        bedrock_model_id=config.bedrock_model_id,
+        aws_region=config.aws_region,
+    )
+    ceilings = {key: getattr(permissions, key) for key in _BOUNDS}
+    return replace(
+        config, **{key: min(most, limits.get(key, most)) for key, most in ceilings.items()}
+    )
+
+
 def _agent(args: argparse.Namespace) -> int:
     repo = _repository(args.target_repo)
     _check_given(args, "out", "session_file")
     session_path = None if args.session_file is None else Path(args.session_file)
-    config = replace(
-        load_agent_config(),
-        **{
-            key: getattr(args, key)
-            for key in ("backend", "profile")
-            if getattr(args, key) is not None
-        },
-    )
+    options = {
+        key: getattr(args, key) for key in ("backend", "profile") if getattr(args, key) is not None
+    }
+    runtime = _runtime(args)
+    if runtime is None:
+        config = replace(load_agent_config(), **options)
+    else:
+        config = _runtime_agent_config(runtime, options, os.environ)
     if session_path is not None and os.path.lexists(session_path):
         brief = load_session(session_path).brief
     else:

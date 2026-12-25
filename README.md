@@ -83,6 +83,50 @@ kind = "design.system"
 
 For `s3://<bucket>[/<prefix>]`, install `boto3`, sign in with an AWS SSO profile or an IAM role (static keys are refused), and set `ATLAS_CATALOG_REGION` and `ATLAS_CATALOG_ALLOWED_REGIONS` (separated by commas). `ATLAS_CATALOG_BUCKET_OWNER`, an account id, is optional.
 
+## Optional: a runtime config
+
+A `runtime.toml` outside of any repository says which kind of backend `atlas agent` may use, and what it may do. The repository that you analyze cannot change it. Compass can use the same file.
+
+```toml
+schema_version = "1.0"
+mode = "bedrock"                 # or "subscription"
+
+[bedrock]
+aws_profile = "team-sso"
+region = "us-east-1"
+allowed_regions = ["us-east-1"]
+model_id = "us.anthropic.claude-sonnet-5-6"
+allowed_models = ["us.anthropic.claude-sonnet-5-6"]
+
+[permissions]                    # for all tools
+require_secret_redaction = true  # the default
+
+[permissions.tools.atlas]        # for Atlas only, replaces the above
+max_file_reads = 8
+```
+
+Atlas uses the first of these that it finds, and never merges them:
+
+1. The file given with `--runtime-config <path>`, for plain `atlas` or `atlas agent`.
+2. The environment, if `RUNEWRIGHT_MODE` is set, with `RUNEWRIGHT_BEDROCK_MODEL`, `RUNEWRIGHT_BEDROCK_ALLOWED_MODELS`, `RUNEWRIGHT_BEDROCK_REGION`, `RUNEWRIGHT_BEDROCK_ALLOWED_REGIONS`, `RUNEWRIGHT_AWS_PROFILE` and `RUNEWRIGHT_PERM_REQUIRE_SECRET_REDACTION`. Lists are separated by commas.
+3. `runtime.toml` in `RUNEWRIGHT_CONFIG_DIR`, else in `%LOCALAPPDATA%\runewright` on Windows or `~/.config/runewright` elsewhere.
+
+With a runtime config:
+
+| Mode | Backends | Also needed |
+| --- | --- | --- |
+| `subscription` | `claude-cli`, `codex-cli` | `require_secret_redaction = false`, because these backends do not redact secrets |
+| `bedrock` | `bedrock-strands` | A model and a region that are allowed. Without a list, only the `model_id` or `region` of the config is |
+| `api` | None, reserved | |
+
+- Its Bedrock settings replace those of the environment and of `.atlas-agent.json`.
+- `max_file_reads`, `max_repair_rounds` and `timeout_seconds` are upper limits. The defaults are 12, 3 and 300.
+- A `.atlas-agent.json` inside a Git repository can only lower these limits. Its other settings are ignored, with a notice.
+- `allow_shell` and `allow_repo_write` are always off for the agent. `--write-blueprint` still works, as Atlas itself writes that file. `allow_network` and `allow_evidence_tools` have no effect in Atlas.
+- A file in a Git repository, behind a symbolic link or junction, with unknown keys, or with a secret is refused.
+
+Without a runtime config, everything works as before. Plain `atlas` prints a one-line notice to stderr.
+
 ## Requirements
 
 - Python 3.12 or newer. Atlas has no other required dependencies.

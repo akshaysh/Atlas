@@ -26,7 +26,7 @@ from atlas.output.export import (
 from atlas.output.style_lint import lint_artifact
 from atlas.project.brief import AtlasBrief
 from atlas.project.content import load_content
-from tests.helpers import TempDirCase, write_files
+from tests.helpers import NO_CONFIG_NOTICE, TempDirCase, write_files
 
 SVG = "{http://www.w3.org/2000/svg}"
 PNG = b"\x89PNG\r\n\x1a\nimage"
@@ -514,7 +514,8 @@ class TestCli(RepoCase):
         base = [self.repo, "--out", self.out]
         self.assertEqual(self.run_main(*base)[0], reports)
         self.assertEqual(
-            self.run_main(*base, "--target", "slides"), (reports | SVG_NAMES | PNG_NAMES, "")
+            self.run_main(*base, "--target", "slides"),
+            (reports | SVG_NAMES | PNG_NAMES, NO_CONFIG_NOTICE),
         )
         self.assertEqual(self.root_of("flowchart.svg").get("width"), "1600")
 

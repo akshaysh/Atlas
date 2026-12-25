@@ -1,7 +1,7 @@
 {
   "scope": "atlas",
   "areas": [
-    { "name": "Command line", "paths": ["cli.py", "catalog_admin.py", "__main__.py"] },
+    { "name": "Command line", "paths": ["cli.py", "catalog_admin.py", "runtime_config.py", "__main__.py"] },
     { "name": "Agent", "paths": ["cartographer/"] },
     { "name": "Static analysis", "paths": ["survey.py", "analysis/"] },
     { "name": "Checks and sessions", "paths": ["datum.py", "blueprint/", "project/"] },
