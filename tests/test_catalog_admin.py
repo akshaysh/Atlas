@@ -159,6 +159,25 @@ class ValidateTests(AdminCase):
                     message = self.assert_invalid(f"{name} seems to contain a secret", bundle)
                     self.assertNotIn(GITHUB_TOKEN, message)
 
+    def test_secrets_in_names(self):
+        for number, name in enumerate(
+            (
+                f"{GITHUB_TOKEN}.txt",
+                f"docs/{GITHUB_TOKEN}.md",
+                f"{GITHUB_TOKEN}/guide.md",
+                # These are refused for another reason too, which must not repeat the name.
+                f".{GITHUB_TOKEN}",
+                f"a {GITHUB_TOKEN}.md",
+            )
+        ):
+            bundle = self.bundle(f"org/names@1.0.{number}", files={name: "x"})
+            with self.subTest(number):
+                message = self.assert_invalid("name of a file or folder .* a secret", bundle)
+                self.assertNotIn(GITHUB_TOKEN, message)
+        with mock.patch.object(Path, "is_symlink", lambda path: GITHUB_TOKEN in path.name):
+            message = self.assert_invalid("name of a file or folder .* a secret", bundle)
+        self.assertNotIn(GITHUB_TOKEN, message)
+
     def test_unsafe_files(self):
         self.assert_invalid("hidden file or folder: .env", self.bundle(files={".env": "x"}))
         self.assert_invalid("unsafe file name 'a b.md'", self.bundle(CHILD, files={"a b.md": "x"}))
@@ -210,7 +229,11 @@ class LocalTests(AdminCase):
         resolve_design_profile(LocalCatalogResolver(self.folder), BASE)
 
     def test_an_invalid_bundle_changes_nothing(self):
-        for bundle in (self.bundle(design={"light": {"ink": "x"}}), self.child()):
+        for bundle in (
+            self.bundle(design={"light": {"ink": "x"}}),
+            self.child(),
+            self.bundle("org/x@1.0.0", files={f"{GITHUB_TOKEN}.txt": "x"}),
+        ):
             with self.assertRaises(CatalogError):
                 publish_design_bundle(bundle, self.folder)
             self.assertFalse(self.folder.exists())
@@ -353,6 +376,12 @@ class S3Tests(AdminCase):
         self.assertTrue(self.s3.puts[-1]["IfMatch"])
         with self.assertRaises(CatalogBlockedError):
             self.resolver().resolve(CHILD)
+
+    def test_a_secret_in_a_name_is_not_uploaded(self):
+        with self.assertRaisesRegex(CatalogError, "seems to contain a secret") as caught:
+            self.publish(self.bundle(files={f"{GITHUB_TOKEN}.txt": "x"}))
+        self.assertNotIn(GITHUB_TOKEN, str(caught.exception))
+        self.assertEqual(self.s3.puts, [])
 
     def test_versions_are_never_replaced(self):
         self.publish(self.bundle())
@@ -579,9 +608,11 @@ class CommandTests(AdminCase):
     def test_admin_commands_fail(self):
         source = ("--catalog", self.folder)
         secret = self.bundle("org/x@1.0.0", files={"note.md": GITHUB_TOKEN})
+        secret_name = self.bundle("org/y@1.0.0", files={f"{GITHUB_TOKEN}.txt": "x"})
         for argv, message in (
             (("validate", self.root / "none"), "not a directory"),
             (("validate", secret), "secret"),
+            (("publish", secret_name, *source), "secret"),
             (("publish", self.bundle(), *source), "already published"),
             (("publish", self.bundle()), "no catalog given"),
             (("list",), "no catalog given"),

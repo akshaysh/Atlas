@@ -229,7 +229,7 @@ def block_catalog_artifact(
 
 
 def _read_bundle(bundle_dir: Path) -> dict[str, bytes]:
-    """Return all files of a bundle, refusing links, hidden files and unsafe names."""
+    """Return all files of a bundle, refusing links, hidden files, and unsafe or secret names."""
     try:
         root = bundle_dir.resolve(strict=True)
         # First, so that a wrong directory is not read as a whole.
@@ -241,6 +241,13 @@ def _read_bundle(bundle_dir: Path) -> dict[str, bytes]:
             for name in (*folders, *file_names):
                 path = folder / name
                 relative = path.relative_to(root).as_posix()
+                # First, as any other message about the path repeats it. Folders are checked
+                # before what is in them.
+                if redact_secrets(relative) != relative:
+                    raise CatalogError(
+                        "the name of a file or folder in the bundle seems to contain a secret; "
+                        "rename it before publishing"
+                    )
                 if _is_link(path):
                     raise CatalogIntegrityError(f"the bundle contains a link: {relative}")
                 if name.startswith("."):
