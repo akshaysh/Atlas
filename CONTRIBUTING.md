@@ -78,6 +78,7 @@ atlas validate-arch . --strict
 # Verify sample diagrams conform to the design language
 atlas check-style examples/atlas/architecture.svg
 atlas check-style examples/atlas/flowchart.svg
+atlas check-style examples/atlas/flowchart-2.svg
 ```
 
 To auto-format and apply safe lint fixes locally:

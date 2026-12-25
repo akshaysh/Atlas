@@ -156,8 +156,9 @@ atlas check-layout "<out_dir>/report.html" --strict
 atlas export-images "<target_repo>" --out "<out_dir>/preview" --format png --scale 1 [--design <preset_or_path>]
 ```
 
-3. Open `<out_dir>/preview/architecture.png` and `flowchart.png` and look at them: clipped or overlapping text, lines through boxes, crowded columns, a missing focal node, or a story that does not match the code. Without Edge or Chrome, `atlas` prints a notice and writes only SVG files: skip the visual check and tell the user so.
-4. If the check or the look finds a problem, repair `.atlas-arch.json` (shorter labels, other `column` values, fewer nodes or edges), then repeat Steps 3c, 3d, and 3e. If a problem is still there after 3 rounds, stop and tell the user what remains.
+3. Open `<out_dir>/preview/architecture.png`, `flowchart.png` and, for each detail chart, `flowchart-2.png` and so on, and look at them: clipped or overlapping text, lines through boxes, crowded columns, a missing focal node, or a story that does not match the code. Without Edge or Chrome, `atlas` prints a notice and writes only SVG files: skip the visual check and tell the user so.
+4. For `small-text` or `many-crossings` in a flow chart, move a path into a detail chart. In the architecture, use fewer columns or shorter edge labels, put boxes that exchange the most in neighbouring columns, and merge edges that say the same. Never drop a failure, an approval, a bypass, or a write for it.
+5. If the check or the look finds a problem, repair `.atlas-arch.json` (shorter labels, other `column` values), then repeat Steps 3c, 3d, and 3e. If a problem is still there after 3 rounds, stop and tell the user what remains.
 
 Present clickable links to `<out_dir>/report.html` and `<out_dir>/report.md`.
 

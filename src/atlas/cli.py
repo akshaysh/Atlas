@@ -253,7 +253,8 @@ def _layout_parser() -> argparse.ArgumentParser:
         prog="atlas check-layout",
         description="Check the diagrams in a report.html or an SVG file for boxes, lines and "
         "labels that overlap, do not fit or are cut off, for text that is too small to read, and "
-        "for flow charts whose arrows cross too often. The exit status is 1 if there are errors.",
+        "for an architecture or a flow chart whose arrows cross too often. The exit status is 1 "
+        "if there are errors.",
     )
     parser.add_argument("artifact_path", help="HTML or SVG file to check")
     parser.add_argument(
