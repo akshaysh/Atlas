@@ -3,12 +3,21 @@
 ``AgentConfig`` says which agent runs and within which bounds. ``AtlasToolset`` is all that
 the agent can do: read-only, deterministic tools whose results have no secrets in them.
 ``run_atlas_agent`` has a backend write the blueprint of a repository, checks and renders it,
-and hands the artifacts to a publisher. Only ``LocalCLIBackend`` calls a model, through the
-command line of Claude or Codex. Nothing here prints, asks or exits.
+and hands the artifacts to a publisher. ``LocalCLIBackend`` calls a model through
+the command line of Claude or Codex, and ``AgentCoreBackend`` one that is hosted without access
+to the repository. Nothing here prints, asks or exits.
 """
 
 from __future__ import annotations
 
+from atlas.cartographer.agentcore import (
+    AgentCoreBackend,
+    AgentCoreClientConfig,
+    AgentCoreError,
+    AgentCoreServerConfig,
+    hosted_blueprint_handler,
+    validate_agentcore_request,
+)
 from atlas.cartographer.backend import AgentAnswerError, AgentBackend, AgentRunError
 from atlas.cartographer.config import (
     BACKENDS,
@@ -31,6 +40,10 @@ __all__ = [
     "AgentAnswerError",
     "AgentBackend",
     "AgentConfig",
+    "AgentCoreBackend",
+    "AgentCoreClientConfig",
+    "AgentCoreError",
+    "AgentCoreServerConfig",
     "AgentRunError",
     "AgentRunResult",
     "ArtifactPublisher",
@@ -38,8 +51,10 @@ __all__ = [
     "InMemoryPublisher",
     "LocalCLIBackend",
     "LocalDirPublisher",
+    "hosted_blueprint_handler",
     "load_agent_config",
     "read_repo_file",
     "redact_secrets",
     "run_atlas_agent",
+    "validate_agentcore_request",
 ]

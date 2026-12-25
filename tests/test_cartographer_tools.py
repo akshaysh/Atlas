@@ -81,10 +81,13 @@ class ConfigTests(RepoTestCase):
                 "max_repair_rounds": 3,
                 "max_file_reads": 12,
                 "timeout_seconds": 300,
+                "agentcore_runtime_arn": None,
+                "agentcore_region": None,
+                "agentcore_allowed_regions": (),
             },
         )
         self.assertEqual(CONFIG_FILENAME, ".atlas-agent.json")
-        self.assertEqual(BACKENDS, ("claude-cli", "codex-cli", "bedrock-strands"))
+        self.assertEqual(BACKENDS, ("claude-cli", "codex-cli", "bedrock-strands", "agentcore"))
         for backend in BACKENDS:
             config = AgentConfig(backend=backend, aws_region="us-east-1", timeout_seconds=1)
             self.assertEqual(AgentConfig.from_dict(config.to_dict()), config)

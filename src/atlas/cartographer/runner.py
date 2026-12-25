@@ -227,6 +227,19 @@ def _default_backend(config: AgentConfig) -> AgentBackend:
         from atlas.cartographer.strands_backend import StrandsBedrockBackend
 
         return StrandsBedrockBackend(config)
+    if config.backend == "agentcore":
+        # It imports the module above.
+        from atlas.cartographer.agentcore import AgentCoreBackend, AgentCoreClientConfig
+
+        return AgentCoreBackend(
+            AgentCoreClientConfig(
+                runtime_arn=config.agentcore_runtime_arn or "",
+                region=config.agentcore_region or config.aws_region or "",
+                allowed_regions=config.agentcore_allowed_regions,
+                aws_profile=config.aws_profile,
+                deadline_seconds=config.timeout_seconds,
+            )
+        )
     return LocalCLIBackend(cast(Literal["claude-cli", "codex-cli"], config.backend), config=config)
 
 

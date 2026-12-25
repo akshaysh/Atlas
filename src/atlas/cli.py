@@ -95,6 +95,7 @@ from atlas.project.session import (
     save_session,
 )
 from atlas.runtime_config import (
+    AGENTCORE_BACKEND,
     BEDROCK_BACKEND,
     LOCAL_BACKENDS,
     RUNTIME_FILENAME,
@@ -115,6 +116,7 @@ from atlas.survey import (
 DEFAULT_OUT = "atlas-out"
 SESSION_FILENAME = "atlas-session.json"
 CATALOG_ENV = "ATLAS_CATALOG_SOURCE"
+_AGENTCORE_OPTIONS = ("agentcore_runtime_arn", "agentcore_region", "agentcore_allowed_regions")
 
 
 def _depth(value: str) -> int:
@@ -598,8 +600,26 @@ def _agent_parser() -> argparse.ArgumentParser:
         help="configuration directory of the command line of the backend, for "
         "another login (default: that of the agent config, if any)",
     )
+    parser.add_argument(
+        "--agentcore-runtime-arn",
+        metavar="ARN",
+        help="AgentCore Runtime of the backend agentcore, which gets facts about the "
+        "repository but no access to it (default: that of the agent config)",
+    )
+    parser.add_argument(
+        "--agentcore-region",
+        metavar="REGION",
+        help="region of that runtime (default: that of the agent config, else AWS_REGION)",
+    )
+    parser.add_argument(
+        "--agentcore-allowed-regions",
+        metavar="REGIONS",
+        help="regions that may be used for it, with commas between them; required, unless the "
+        "agent config or the runtime config has them",
+    )
     default = f"that of the session, else of the repository's {BRIEF_FILENAME}, if any"
     _add_brief(parser, default)
+    _keep_abbreviations(parser, "--audience", "--a")
     _add_design(parser, default)
     _add_design_ref(parser)
     _add_runtime(parser)
@@ -1180,11 +1200,17 @@ def _runtime_agent_config(
         if value is not None:
             chosen[key] = value
     config = AgentConfig.from_dict(chosen)
+    region = config.aws_region
+    if config.backend == AGENTCORE_BACKEND:
+        region = config.agentcore_region or region
+        if not config.agentcore_allowed_regions:
+            allowed = bedrock.allowed_regions or tuple(filter(None, (bedrock.region,)))
+            config = replace(config, agentcore_allowed_regions=allowed)
     permissions = enforce_atlas_runtime(
         runtime,
         backend=config.backend,
         bedrock_model_id=config.bedrock_model_id,
-        aws_region=config.aws_region,
+        aws_region=region,
     )
     ceilings = {key: getattr(permissions, key) for key in _BOUNDS}
     return replace(
@@ -1194,10 +1220,12 @@ def _runtime_agent_config(
 
 def _agent(args: argparse.Namespace) -> int:
     repo = _repository(args.target_repo)
-    _check_given(args, "out", "session_file")
+    _check_given(args, "out", "session_file", *_AGENTCORE_OPTIONS)
     session_path = None if args.session_file is None else Path(args.session_file)
     options = {
-        key: getattr(args, key) for key in ("backend", "profile") if getattr(args, key) is not None
+        key: getattr(args, key)
+        for key in ("backend", "profile", *_AGENTCORE_OPTIONS)
+        if getattr(args, key) is not None
     }
     runtime = _runtime(args)
     if runtime is None:

@@ -1,7 +1,7 @@
 """The settings of the agent: which backend runs it, and within which bounds.
 
 The local backends use the subscription that their command line is logged in to, and the
-hosted one uses AWS IAM. No setting takes a key, so none can be billed or leaked.
+hosted ones use AWS IAM. No setting takes a key, so none can be billed or leaked.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from atlas.cartographer.tools import redact_secrets
 from atlas.common.checks import as_object, as_text, check_choice, check_positive
 from atlas.common.files import read_json, read_repo_json, resolve_local
 
-BACKENDS = ("claude-cli", "codex-cli", "bedrock-strands")
+BACKENDS = ("claude-cli", "codex-cli", "bedrock-strands", "agentcore")
 CONFIG_FILENAME = ".atlas-agent.json"
 
 _BOUNDS = ("max_repair_rounds", "max_file_reads", "timeout_seconds")
@@ -26,6 +26,9 @@ _ENVIRONMENT = {
     "ATLAS_BEDROCK_MODEL": "bedrock_model_id",
     "AWS_REGION": "aws_region",
     "AWS_PROFILE": "aws_profile",
+    "ATLAS_AGENTCORE_RUNTIME_ARN": "agentcore_runtime_arn",
+    "ATLAS_AGENTCORE_REGION": "agentcore_region",
+    "ATLAS_AGENTCORE_ALLOWED_REGIONS": "agentcore_allowed_regions",
 }
 # Names of static credentials, however they are spelled: api_key, openaiApiKey, ...
 _CREDENTIAL_KEY = re.compile(r"apikey|accesskey|secret|token|password|credential")
@@ -37,7 +40,12 @@ _NO_KEYS = (
 
 @dataclass(frozen=True)
 class AgentConfig:
-    """Raises ``ValueError`` if constructed with an invalid value."""
+    """Raises ``ValueError`` if constructed with an invalid value.
+
+    ``agentcore_region`` defaults to ``aws_region``. ``agentcore_allowed_regions`` may also be
+    given as a list, or as one text with commas, and is always kept as a tuple. The model of
+    the backend ``agentcore`` is up to its runtime, not to ``bedrock_model_id``.
+    """
 
     backend: str = "claude-cli"
     profile: str | None = None
@@ -47,15 +55,29 @@ class AgentConfig:
     max_repair_rounds: int = 3
     max_file_reads: int = 12
     timeout_seconds: int = 300
+    agentcore_runtime_arn: str | None = None
+    agentcore_region: str | None = None
+    agentcore_allowed_regions: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        regions = _as_items(self.agentcore_allowed_regions, "agentcore_allowed_regions")
+        object.__setattr__(self, "agentcore_allowed_regions", regions)
         # First, as the other messages quote the value.
         for key, value in asdict(self).items():
-            if isinstance(value, str) and redact_secrets(value) != value:
+            texts = value if isinstance(value, tuple) else (value,)
+            if any(isinstance(text, str) and redact_secrets(text) != text for text in texts):
                 raise ValueError(f"{key} contains a secret; {_NO_KEYS}")
         check_choice("backend", self.backend, BACKENDS)
         as_text(self.bedrock_model_id, "bedrock_model_id")
-        for key in ("profile", "aws_region", "aws_profile"):
+        for region in regions:
+            as_text(region, "each item of agentcore_allowed_regions")
+        for key in (
+            "profile",
+            "aws_region",
+            "aws_profile",
+            "agentcore_runtime_arn",
+            "agentcore_region",
+        ):
             if getattr(self, key) is not None:
                 as_text(getattr(self, key), key)
         for key in _BOUNDS:
@@ -73,6 +95,14 @@ class AgentConfig:
     def to_dict(self) -> dict:
         """Return a fresh, JSON-serializable dict."""
         return asdict(self)
+
+
+def _as_items(value: object, key: str) -> tuple:
+    if isinstance(value, str):  # as in the environment
+        return tuple(item.strip() for item in value.split(",") if item.strip())
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{key} must be a list")
+    return tuple(value)
 
 
 def load_agent_config(

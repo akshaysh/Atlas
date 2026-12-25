@@ -49,7 +49,8 @@ RESERVED_MODES = ("api",)
 
 LOCAL_BACKENDS = ("claude-cli", "codex-cli")
 BEDROCK_BACKEND = "bedrock-strands"
-_MODE_BACKENDS = {"subscription": LOCAL_BACKENDS, "bedrock": (BEDROCK_BACKEND,)}
+AGENTCORE_BACKEND = "agentcore"
+_MODE_BACKENDS = {"subscription": LOCAL_BACKENDS, "bedrock": (BEDROCK_BACKEND, AGENTCORE_BACKEND)}
 
 _TOOL = "atlas"
 _COMPASS_KEYS = {"default_builder", "default_reviewer", "subscription", "subscription_profiles"}
@@ -246,9 +247,10 @@ def enforce_atlas_runtime(
 ) -> ToolPermissions:
     """The permissions for a run of the agent with ``backend``, if ``config`` allows it.
 
-    ``bedrock_model_id`` and ``aws_region`` default to those of ``config``. The permissions
-    already have what ``[permissions.tools.atlas]`` replaces. Whatever they say, Atlas never
-    lets an agent use a shell or write to the repository.
+    ``bedrock_model_id`` and ``aws_region`` default to those of ``config``. For the backend
+    ``agentcore``, ``aws_region`` is that of its runtime, which decides on the model itself.
+    The permissions already have what ``[permissions.tools.atlas]`` replaces. Whatever they
+    say, Atlas never lets an agent use a shell or write to the repository.
 
     Raises:
         RuntimeModeError: The mode is not available, or does not allow the backend.
