@@ -22,7 +22,10 @@ Analyze a Python repository and write `graph.json`, `report.md`, and `report.htm
 | `--audience` | `executive`, `architect`, `maintainer` | brief or `architect` | Controls visible tabs and detail density |
 | `--target` | `web`, `design-doc`, `slides`, `agent` | brief or `web` | Target medium and figure dimensions |
 | `--scope` | `package`, `full-repo`, `area:<name>` | brief or `package` | Limits primary views to main package, full repo, or one area |
-| `--design` | preset or JSON path | brief → `.atlas-design.json` → `yggdrasil` | Built-in preset (`yggdrasil`, `parchment`, `claude-editorial`, `cool-editorial`) or profile JSON |
+| `--design` | preset or JSON path | brief → `.atlas-design.json` → `yggdrasil` | Built-in preset (`yggdrasil`, `parchment`, `claude-editorial`, `cool-editorial`) or profile JSON (conflicts with `--design-ref`) |
+| `--catalog SOURCE` | dir or `s3://...` | `ATLAS_CATALOG_SOURCE` | Optional internal artifact catalog (local directory or S3 prefix) shared with Compass |
+| `--design-ref REF` | `ns/name@x.y.z` | none | Resolve a versioned `design.system` profile from `--catalog` (fails closed; never falls back to `yggdrasil`) |
+| `--expected-design-sha256 HEX` | 64-hex SHA-256 | none | Pin the exact bundle digest of `--design-ref` |
 | `--brief PATH` | JSON path | `<repo>/.atlas-brief.json` | Closed 4-field brief file |
 | `--max-depth N` | integer ≥ 0 | `4` | Max call-trace depth for flow discovery |
 | `--detail` | `overview`, `standard` | `overview` | File listing level on Code Map cards |
@@ -68,11 +71,20 @@ Export standalone `architecture.svg`, `flowchart.svg`, and `flowchart-2.svg` and
 ### `atlas init-profile <path> [--name NAME] [--extends PRESET|PATH]`
 Write a starter `.atlas-design.json` profile extending a built-in preset or company profile.
 
-### `atlas export-style [--out <dir>] [--design PRESET|PATH]`
-Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) for the selected profile.
+### `atlas export-style [--out <dir>] [--design PRESET|PATH] [--catalog SOURCE --design-ref REF]`
+Write a model-agnostic style kit (`tokens.css`, `STYLE-GUIDE.md`, `profile.json`) for the selected profile or catalog `design.system` artifact.
 
-### `atlas check-style <file> [--design PRESET|PATH] [--json]`
-Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`. Exits `0` on 0 violations, `1` otherwise.
+### `atlas check-style <file> [--design PRESET|PATH] [--catalog SOURCE --design-ref REF] [--json]`
+Audit an HTML, SVG, or CSS file against a design profile (`no-external-assets`, `no-shadows`, `palette-compliance`). The default profile is `yggdrasil`, not the `.atlas-design.json` of a repository: pass that with `--design`, or use `--catalog` + `--design-ref`. Exits `0` on 0 violations, `1` otherwise.
+
+### `atlas catalog <validate|publish|block|list>`
+Manage versioned `design.system` bundles in an optional shared internal catalog (local directory or `s3://<bucket>[/<prefix>]`, compatible with Compass's catalog format):
+- `atlas catalog validate <dir> [--catalog SOURCE]`: validate `manifest.toml`, `design.json`, secret hygiene, and parent `extends` chain; print canonical SHA-256.
+- `atlas catalog publish <dir> --catalog SOURCE`: resumable upload of immutable bundle files (`If-None-Match: *` on S3) followed by conditional `index.json` commit (`If-Match` ETag).
+- `atlas catalog block <ref> --catalog SOURCE --status-code CODE --status-message MSG`: mark `<ref>` `blocked` in `index.json` and list any active dependants.
+- `atlas catalog list --catalog SOURCE [--kind KIND] [--include-blocked]`: list catalog entries.
+
+Catalog environment variables: `ATLAS_CATALOG_SOURCE` (fallback for `--catalog`), `ATLAS_CATALOG_REGION` and `ATLAS_CATALOG_ALLOWED_REGIONS` (required for S3), and optional `ATLAS_CATALOG_BUCKET_OWNER` (12-digit AWS account ID).
 
 ### `atlas check-layout <file> [--strict] [--json]`
 Check the diagrams in a `report.html` or an SVG file for boxes that overlap, lines through boxes, text that does not fit or is too small to read, and arrows in a tangle. Exits `1` for errors, and with `--strict` for warnings too.
