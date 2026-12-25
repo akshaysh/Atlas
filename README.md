@@ -123,7 +123,7 @@ With a runtime config:
 - `max_file_reads`, `max_repair_rounds` and `timeout_seconds` are upper limits. The defaults are 12, 3 and 300.
 - A `.atlas-agent.json` inside a Git repository can only lower these limits. Its other settings are ignored, with a notice.
 - `allow_shell` and `allow_repo_write` are always off for the agent. `--write-blueprint` still works, as Atlas itself writes that file. `allow_network` and `allow_evidence_tools` have no effect in Atlas.
-- A file in a Git repository, behind a symbolic link or junction, with unknown keys, or with a secret is refused.
+- A file in a Git repository (or below any `.git`, even an empty one), behind a symbolic link or junction, with unknown keys, or with a secret is refused.
 
 Without a runtime config, everything works as before. Plain `atlas` prints a one-line notice to stderr.
 

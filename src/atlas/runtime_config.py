@@ -283,12 +283,23 @@ def enforce_atlas_runtime(
 def is_in_git(path: Path) -> bool:
     """Whether ``path``, or what it leads to, is inside of a Git repository or worktree.
 
-    A folder ``.git`` that Git would not use, as it has no HEAD, does not count. Raises
-    ``ValueError`` for a network path, which is not accessed.
+    Any ``.git`` counts, even one that Git would not use, such as an empty folder: this decides
+    what is trusted. Only in the user's home directory and above it does one without a HEAD not
+    count, as a repository that is switched off there would rule out the default place.
+    Raises ``ValueError`` for a network path, which is not accessed.
     """
     # The path as it is spelled comes second, as resolving it refuses network paths.
     places = (resolve_local(path), path.absolute())
-    return any(_has_repository(folder) for place in places for folder in (place, *place.parents))
+    try:
+        homes = (Path.home(), Path.home().resolve())
+    except RuntimeError:  # as for some services
+        homes = ()
+    lenient = {folder for home in homes for folder in (home, *home.parents)}
+    return any(
+        _has_repository(folder) if folder in lenient else os.path.lexists(folder / ".git")
+        for place in places
+        for folder in (place, *place.parents)
+    )
 
 
 # -- Files -----------------------------------------------------------------

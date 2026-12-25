@@ -119,11 +119,26 @@ class LocalFileTests(FileCase):
                 self.assert_refused("inside of a Git repository")
                 (self.root / name).unlink()
                 (self.root / name).parent.rmdir()
-        (self.root / ".git").mkdir()  # which Git does not take for a repository
+        for name in ("config/.git", ".git"):  # empty, so not yet a repository for Git
+            with self.subTest(name):
+                (self.root / name).mkdir()
+                self.assert_refused("inside of a Git repository")
+                with self.assertRaisesRegex(RuntimeConfigError, "inside of a Git repository"):
+                    LocalFileConfigAdapter(config_dir=self.folder).load()
+                (self.root / name).rmdir()
         self.assertEqual(self.load(SUBSCRIPTION).mode, "subscription")
-        (self.root / ".git").rmdir()
         write_files(self.root, {".git": "gitdir: elsewhere"})  # as in a worktree
         self.assert_refused("inside of a Git repository")
+
+    def test_a_repository_in_the_home_directory(self):
+        (self.root / ".git").mkdir()
+        with mock.patch.object(Path, "home", return_value=self.root):
+            self.assertEqual(self.load(SUBSCRIPTION).mode, "subscription")
+            (self.folder / ".git").mkdir()  # below it, any counts
+            self.assert_refused("inside of a Git repository")
+            (self.folder / ".git").rmdir()
+            write_files(self.root, {".git/HEAD": ""})
+            self.assert_refused("inside of a Git repository")
 
     def test_a_link_into_git(self):
         write_files(self.root, {"repo/.git/HEAD": ""})
