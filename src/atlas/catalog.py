@@ -115,7 +115,7 @@ _TEMPORARY_CREDENTIAL_METHODS = frozenset(
     {"assume-role", "assume-role-with-web-identity", "container-role", "iam-role", "sso"}
 )
 # The AWS SDK reads a bearer token for each service from a variable with this prefix.
-_BEARER_TOKEN_PREFIX = "AWS_BEARER_TOKEN_"
+_REFUSED_ENV_PREFIX = "AWS_BEARER_TOKEN_"
 # Account and access key ids, which AWS puts in its messages.
 _AWS_IDS = re.compile(r"(?<!\d)\d{12}(?!\d)|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
 
@@ -691,7 +691,7 @@ def _check_aws_env() -> None:
     """Refuse an environment with a bearer token or long-lived keys for AWS."""
     # Windows ignores the case of these names.
     present = {name.upper() for name, value in os.environ.items() if value.strip()}
-    tokens = sorted(name for name in present if name.startswith(_BEARER_TOKEN_PREFIX))
+    tokens = sorted(name for name in present if name.startswith(_REFUSED_ENV_PREFIX))
     if tokens:
         raise CatalogError(f"{tokens[0]} is not allowed; use an AWS SSO profile or an IAM role")
     if {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"} <= present and (
