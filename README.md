@@ -116,7 +116,7 @@ With a runtime config:
 | Mode | Backends | Also needed |
 | --- | --- | --- |
 | `subscription` | `claude-cli`, `codex-cli` | `require_secret_redaction = false`, because these backends do not redact secrets |
-| `bedrock` | `bedrock-strands` | A model and a region that are allowed. Without a list, only the `model_id` or `region` of the config is |
+| `bedrock` | `bedrock-strands`, `agentcore` | A model and a region that are allowed. Without a list, only the `model_id` or `region` of the config is |
 | `api` | None, reserved | |
 
 - Its Bedrock settings replace those of the environment and of `.atlas-agent.json`.
@@ -128,11 +128,23 @@ With a runtime config:
 
 Without a runtime config, everything works as before. Plain `atlas` prints a one-line notice to stderr.
 
+## Optional: AWS
+
+`atlas agent` can use your subscription, Amazon Bedrock, or a runtime that your company hosts:
+
+| Mode | Backend | Who reads the repository |
+| --- | --- | --- |
+| Local subscription | `claude-cli`, `codex-cli` | The command line, on your machine |
+| Amazon Bedrock | `bedrock-strands` | Atlas, on your machine |
+| Amazon Bedrock AgentCore Runtime | `agentcore` | Atlas, on your machine; the runtime gets only facts about the code, and has no access to the repository |
+
+[`deploy/agentcore/`](deploy/agentcore/README.md) has the ARM64 image and least-privilege IAM templates for that runtime. [How to host and use it](docs/HOSTING-AGENTCORE.md#3-agentcore-runtime-without-access-to-the-repository)
+
 ## Requirements
 
 - Python 3.12 or newer. Atlas has no other required dependencies.
 - For PNG and JPEG images: Microsoft Edge or Google Chrome. SVG needs neither.
-- For `atlas agent`: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or the Codex CLI, signed in; or Amazon Bedrock with `pip install -e ".[strands]"`.
+- For `atlas agent`: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or the Codex CLI, signed in; or Amazon Bedrock with `pip install -e ".[strands]"`; or an AgentCore Runtime with `pip install -e ".[agentcore]"`.
 
 Atlas analyzes Python only. [Other languages are planned.](docs/roadmap.md)
 

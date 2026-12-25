@@ -11,13 +11,16 @@ Run `atlas agent` with your Claude or Codex subscription, with Amazon Bedrock, o
 
 The model writes only the [blueprint](file-formats.md#blueprint-atlas-archjson). Atlas checks and draws it the same way for every backend. A blueprint that does not [say what it leaves out](file-formats.md#what-is-left-out) goes back to the model.
 
-> **Privacy:** every mode sends source code to a model. Only `bedrock-strands` redacts known kinds of secrets in the files it reads; the local command lines do not. [Details](architecture.md#security--trust-boundaries)
+> **Privacy:** every mode sends source code, or facts about it, to a model. `bedrock-strands` redacts known kinds of secrets in the files it reads, and `agentcore` in the facts it sends; the local command lines do not. [Details](architecture.md#security--trust-boundaries)
 
 | Mode | Backend | Authentication / Billing | Requirements |
 | --- | --- | --- | --- |
 | Local subscription | `claude-cli`, `codex-cli` | Logged-in CLI subscription | `claude` or `codex` in `PATH` |
 | AWS Bedrock (CLI / local) | `bedrock-strands` | IAM role or `AWS_PROFILE` | `pip install '.[strands]'` |
-| AgentCore Runtime (hosted) | `agentcore_handler` | Runtime IAM execution role | `pip install '.[strands]'`, `bedrock-agentcore` |
+| AgentCore Runtime, no access to the repository | `agentcore` | Caller: AWS SSO profile or IAM role. Runtime: its execution role | `pip install '.[agentcore]'`, and the image of [`deploy/agentcore/`](../deploy/agentcore/README.md) |
+| AgentCore Runtime, with a checkout | `agentcore_handler` | Runtime IAM execution role | `pip install '.[strands]'`, `bedrock-agentcore` |
+
+To host Atlas for a team, prefer the runtime without access to the repository: it needs no Git credentials and keeps nothing.
 
 Core Atlas has zero mandatory runtime dependencies. No mode accepts static API keys.
 
@@ -90,7 +93,76 @@ Narrow `Resource` to the exact model ID you enable. IDs prefixed with `us.` are 
 
 ---
 
-## 3. Deploying on Bedrock AgentCore Runtime
+## 3. AgentCore Runtime without access to the repository
+
+A laptop or a CI job analyzes the repository, and sends only the facts of the analysis. The runtime has a model on Bedrock write the blueprint of them. The caller then checks the blueprint against the code and draws it, so the runtime has no checkout, no tools and no Git credentials.
+
+```text
+laptop or CI job                      AgentCore Runtime                    Bedrock
+analyze, redact   -- facts (IAM) -->  redact again, build the prompt  -->  model
+check and draw    <-- blueprint ----  add the provenance              <--  answer
+```
+
+### Deploy the runtime
+
+[`deploy/agentcore/`](../deploy/agentcore/README.md) has an ARM64 `Dockerfile`, four least-privilege IAM templates, and the steps. They hold placeholders only; keep filled-in copies out of this repository.
+
+The image runs `python -m atlas.agentcore_http`, a server that needs nothing but the standard library until it calls AWS. It listens on `0.0.0.0:8080`, and serves `GET /ping` and `POST /invocations`. It does not authenticate anyone itself: that is up to the IAM authentication of AgentCore.
+
+The operator decides on the model and the region, with environment variables of the runtime. A request cannot name them:
+
+| Variable | Required |
+| --- | --- |
+| `ATLAS_BEDROCK_MODEL`, `ATLAS_BEDROCK_REGION` | yes |
+| `ATLAS_BEDROCK_ALLOWED_MODELS`, `ATLAS_BEDROCK_ALLOWED_REGIONS` | yes, separated by commas |
+| `ATLAS_CATALOG_SOURCE` | no; lets requests name a design of a [catalog](../README.md#optional-a-shared-design-catalog) |
+| `ATLAS_CATALOG_ALLOWED_NAMESPACES` | with a catalog, separated by commas |
+
+[All settings](../deploy/agentcore/README.md#runtime-settings), including those of an S3 catalog.
+
+### Use it
+
+```bash
+pip install ".[agentcore]"
+aws sso login --profile work
+export AWS_PROFILE=work
+atlas agent path/to/repo --out ./atlas-out --backend agentcore \
+  --agentcore-runtime-arn "arn:aws:bedrock-agentcore:<REGION>:<ACCOUNT_ID>:runtime/<RUNTIME_ID>" \
+  --agentcore-region "<REGION>" --agentcore-allowed-regions "<REGION>"
+```
+
+`ATLAS_AGENTCORE_RUNTIME_ARN`, `ATLAS_AGENTCORE_REGION` and `ATLAS_AGENTCORE_ALLOWED_REGIONS`, or the same keys in lower case without `ATLAS_` in `.atlas-agent.json`, stand in for the options. Static AWS keys and bearer tokens are refused.
+
+### Request and answer
+
+`atlas agent` does this for you. A request of your own is a JSON object of up to 512 KiB:
+
+| Key | Description |
+| --- | --- |
+| `schema_version` | `"1.0"` (required) |
+| `context` | Facts about the repository, from `build_llm_context` (required) |
+| `brief`, `user_feedback` | What the diagrams are for, and a wish |
+| `previous_spec`, `validation_feedback` | An earlier blueprint, and what the check said about it |
+| `design_ref`, `expected_design_sha256` | A design of the catalog, and its digest |
+| `trace_id`, `external_ref` | Identifiers for the log |
+
+Any other key, such as `repo_path`, is refused. The answer has the `blueprint`, which you have to check against the code, and its `provenance`: `model_id`, `design_ref` and `design_sha256`.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | The request is refused, the catalog does not list the design, or the model failed or took too long |
+| 403 | The design, or the one that it extends, is blocked |
+| 408 | The request did not arrive in time |
+| 503 | The catalog cannot be used; the log says why |
+| 500 | Unexpected error |
+
+The command line does not send its `--design-ref`, because it draws the design itself. Only `AgentCoreClientConfig` in Python has a `design_ref` for the runtime.
+
+---
+
+## 4. AgentCore Runtime with a checkout
+
+Here the runtime has the repository, reads its files, and returns finished reports. You write the entry point and look after the checkouts and their credentials.
 
 `agentcore_handler` accepts and returns JSON-serializable dicts. Example `app.py`:
 
