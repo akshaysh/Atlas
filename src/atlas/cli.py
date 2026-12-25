@@ -9,6 +9,7 @@ the author of a blueprint has to know, and ``validate-arch`` checks the blueprin
 ``diff`` compares the architecture of two commits, or of a commit and the working tree.
 ``export-images`` writes the diagrams as figures for a document or for slides.
 ``agent`` has Claude or Codex write the blueprint, and makes the reports of it.
+``catalog`` manages an optional shared catalog of design profiles, see ``--design-ref``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import json
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from atlas import __version__
@@ -35,6 +36,21 @@ from atlas.cartographer import (
     run_atlas_agent,
 )
 from atlas.cartographer.publish import encode_artifact
+from atlas.catalog import (
+    DESIGN_SYSTEM_KIND,
+    LocalCatalogResolver,
+    S3CatalogResolver,
+    create_catalog_resolver,
+    resolve_design_profile,
+)
+from atlas.catalog_admin import (
+    ALLOWED_REGIONS_ENV,
+    REGION_ENV,
+    block_catalog_artifact,
+    catalog_config,
+    publish_design_bundle,
+    validate_design_bundle,
+)
 from atlas.datum import validate_arch_spec
 from atlas.output.design import (
     BUILTIN_PRESETS,
@@ -87,6 +103,7 @@ from atlas.survey import (
 # In the current directory, as is any relative path that --out names.
 DEFAULT_OUT = "atlas-out"
 SESSION_FILENAME = "atlas-session.json"
+CATALOG_ENV = "ATLAS_CATALOG_SOURCE"
 
 
 def _depth(value: str) -> int:
@@ -114,6 +131,41 @@ def _add_design(parser: argparse.ArgumentParser, default: str) -> None:
         metavar="PRESET|PATH",
         help=f"design profile: {', '.join(BUILTIN_PRESETS)} or a JSON file "
         f"(default: {default})",
+    )
+
+
+def _add_catalog(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--catalog",
+        metavar="SOURCE",
+        help="catalog of design profiles: a directory or s3://<bucket>[/<prefix>], which needs "
+        f"boto3, {REGION_ENV} and {ALLOWED_REGIONS_ENV} (default: {CATALOG_ENV})",
+    )
+
+
+def _add_design_ref(parser: argparse.ArgumentParser) -> None:
+    _add_catalog(parser)
+    parser.add_argument(
+        "--design-ref",
+        metavar="REF",
+        help="design profile <namespace>/<name>@<X.Y.Z> of the catalog, instead of --design",
+    )
+    parser.add_argument(
+        "--expected-design-sha256",
+        metavar="HEX",
+        help="fail unless the profile of --design-ref has this digest",
+    )
+
+
+def _keep_abbreviations(parser: argparse.ArgumentParser, option: str, shortest: str) -> None:
+    """Let ``option`` be shortened down to ``shortest``, although others start like it too."""
+    action = next(a for a in parser._actions if option in a.option_strings)
+    parser.add_argument(
+        *(option[:length] for length in range(len(shortest), len(option))),
+        dest=action.dest,
+        action="append" if action.default == [] else "store",
+        default=argparse.SUPPRESS,
+        help=argparse.SUPPRESS,
     )
 
 
@@ -150,8 +202,9 @@ def _parser() -> argparse.ArgumentParser:
         "'atlas agent' has Claude, Codex or Bedrock write the blueprint, "
         "'atlas context' prints the facts for a blueprint, "
         "'atlas import-mermaid' makes one of a Mermaid flowchart, "
-        "'atlas validate-arch' checks one and "
-        "'atlas diff' compares the architecture of two commits. "
+        "'atlas validate-arch' checks one, "
+        "'atlas diff' compares the architecture of two commits and "
+        "'atlas catalog' manages a shared catalog of design profiles. "
         "Use a path such as ./init-profile to analyze a directory of that name.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -203,6 +256,9 @@ def _parser() -> argparse.ArgumentParser:
         parser,
         f"that of the brief, else the repository's {PROFILE_FILENAME}, else {DEFAULT_PRESET}",
     )
+    _add_design_ref(parser)
+    _keep_abbreviations(parser, "--design", "--des")
+    _keep_abbreviations(parser, "--expand", "--e")
     return parser
 
 
@@ -233,6 +289,8 @@ def _export_parser() -> argparse.ArgumentParser:
     )
     _add_out(parser, "tokens.css, STYLE-GUIDE.md and profile.json")
     _add_design(parser, DEFAULT_PRESET)
+    _add_design_ref(parser)
+    _keep_abbreviations(parser, "--design", "--d")
     return parser
 
 
@@ -244,6 +302,8 @@ def _check_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("file", help="file to check")
     _add_design(parser, DEFAULT_PRESET)
+    _add_design_ref(parser)
+    _keep_abbreviations(parser, "--design", "--d")
     parser.add_argument("--json", action="store_true", help="print the violations as a JSON list")
     return parser
 
@@ -519,6 +579,8 @@ def _agent_parser() -> argparse.ArgumentParser:
     default = f"that of the session, else of the repository's {BRIEF_FILENAME}, if any"
     _add_brief(parser, default)
     _add_design(parser, default)
+    _add_design_ref(parser)
+    _keep_abbreviations(parser, "--design", "--d")
     parser.add_argument(
         "--session-file",
         metavar="PATH",
@@ -533,6 +595,46 @@ def _agent_parser() -> argparse.ArgumentParser:
         "which replaces an existing one",
     )
     parser.add_argument("--json", action="store_true", help="print the result as a JSON object")
+    return parser
+
+
+def _catalog_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="atlas catalog",
+        description="Manage a shared catalog of design profiles, which --design-ref uses.",
+    )
+    commands = parser.add_subparsers(required=True, metavar="COMMAND")
+
+    validate = commands.add_parser("validate", help="check a bundle without publishing it")
+    validate.set_defaults(run=_validate_bundle)
+    publish = commands.add_parser("publish", help="check a bundle and add it to the catalog")
+    publish.set_defaults(run=_publish_bundle)
+    for command in (validate, publish):
+        command.add_argument(
+            "bundle_dir", help="directory with manifest.toml, design.json and any other files"
+        )
+
+    block = commands.add_parser("block", help="keep a published version from being used")
+    block.add_argument("ref", help="version to block: <namespace>/<name>@<X.Y.Z>")
+    block.add_argument(
+        "--status-code", required=True, metavar="CODE", help="short reason, such as WITHDRAWN"
+    )
+    block.add_argument(
+        "--status-message", required=True, metavar="TEXT", help="what users should do instead"
+    )
+    block.set_defaults(run=_block_artifact)
+
+    listing = commands.add_parser("list", help="list the design profiles of the catalog")
+    listing.add_argument(
+        "--include-blocked",
+        action="store_true",
+        help="also list those that are blocked, or extend one that is",
+    )
+    listing.add_argument("--json", action="store_true", help="print the entries as a JSON list")
+    listing.set_defaults(run=_list_artifacts)
+
+    for command in (validate, publish, block, listing):
+        _add_catalog(command)
     return parser
 
 
@@ -573,6 +675,48 @@ def _chosen_profile(args: argparse.Namespace, repo: Path, brief: AtlasBrief) -> 
     return atlas_profile(repo, brief) if args.design is None else load_profile(args.design)
 
 
+def _catalog_source(args: argparse.Namespace) -> str | None:
+    _check_given(args, "catalog")
+    return args.catalog if args.catalog is not None else os.environ.get(CATALOG_ENV) or None
+
+
+def _required_catalog(args: argparse.Namespace) -> str:
+    source = _catalog_source(args)
+    if source is None:
+        raise ValueError(f"no catalog given; use --catalog or set {CATALOG_ENV}")
+    return source
+
+
+def _catalog_resolver(source: str) -> LocalCatalogResolver | S3CatalogResolver:
+    return create_catalog_resolver(catalog_config(source), tool_version=__version__)
+
+
+def _catalog_profile(args: argparse.Namespace) -> DesignProfile | None:
+    """The profile of ``--design-ref``, or None if no option asks for a catalog.
+
+    Whatever goes wrong is an error, so that no other profile is used in its place.
+    """
+    _check_given(args, "catalog", "design_ref", "expected_design_sha256")
+    if args.design_ref is None:
+        for option, value in (
+            ("--catalog", args.catalog),
+            ("--expected-design-sha256", args.expected_design_sha256),
+        ):
+            if value is not None:
+                raise ValueError(f"{option} needs --design-ref")
+        return None
+    if args.design is not None:
+        raise ValueError("--design and --design-ref cannot be used together")
+    profile, _, warnings = resolve_design_profile(
+        _catalog_resolver(_required_catalog(args)),
+        args.design_ref,
+        expected_sha256=args.expected_design_sha256,
+    )
+    for warning in warnings:
+        print(f"atlas: warning: {_printable(warning)}", file=sys.stderr)
+    return profile
+
+
 def _report(names: str, path: Path) -> int:
     print(f"Wrote {names} to {_printable(path)}")
     return 0
@@ -604,7 +748,7 @@ def _analyze(args: argparse.Namespace) -> int:
     repo = _repository(args.target_repo)
     _check_given(args, "out")
     brief = replace(load_brief(args.brief, repo_root=repo), **_brief_options(args))
-    profile = _chosen_profile(args, repo, brief)
+    profile = _catalog_profile(args) or _chosen_profile(args, repo, brief)
     content = load_content(
         repo, brief=brief, max_depth=args.max_depth, detail=args.detail, expand=args.expand
     )
@@ -677,7 +821,7 @@ def _init_profile(args: argparse.Namespace) -> int:
 
 def _export_style(args: argparse.Namespace) -> int:
     _check_given(args, "out")
-    profile = load_profile(args.design)
+    profile = _catalog_profile(args) or load_profile(args.design)
     _warn_contrast(profile)
     exported = profile.filled()
     if profile.extends not in BUILTIN_PRESETS:
@@ -697,7 +841,7 @@ def _check_style(args: argparse.Namespace) -> int:
     path = Path(args.file)
     if not args.file or not path.is_file():
         return _fail(f"not a file: {args.file!r}")
-    profile = load_profile(args.design)
+    profile = _catalog_profile(args) or load_profile(args.design)
     try:
         violations = lint_file(path, profile)
     except UnicodeDecodeError as error:
@@ -990,7 +1134,7 @@ def _agent(args: argparse.Namespace) -> int:
     if args.design is not None:
         changes["design"] = _design_for(repo, args.design)
     brief = replace(brief, **changes)
-    profile = atlas_profile(repo, brief)
+    profile = _catalog_profile(args) or atlas_profile(repo, brief)
     _warn_contrast(profile)
     result = run_atlas_agent(
         repo,
@@ -1021,7 +1165,66 @@ def _report_agent(result: AgentRunResult, out: Path, session_path: Path | None) 
     return 0
 
 
-def _session(args: argparse.Namespace) -> int:
+def _validate_bundle(args: argparse.Namespace) -> int:
+    source = _catalog_source(args)
+    entry, _ = validate_design_bundle(
+        _bundle_dir(args), resolver=None if source is None else _catalog_resolver(source)
+    )
+    print(f"{entry.ref} is valid (sha256: {entry.sha256})")
+    if entry.extends is not None and source is None:
+        print(
+            f"atlas: notice: {entry.extends}, which it extends, was not checked without a catalog",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def _publish_bundle(args: argparse.Namespace) -> int:
+    source = _required_catalog(args)
+    entry = publish_design_bundle(_bundle_dir(args), source)
+    print(_printable(f"Published {entry.ref} to {source} (sha256: {entry.sha256})"))
+    return 0
+
+
+def _bundle_dir(args: argparse.Namespace) -> Path:
+    if not args.bundle_dir or not Path(args.bundle_dir).is_dir():
+        raise ValueError(f"bundle is not a directory: {args.bundle_dir!r}")
+    return Path(args.bundle_dir)
+
+
+def _block_artifact(args: argparse.Namespace) -> int:
+    source = _required_catalog(args)
+    entry, dependants = block_catalog_artifact(
+        args.ref, source, status_code=args.status_code, status_message=args.status_message
+    )
+    print(_printable(f"Blocked {entry.ref} in {source}"))
+    if dependants:
+        print(
+            f"atlas: warning: these extend it and cannot be used either: {', '.join(dependants)}",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def _list_artifacts(args: argparse.Namespace) -> int:
+    entries = _catalog_resolver(_required_catalog(args)).list_artifacts(
+        kind=DESIGN_SYSTEM_KIND, include_blocked=args.include_blocked
+    )
+    if args.json:
+        print(_json([asdict(entry) for entry in entries]), end="")
+        return 0
+    for entry in entries:
+        reason = ": ".join(filter(None, (entry.status_code, entry.status_message)))
+        extends = f", extends {entry.extends}" if entry.extends else ""
+        print(
+            _printable(f"{entry.ref} [{entry.status}{extends}]" + (f" {reason}" if reason else ""))
+        )
+    if not entries:
+        print("No design profiles found")
+    return 0
+
+
+def _run_subcommand(args: argparse.Namespace) -> int:
     return args.run(args)
 
 
@@ -1031,12 +1234,13 @@ _COMMANDS = {
     "export-images": (_images_parser, _export_images),
     "check-style": (_check_parser, _check_style),
     "check-layout": (_layout_parser, _check_layout),
-    "session": (_session_parser, _session),
+    "session": (_session_parser, _run_subcommand),
     "context": (_context_parser, _context),
     "import-mermaid": (_import_parser, _import_mermaid),
     "validate-arch": (_validate_parser, _validate_arch),
     "diff": (_diff_parser, _diff),
     "agent": (_agent_parser, _agent),
+    "catalog": (_catalog_parser, _run_subcommand),
 }
 
 

@@ -53,6 +53,36 @@ atlas agent path/to/your-repo --out ./atlas-out --backend claude-cli
 - **Developers:** find who uses a file, import cycles, very large files, and files that nothing seems to use.
 - **Platform teams:** one company style for every repository, and a CI check that needs no AI.
 
+## Optional: a shared design catalog
+
+By default Atlas uses its built-in design, `yggdrasil`, and needs no catalog. A company can keep versioned design profiles in an internal one, a directory or an S3 prefix, and use them by reference:
+
+```bash
+atlas catalog validate ./brand --catalog ./catalog
+atlas catalog publish ./brand --catalog ./catalog
+atlas catalog list --catalog ./catalog
+atlas path/to/your-repo --catalog ./catalog --design-ref team-a/brand@1.2.0
+atlas catalog block team-a/brand@1.2.0 --catalog ./catalog --status-code WITHDRAWN --status-message "Use 1.2.1"
+```
+
+A bundle such as `./brand` holds a `design.json`, which is a [design profile](docs/file-formats.md), and a `manifest.toml`:
+
+```toml
+schema_version = "1.0"
+id = "team-a/brand"
+version = "1.2.0"
+kind = "design.system"
+# extends = "org/brand@2.0.0"   # optional: another profile of the catalog
+```
+
+- `--design-ref` works with plain `atlas`, `export-style`, `check-style` and `agent`, but not together with `--design`. `atlas agent` does not keep it in the session, so give it again each time.
+- `ATLAS_CATALOG_SOURCE` stands in for `--catalog`. On its own it changes no report.
+- `--expected-design-sha256 <hex>` pins the exact content. `validate` and `publish` print the digest.
+- If a profile is missing, blocked or altered, Atlas stops with an error and never uses another design instead.
+- A published version never changes, and bundles that seem to hold a secret are refused.
+
+For `s3://<bucket>[/<prefix>]`, install `boto3`, sign in with an AWS SSO profile or an IAM role (static keys are refused), and set `ATLAS_CATALOG_REGION` and `ATLAS_CATALOG_ALLOWED_REGIONS` (separated by commas). `ATLAS_CATALOG_BUCKET_OWNER`, an account id, is optional.
+
 ## Requirements
 
 - Python 3.12 or newer. Atlas has no other required dependencies.
