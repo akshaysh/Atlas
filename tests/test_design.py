@@ -10,6 +10,7 @@ from atlas.output.design import (
     BUILTIN_PRESETS,
     create_profile_template,
     load_profile,
+    load_profile_bytes,
     render_style_guide_md,
     render_tokens_css,
     weak_contrast,
@@ -441,6 +442,77 @@ class PartialProfileTests(_TempDirTest):
                     (profile.typography, profile.layout, profile.brand),
                     (parent.typography, parent.layout, parent.brand),
                 )
+
+
+class BytesTests(_TempDirTest):
+    PARENT = {
+        "name": "org",
+        "extends": "parchment",
+        "light": {"accent": "#123456", "paper": "#ffffff", "path_2": None},
+        "layout": {"radius": 7, "line_widths": [1, 2, 3]},
+    }
+    CHILD = {
+        "name": "team",
+        "extends": "org.json",
+        "brand": {"label": "Team"},
+        "light": {"ink": "#101010", "change": "#005500"},
+        "dark": {"accent": "#ffcc00"},
+    }
+
+    def test_matches_loading_the_same_file(self):
+        for data in ({}, {"name": "x"}, {"extends": "claude-editorial"}, self.PARENT):
+            path = self.write("one.json", data)
+            with self.subTest(data):
+                self.assertEqual(load_profile_bytes(path.read_bytes()), load_profile(path))
+
+    def test_parent_matches_a_chain_of_files(self):
+        self.write("org.json", self.PARENT)
+        path = self.write("team.json", self.CHILD)
+        parent = load_profile_bytes(json.dumps(self.PARENT).encode())
+        profile = load_profile_bytes(path.read_bytes(), parent=parent)
+        self.assertEqual(profile, load_profile(path))
+        self.assertEqual((profile.layout.radius, profile.brand.label), (7, "Team"))
+
+    def test_parent_comes_before_the_preset_in_extends(self):
+        parent = BUILTIN_PRESETS["claude-editorial"]
+        profile = load_profile_bytes(b'{"extends": "cool-editorial"}', parent=parent)
+        self.assertEqual(profile.light, parent.filled().light)
+        self.assertEqual(profile.extends, "cool-editorial")
+        self.assertIs(load_profile("claude-editorial"), parent)
+
+    def test_byte_order_mark_is_accepted(self):
+        self.assertEqual(load_profile_bytes(b'\xef\xbb\xbf{"name": "x"}').name, "x")
+
+    def test_never_reads_the_file_in_extends(self):
+        path = self.write("org.json", self.PARENT)
+        for extends in (str(path), "org/brand@1.0.0", "//server/share/x.json"):
+            with (
+                self.subTest(extends),
+                self.assertRaisesRegex(ValueError, "not a built-in preset"),
+            ):
+                load_profile_bytes(json.dumps({"extends": extends}).encode())
+
+    def test_rejects_what_a_file_may_not_hold(self):
+        for content in (
+            b"",
+            b"{",
+            b"\xff",
+            b"[]",
+            b"[" * 200_000,
+            b'{"nmae": "x"}',
+            b'{"light": []}',
+            b'{"light": {"papr": "#fff"}}',
+            b'{"light": {"paper": "red;}"}}',
+            b'{"typography": {"body": "url(x)"}}',
+            b'{"layout": {"grid_unit": 0}}',
+            b'{"schema_version": 3}',
+            b'{"schema_version": 1, "light": {"change": "#000000"}}',
+            b'{"extends": ""}',
+            b'{"extends": 1}',
+        ):
+            for parent in (None, BUILTIN_PRESETS["parchment"]):
+                with self.subTest(content[:60], parent=parent), self.assertRaises(ValueError):
+                    load_profile_bytes(content, parent=parent)
 
 
 class ContrastTests(_TempDirTest):

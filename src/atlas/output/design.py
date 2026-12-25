@@ -9,6 +9,7 @@ that escapes the CSS declaration it is written into.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -17,6 +18,7 @@ from decimal import Decimal
 from itertools import combinations
 from pathlib import Path
 
+from atlas.common.checks import as_object
 from atlas.common.files import read_json, reject_network, resolve_local
 from atlas.output.assets import read_asset
 
@@ -433,7 +435,11 @@ BUILTIN_PRESETS: dict[str, DesignProfile] = {
 
 def _read(path: Path) -> dict:
     """Read one profile file and check its shape (values are checked later)."""
-    data = read_json(path, "design profile")
+    return _check_shape(read_json(path, "design profile"), path)
+
+
+def _check_shape(data: dict, path: Path | str) -> dict:
+    """``data`` itself if it has the shape of a profile; ``path`` says where it is from."""
     unknown = set(data) - {field.name for field in fields(DesignProfile)}
     for key, section in _SECTIONS.items():
         if key in data:
@@ -533,8 +539,13 @@ def _load_file(path: Path) -> DesignProfile:
             break
         path = _find(parent, path.parent)
 
+    return _merge(BUILTIN_PRESETS[parent], chain)
+
+
+def _merge(parent: DesignProfile, chain: list[dict]) -> DesignProfile:
+    """``parent`` with the overrides of ``chain``, whose first item is applied last."""
     # Every color of the parent, so that only linked colors follow an override.
-    merged = BUILTIN_PRESETS[parent].filled().to_dict()
+    merged = parent.filled().to_dict()
     for data in reversed(chain):
         for key, value in data.items():
             if key in _TINT_OPACITY:
@@ -575,6 +586,30 @@ def load_profile(spec: str | Path | None = None, *, repo_root: Path | None = Non
         if not spec:
             raise ValueError("design profile spec must not be empty")
     return _load_file(_find(str(spec), Path()))
+
+
+def load_profile_bytes(content: bytes, *, parent: DesignProfile | None = None) -> DesignProfile:
+    """Load a profile from the JSON ``content`` of a profile file.
+
+    It is validated and completed like a file, see ``load_profile``, but never reads one.
+    What it leaves out comes from ``parent`` if that is given, whatever ``extends`` says.
+    Otherwise it comes from the built-in preset that ``extends`` names, or from the default
+    preset. Raises ``ValueError`` for anything that cannot be loaded or fails validation,
+    including an ``extends`` that would be needed and is not a built-in preset.
+    """
+    what = "design profile"
+    try:
+        data = json.loads(content.decode("utf-8-sig"))
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f"cannot read {what}: {error}") from error
+    data = _check_shape(as_object(data, what), what)
+    if parent is None:
+        extends = data.get("extends")
+        extends = DEFAULT_PRESET if extends is None else extends
+        if extends not in BUILTIN_PRESETS:
+            raise ValueError(f"extends in {what} is not a built-in preset: {extends!r}")
+        parent = BUILTIN_PRESETS[extends]
+    return _merge(parent, [data])
 
 
 def create_profile_template(name: str, *, extends: str = DEFAULT_PRESET) -> dict:
