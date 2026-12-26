@@ -29,7 +29,7 @@ from pathlib import Path
 from atlas.analysis.models import RepoGraph
 from atlas.analysis.system_map import SystemMap
 from atlas.analysis.views import AtlasViews, build_atlas_views
-from atlas.blueprint.spec import DIAGRAM_KEYS, UNDRAWN_DIAGRAM_KEYS
+from atlas.blueprint.spec import DIAGRAM_KEYS
 from atlas.common.checks import check_positive
 from atlas.common.text import escape_text
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
@@ -447,9 +447,8 @@ def rasterize_svg_bytes(
 
 # -- Figures ---------------------------------------------------------------
 
-# Of the diagrams that only some blueprints have. Those that ``spec`` still calls undrawn are
-# drawn by now.
-OPTIONAL_FIGURES = tuple(key.replace("_", "-") for key in (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS))
+# Of the diagrams that only some blueprints have.
+OPTIONAL_FIGURES = tuple(key.replace("_", "-") for key in DIAGRAM_KEYS)
 _OPTIONAL_FILE = re.compile(rf"(?:flowchart-[2-9]|{'|'.join(OPTIONAL_FIGURES)})\.(?:svg|png|jpg)")
 _SWATCH = re.compile(  # see ``Swatch.to_html``
     r'<span><svg class="([^"]*)" width="(\d+)" height="(\d+)" aria-hidden="true">(.*?)</svg>'

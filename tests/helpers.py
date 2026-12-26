@@ -4,14 +4,21 @@ import contextlib
 import ctypes
 import io
 import json
+import re
 import struct
 import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from xml.etree import ElementTree
 
 from atlas.analysis.models import Dependency, Flow, Module, RepoGraph
 from atlas.cli import main
+from atlas.output.design import BUILTIN_PRESETS
+from atlas.output.layout_check import check_layout
+from atlas.output.style_lint import lint_artifact
+
+EVIL = "<script>alert('x')</script>\"&"
 
 ROOT = Path(__file__).resolve().parents[1]
 # What plain ``atlas <repo>`` prints to stderr, as the tests run without a runtime config.
@@ -68,6 +75,40 @@ class Page(HTMLParser):
     def having(self, key):
         """The attributes of each tag that has ``key``."""
         return [attrs for _, attrs in self.tags if key in attrs]
+
+
+def drawing(panel):
+    """The <svg> of a panel, parsed."""
+    match = re.search(r"<svg.*?</svg>", panel, re.DOTALL)
+    assert match is not None
+    return ElementTree.fromstring(match[0])
+
+
+def of_class(root, name):
+    return [item for item in root.iter() if name in item.get("class", "").split()]
+
+
+def corners(path):
+    numbers = [float(number) for number in re.findall(r"-?[\d.]+", path.get("d"))]
+    return list(zip(numbers[::2], numbers[1::2], strict=True))
+
+
+class PanelCase(unittest.TestCase):
+    """Checks a rendered diagram panel for escaping, theme purity, style lint and layout."""
+
+    def check_panel(self, panel, *, strict=True):
+        parsed = Page(panel)
+        self.assertEqual(parsed.open, [])
+        self.assertEqual(panel.count('class="legend-bar"'), 1)
+        self.assertNotRegex(panel, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsl")
+        self.assertNotRegex(panel, r"(?i)shadow|filter|https?:|url\(|@import|<script|writing-mode")
+        for profile in BUILTIN_PRESETS.values():
+            self.assertEqual(lint_artifact(panel, profile), [])
+        report = check_layout(panel)
+        self.assertTrue(report.valid, report.issues)
+        if strict:
+            self.assertEqual(report.issues, ())
+        return parsed
 
 
 def make_reparse_point(path, tag):

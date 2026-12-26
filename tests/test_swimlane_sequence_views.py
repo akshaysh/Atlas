@@ -2,7 +2,6 @@
 
 import copy
 import random
-import re
 import unittest
 from itertools import pairwise
 from xml.etree import ElementTree
@@ -15,9 +14,8 @@ from atlas.output.layout_check import check_layout
 from atlas.output.sequence_view import build_sequence_diagram, render_sequence_panel
 from atlas.output.style_lint import lint_artifact
 from atlas.output.swimlane_view import build_swimlane_diagram, render_swimlane_panel
-from tests.helpers import Page
+from tests.helpers import EVIL, Page, PanelCase, corners, drawing, of_class
 
-EVIL = "<script>alert('x')</script>\"&"
 SWIMLANE = {
     "lanes": [
         {"id": "shop", "label": "Customer"},
@@ -106,20 +104,6 @@ def sequence(**changes):
     return render_sequence_panel(build_sequence_diagram({"sequence": spec}))
 
 
-def drawing(panel):
-    """The <svg> of a panel, parsed."""
-    return ElementTree.fromstring(re.search(r"<svg.*?</svg>", panel, re.DOTALL)[0])
-
-
-def of_class(root, name):
-    return [item for item in root.iter() if name in item.get("class", "").split()]
-
-
-def corners(path):
-    numbers = [float(number) for number in re.findall(r"-?[\d.]+", path.get("d"))]
-    return list(zip(numbers[::2], numbers[1::2], strict=True))
-
-
 def chain(count, orientation, lanes=1):
     """A swimlane with ``count`` steps one after the other."""
     return swimlane(
@@ -128,22 +112,6 @@ def chain(count, orientation, lanes=1):
         steps=[{"id": f"s{n}", "lane": f"l{n % lanes}", "label": f"Do {n}"} for n in range(count)],
         edges=[{"source": f"s{n}", "target": f"s{n + 1}"} for n in range(count - 1)],
     )
-
-
-class PanelCase(unittest.TestCase):
-    def check_panel(self, panel, *, strict=True):
-        parsed = Page(panel)
-        self.assertEqual(parsed.open, [])
-        self.assertEqual(panel.count('class="legend-bar"'), 1)
-        self.assertNotRegex(panel, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsl")
-        self.assertNotRegex(panel, r"(?i)shadow|filter|https?:|url\(|@import|<script")
-        for profile in BUILTIN_PRESETS.values():
-            self.assertEqual(lint_artifact(panel, profile), [])
-        report = check_layout(panel)
-        self.assertTrue(report.valid, report.issues)
-        if strict:
-            self.assertEqual(report.issues, ())
-        return parsed
 
 
 class BuildTests(unittest.TestCase):

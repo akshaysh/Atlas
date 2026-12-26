@@ -7,7 +7,7 @@ from atlas import datum
 from atlas.blueprint import spec as specs
 from atlas.blueprint.spec import (
     ARCH_FILENAME,
-    UNDRAWN_DIAGRAM_KEYS,
+    DIAGRAM_KEYS,
     LayerBand,
     LayerStackDiagram,
     ServiceBlueprintCell,
@@ -205,7 +205,8 @@ class TestParsers(RepoCase):
 class TestSchemaAndExports(RepoCase):
     def test_schema_has_the_fields_and_kinds(self):
         schema = arch_schema()
-        parts = {key: schema["properties"][key]["properties"] for key in UNDRAWN_DIAGRAM_KEYS}
+        self.assertTrue(set(DIAGRAMS) <= set(DIAGRAM_KEYS))
+        parts = {key: schema["properties"][key]["properties"] for key in DIAGRAMS}
         for key, cls in (
             ("state_machine", StateMachineDiagram),
             ("service_blueprint", ServiceBlueprintDiagram),
@@ -269,11 +270,11 @@ class TestValidation(RepoCase):
 
     def test_valid(self):
         self.assertEqual(self.added(DIAGRAMS), [])
-        for key in UNDRAWN_DIAGRAM_KEYS:
+        for key in DIAGRAMS:
             self.assertEqual(self.check({key: DIAGRAMS[key]}).errors, ())
 
     def test_each_invalid_section_is_reported(self):
-        issues = self.added({key: [] for key in UNDRAWN_DIAGRAM_KEYS})
+        issues = self.added({key: [] for key in DIAGRAMS})
         self.assertEqual(issues, [("error", "schema")] * 3)
 
     def test_unknown_area(self):

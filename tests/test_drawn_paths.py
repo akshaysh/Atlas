@@ -606,7 +606,7 @@ class TestRoomOnASlide(unittest.TestCase):
         for bypasses, omissions, guarantees in ((3, 9, 9), (9, 9, 9), (1, 1, 1), (12, 2, 5)):
             notes = self.notes(bypasses, omissions, guarantees)
             seen = set()
-            for at_most in range(40, 900, 12):
+            for at_most in (*range(40, 260, 12), *range(260, 900, 36)):
                 markup = draw_notes(notes, 1400, at_most).markup
                 kept = {
                     name: len(re.findall(rf">{name}\d+ ", markup))

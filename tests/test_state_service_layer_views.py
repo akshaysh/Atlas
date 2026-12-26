@@ -14,9 +14,7 @@ from atlas.output.drawing import read_diagrams
 from atlas.output.export import resolve_svg_standalone
 from atlas.output.layout_check import check_layout
 from atlas.output.style_lint import lint_artifact
-from tests.helpers import Page
-
-EVIL = "<script>alert('x')</script>\"&"
+from tests.helpers import EVIL, Page, PanelCase, drawing, of_class
 
 
 def move(source, target, event="", guard="", action="", focal=False):
@@ -107,15 +105,6 @@ def panel_of(key, *, in_report=False, **changes):
     return render(build({key: {**copy.deepcopy(spec), **changes}}), in_report=in_report)
 
 
-def drawing(panel):
-    """The <svg> of a panel, parsed."""
-    return ElementTree.fromstring(re.search(r"<svg.*?</svg>", panel, re.DOTALL)[0])
-
-
-def of_class(root, name):
-    return [item for item in root.iter() if name in item.get("class", "").split()]
-
-
 def having(root, key, value=None):
     return [item for item in root.iter() if key in item.keys() and value in (None, item.get(key))]
 
@@ -132,30 +121,19 @@ def coordinates(path):
     return [float(number) for number in re.findall(r"-?[\d.]+", path.get("d"))]
 
 
-class PanelCase(unittest.TestCase):
-    def check_panel(self, panel, *, strict=True):
-        """Check the panel itself, and as a file in each profile and theme."""
-        parsed = Page(panel)
-        self.assertEqual(parsed.open, [])
-        self.assertEqual(panel.count('class="legend-bar"'), 1)
-        self.assertNotRegex(panel, r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsl")
-        self.assertNotRegex(panel, r"(?i)shadow|filter|https?:|url\(|@import|<script|writing-mode")
-        artifacts = [(panel, profile) for profile in BUILTIN_PRESETS.values()]
-        for profile in BUILTIN_PRESETS.values():
-            for theme in ("light", "dark"):
-                svg = resolve_svg_standalone(panel, profile, theme=theme)
-                self.assertNotIn("var(", svg)
-                artifacts.append((svg, profile))
-        for artifact, profile in artifacts:
-            self.assertEqual(lint_artifact(artifact, profile), [])
-            report = check_layout(artifact)
-            self.assertTrue(report.valid, report.issues)
-            if strict:
-                self.assertEqual(report.issues, ())
-        return parsed
-
-
 class SharedTests(PanelCase):
+    def test_standalone(self):
+        for key in VIEWS:
+            panel = panel_of(key)
+            for profile in BUILTIN_PRESETS.values():
+                for theme in ("light", "dark"):
+                    with self.subTest(key, profile=profile.name, theme=theme):
+                        svg = resolve_svg_standalone(panel, profile, theme=theme)
+                        ElementTree.fromstring(svg)
+                        self.assertNotIn("var(", svg)
+                        self.assertEqual(lint_artifact(svg, profile), [])
+                        self.assertEqual(check_layout(svg).issues, ())
+
     def test_optional(self):
         for key, (_, build, _) in VIEWS.items():
             with self.subTest(key):

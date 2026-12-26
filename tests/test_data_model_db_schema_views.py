@@ -13,8 +13,8 @@ from atlas.output.drawing import read_diagrams
 from atlas.output.export import resolve_svg_standalone
 from atlas.output.layout_check import check_layout
 from atlas.output.style_lint import lint_artifact
-from tests.test_swimlane_sequence_views import EVIL, corners, drawing, of_class
-from tests.test_swimlane_sequence_views import PanelCase as BasePanelCase
+from tests.helpers import EVIL, corners, drawing, of_class
+from tests.helpers import PanelCase as BasePanelCase
 
 
 def entity(name, *fields, **more):

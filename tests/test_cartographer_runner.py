@@ -514,7 +514,7 @@ class RunProgramTests(unittest.TestCase):
         self.assertEqual((done.stdout, done.stderr, done.returncode), ("ä", "e", 3))
 
     def test_a_timeout_ends_what_the_program_started(self):
-        child = "import sys, time; time.sleep(4); open(sys.argv[1], 'w').close()"
+        child = "import sys, time; time.sleep(1.2); open(sys.argv[1], 'w').close()"
         parent = (
             "import subprocess, sys;"
             "subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])"
@@ -522,21 +522,21 @@ class RunProgramTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             made, start = Path(folder, "made"), time.monotonic()
             with self.assertRaises(subprocess.TimeoutExpired):
-                self.run_program(parent, child, str(made), timeout=1.5)
-            self.assertLess(time.monotonic() - start, 3.5)
-            time.sleep(4.5)
+                self.run_program(parent, child, str(made), timeout=0.5)
+            self.assertLess(time.monotonic() - start, 2.0)
+            time.sleep(1.5)
             self.assertFalse(made.exists())
 
     def test_a_timeout_does_not_wait_for_who_keeps_the_pipes(self):
-        child = "import time; time.sleep(8)"
+        child = "import time; time.sleep(4)"
         parent = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[1]])"
         start = time.monotonic()
         with (
-            mock.patch("atlas.cartographer.local_cli._END_SECONDS", 1),
+            mock.patch("atlas.cartographer.local_cli._END_SECONDS", 0.5),
             self.assertRaises(subprocess.TimeoutExpired),
         ):
-            self.run_program(parent, child, timeout=1.5)
-        self.assertLess(time.monotonic() - start, 6)
+            self.run_program(parent, child, timeout=0.5)
+        self.assertLess(time.monotonic() - start, 3.0)
 
 
 class FindProgramTests(unittest.TestCase):

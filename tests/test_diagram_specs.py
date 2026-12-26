@@ -291,7 +291,9 @@ class TestValidation(RepoCase):
 
     def test_each_invalid_section_is_reported(self):
         issues = self.added({key: [] for key in DIAGRAM_KEYS})
-        self.assertEqual([(i.level, i.rule) for i in issues], [("error", "schema")] * 4)
+        self.assertEqual(
+            [(i.level, i.rule) for i in issues], [("error", "schema")] * len(DIAGRAM_KEYS)
+        )
 
     def test_unknown_area(self):
         for key, path, what in (

@@ -21,7 +21,6 @@ from atlas.blueprint.spec import (
     ARCH_NODE_KINDS,
     DIAGRAM_KEYS,
     LABEL_LIMITS,
-    UNDRAWN_DIAGRAM_KEYS,
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
@@ -178,8 +177,7 @@ def _issues(
         yield _error("invalid-blueprint", str(error))
         return
     has_content = any(checked.get(key) for key in ("nodes", "edges", "zones", "flow"))
-    optional = (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS)
-    if not has_content and not any(key in checked for key in optional):
+    if not has_content and not any(key in checked for key in DIAGRAM_KEYS):
         yield _error("missing-blueprint", f"{ARCH_FILENAME} has neither nodes nor a flow")
         return
 

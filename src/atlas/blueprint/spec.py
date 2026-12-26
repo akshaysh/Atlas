@@ -72,10 +72,16 @@ STATE_DIRECTIONS = ("lr", "td")
 SERVICE_BLUEPRINT_LAYERS = ("evidence", "customer", "frontstage", "backstage", "support")
 SERVICE_BLUEPRINT_REQUIRED_LAYERS = ("customer", "frontstage", "backstage")
 LAYER_DIRECTIONS = ("", "up", "down")
-# The keys of the optional diagrams in a blueprint: those that are drawn, which ``export``
-# offers as figures, and those that are only read and checked.
-DIAGRAM_KEYS = ("swimlane", "sequence", "data_model", "db_schema")
-UNDRAWN_DIAGRAM_KEYS = ("state_machine", "service_blueprint", "layers")
+# The keys of the optional diagrams in a blueprint.
+DIAGRAM_KEYS = (
+    "swimlane",
+    "sequence",
+    "data_model",
+    "db_schema",
+    "state_machine",
+    "service_blueprint",
+    "layers",
+)
 
 _MAX_CELLS = _MAX_NODES * len(SERVICE_BLUEPRINT_LAYERS)
 _MIN_LAYERS = 2

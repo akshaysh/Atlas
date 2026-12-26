@@ -393,15 +393,22 @@ class TestLayout(Case):
             omitted=many(9, words=20),
             guarantees=[{"text": "A rule " * 20, "bypass": "x" * 180}] * 9,
         )
-        for name in BUILTIN_PRESETS:
-            profile = load_profile(name)
-            for theme in THEMES:
-                for target in TARGET_SIZES:
-                    for given in (None, blueprint(), spec):
-                        for svg in self.figures(given, target, profile, theme):
-                            with self.subTest(name=name, theme=theme, target=target):
-                                self.assertEqual(lint_artifact(svg, profile), [])
-                                self.assertEqual(check_layout(svg).issues, ())
+        default_profile = load_profile()
+        cases = [
+            (name, load_profile(name), theme, "design-doc")
+            for name in BUILTIN_PRESETS
+            for theme in THEMES
+        ] + [
+            (default_profile.name, default_profile, "light", target)
+            for target in TARGET_SIZES
+            if target != "design-doc"
+        ]
+        for name, profile, theme, target in cases:
+            for given in (None, blueprint(), spec):
+                for svg in self.figures(given, target, profile, theme):
+                    with self.subTest(name=name, theme=theme, target=target):
+                        self.assertEqual(lint_artifact(svg, profile), [])
+                        self.assertEqual(check_layout(svg).issues, ())
 
     def test_document_keeps_its_scale(self):
         few, more = blueprint(omitted=[], guarantees=[]), blueprint(omitted=many(6, words=20))

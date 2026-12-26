@@ -5,7 +5,7 @@ import re
 from unittest import mock
 from xml.etree import ElementTree
 
-from atlas.blueprint.spec import DIAGRAM_KEYS, UNDRAWN_DIAGRAM_KEYS
+from atlas.blueprint.spec import DIAGRAM_KEYS
 from atlas.cartographer import AgentConfig, LocalDirPublisher, run_atlas_agent
 from atlas.cartographer.backend import blueprint_prompt
 from atlas.cartographer.runner import _FIGURES
@@ -24,7 +24,7 @@ from tests.test_export import BROWSER, PNG_NAMES, SVG_NAMES, FakeBrowser, RepoCa
 from tests.test_state_service_layer_views import SERVICE, STACK, STATE
 from tests.test_swimlane_sequence_views import EVIL, SEQUENCE, SWIMLANE
 
-KEYS = (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS)
+KEYS = DIAGRAM_KEYS
 # The area of one item is "core", which the repository has, and that of another is unknown.
 OPTIONAL = {
     "swimlane": {
