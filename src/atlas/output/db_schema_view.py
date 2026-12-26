@@ -69,7 +69,11 @@ _CONSTRAINTS = {"PK": "Primary key", "FK": "Foreign key", "UQ": "Unique", "NN": 
 
 
 def _full_name(table: DbTable) -> str:
-    return clean_text(f"{table.schema}.{table.name}" if table.schema.strip() else table.name)
+    schema = table.schema.strip()
+    name = table.name.strip()
+    if schema and not name.casefold().startswith(f"{schema.casefold()}."):
+        return clean_text(f"{schema}.{name}")
+    return clean_text(name)
 
 
 def _group(table: DbTable) -> str:

@@ -534,6 +534,13 @@ def _lane_labels(layout: _Layout) -> list[str]:
         steps = [
             layout.center(step.id)[0] for step in diagram.steps if layout.lanes[step.id] == number
         ]
+        pill_boxes = [
+            (px - pw / 2 - 6, px + pw / 2 + 6, py)
+            for route in layout.routes
+            if route.label
+            for px, py in [layout.point(*route.label_at)]
+            for pw in [pill_width(route.label)]
+        ]
         for offset in range(every, int(length - _WATERMARK_REST) + 1, every):
             u = layout.start + offset
             if layout.is_vertical:
@@ -541,7 +548,14 @@ def _lane_labels(layout: _Layout) -> list[str]:
                     continue
                 y = u
             else:
-                x, y = u, top + 16
+                y = top + 16
+                wm_left, wm_right = u, u + size
+                if any(
+                    abs(py - y) < 16 and left < wm_right and right > wm_left
+                    for left, right, py in pill_boxes
+                ):
+                    continue
+                x = u
             parts.append(
                 f'<g class="s-watermark" aria-hidden="true"><text class="d-mono d-eyebrow" '
                 f'x="{num(x)}" y="{num(y)}" text-anchor="{anchor}">{text}</text></g>'
