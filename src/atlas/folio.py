@@ -27,6 +27,12 @@ from atlas.output.html_report import render_html
 from atlas.output.markdown import render_markdown
 from atlas.output.reports import build_atlas
 
+# Not in ``__all__`` either.
+from atlas.output.sequence_view import build_sequence_diagram as build_sequence_diagram
+from atlas.output.sequence_view import render_sequence_panel as render_sequence_panel
+from atlas.output.swimlane_view import build_swimlane_diagram as build_swimlane_diagram
+from atlas.output.swimlane_view import render_swimlane_panel as render_swimlane_panel
+
 __all__ = [
     "BUILTIN_PRESETS",
     "DEFAULT_PRESET",
