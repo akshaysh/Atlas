@@ -1,4 +1,4 @@
-"""Export the architecture and the flow as standalone SVG figures and as PNG or JPEG images.
+"""Export the diagrams of the report as standalone SVG figures and as PNG or JPEG images.
 
 The panels of the report take their colors and fonts from the CSS variables of the page.
 ``resolve_svg_standalone`` turns one into a file of its own, for a document or a slide, and
@@ -23,12 +23,13 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from atlas.analysis.models import RepoGraph
 from atlas.analysis.system_map import SystemMap
 from atlas.analysis.views import AtlasViews, build_atlas_views
+from atlas.blueprint.spec import DIAGRAM_KEYS
 from atlas.common.checks import check_positive
 from atlas.common.text import escape_text
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
@@ -39,7 +40,7 @@ from atlas.output.flow_view import (
     numbered_details,
     render_flowchart_panel,
 )
-from atlas.output.html_report import with_hints
+from atlas.output.html_report import optional_panels, with_hints
 from atlas.output.map_view import docstring_hints
 from atlas.output.notes import (
     NOTES_CSS,
@@ -49,7 +50,7 @@ from atlas.output.notes import (
     draw_notes,
     flowchart_notes,
 )
-from atlas.output.svg import paths_of
+from atlas.output.svg import Swatch, paths_of
 from atlas.project.brief import AtlasBrief
 from atlas.project.content import AtlasContent, Origin
 
@@ -446,7 +447,22 @@ def rasterize_svg_bytes(
 
 # -- Figures ---------------------------------------------------------------
 
-_DETAIL_FILE = re.compile(r"flowchart-[2-9]\.(?:svg|png|jpg)")
+# Of the diagrams that only some blueprints have.
+OPTIONAL_FIGURES = tuple(key.replace("_", "-") for key in DIAGRAM_KEYS)
+_OPTIONAL_FILE = re.compile(rf"(?:flowchart-[2-9]|{'|'.join(OPTIONAL_FIGURES)})\.(?:svg|png|jpg)")
+_SWATCH = re.compile(  # see ``Swatch.to_html``
+    r'<span><svg class="([^"]*)" width="(\d+)" height="(\d+)" aria-hidden="true">(.*?)</svg>'
+    r"([^<]*)</span>",
+    re.DOTALL,
+)
+
+
+def _legend_of(panel: str) -> tuple[Swatch, ...]:
+    """The legend below the drawing of ``panel``, which a figure has in its notes."""
+    return tuple(
+        Swatch(style, int(width), int(height), shape, html.unescape(text))
+        for style, width, height, shape, text in _SWATCH.findall(panel)
+    )
 
 
 def export_static_artifacts(
@@ -466,7 +482,8 @@ def export_static_artifacts(
     """``architecture.svg`` and ``flowchart.svg``, and an image of each per other format.
 
     Each detail chart of the flow is a figure too: ``flowchart-2.svg``, ``flowchart-3.svg`` and
-    so on, in the order of the blueprint.
+    so on, in the order of the blueprint. So are the optional diagrams that ``arch_spec`` has:
+    ``swimlane.svg``, ``sequence.svg``, ``data-model.svg`` and ``db-schema.svg``.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
     the size for the target of ``brief``, and the images ``scale`` times as many pixels, 1 or 2.
@@ -508,6 +525,9 @@ def export_static_artifacts(
             flowchart_notes(detail.diagram, arch_spec, origin, is_detail=True),
             title,
         )
+    for optional in optional_panels(arch_spec, origin):
+        notes = replace(optional.notes, legend=_legend_of(optional.panel))
+        panels[optional.key] = (optional.panel, notes, "")
     width, height = TARGET_SIZES.get(brief.target, _DEFAULT_SIZE)
     figures = {
         name: resolve_svg_standalone(
@@ -529,8 +549,9 @@ def export_static_artifacts(
 
 
 def older_charts(out: Path, names: Iterable[str]) -> str:
-    """A notice on the detail charts in ``out`` that a run that wrote ``names`` did not write.
+    """A notice on the figures in ``out`` that a run that wrote ``names`` did not write.
 
+    Only on those that not every run writes: detail charts and optional diagrams.
     Nothing is removed. It is "" if there are none, or if the run wrote no flowchart.
     """
     written = set(names)
@@ -539,7 +560,7 @@ def older_charts(out: Path, names: Iterable[str]) -> str:
     older = sorted(
         path.name
         for path in out.iterdir()
-        if _DETAIL_FILE.fullmatch(path.name) and path.name not in written
+        if _OPTIONAL_FILE.fullmatch(path.name) and path.name not in written
     )
     if not older:
         return ""

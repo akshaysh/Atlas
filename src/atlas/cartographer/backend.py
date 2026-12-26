@@ -94,6 +94,19 @@ a box of the main chart opens with "opens".
 - Draw a way around an approval on the same chart as that approval.
 - Move detail, never drop it: what leaves the main chart is in a detail chart or in "omitted".
 
+Optional diagrams, each a key of its own beside "nodes" and "flow". Include one if "user_feedback" \
+asks for it, or if the code clearly has what it shows and a reader would miss it. Otherwise leave \
+the key out: most repositories need none or one of them, and none replaces the architecture or the \
+flow.
+- "swimlane": work that passes between several people, teams or services. A lane is who does it.
+- "sequence": one important exchange between 3 or more parts where the order of the messages \
+matters, such as a request, a handshake or a retry.
+- "data_model": the entities of the domain and how they relate, if the code defines several, such \
+as in dataclasses or ORM models.
+- "db_schema": the physical tables with columns and foreign keys, only from migrations, SQL or ORM \
+tables in the code. Never guess a column, a type or a key.
+Keep each to what matters most, at most about 10 boxes, and say in its "note" what it leaves out.
+
 Rules:
 - Follow the JSON Schema in context.arch_schema, and keep to its recommended label limits.
 - State only what the code backs up. Never invent a node, an edge or a label.
@@ -137,8 +150,10 @@ them from the facts in the code, and keep the rest of "previous_spec", if there 
 make up a reason, a bypass or a "can_fail" to pass a check: read the code first. For \
 small-text, many-crossings and crowded-flow, move a path into a detail chart, and for small-text \
 in architecture.svg use fewer columns or shorter edge labels, and for many-crossings there put \
-boxes that exchange the most in neighbouring columns; an answer that drops \
-failures or bypasses instead is not used. What is listed as "advice" is no reason for a refusal.
+boxes that exchange the most in neighbouring columns. In swimlane.svg, sequence.svg, \
+data-model.svg or db-schema.svg, show fewer items and name the rest in the "note" of that diagram; \
+an answer that drops failures or bypasses instead is not used. \
+What is listed as "advice" is no reason for a refusal.
 """
 _REVISE = """
 "previous_spec" is the present blueprint. Keep what is still true, and correct the rest.

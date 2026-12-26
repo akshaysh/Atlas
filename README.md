@@ -37,7 +37,7 @@ Imports alone say which parts exist, not what they do. So there are two levels o
 
 ![Atlas's own architecture, with callers, agent, checks, rendering and outputs](examples/atlas/architecture.png)
 
-Both show this repository. Atlas checks a blueprint against the code before you publish it, and again in CI.
+Both show this repository. A blueprint can also have any of [four more diagrams](#optional-more-diagrams). Atlas checks a blueprint against the code before you publish it, and again in CI.
 
 To have Claude Code or Codex write the blueprint, using the subscription you are signed in to:
 
@@ -52,6 +52,39 @@ atlas agent path/to/your-repo --out ./atlas-out --backend claude-cli
 - **Architects and leads:** diagrams for design docs, slides and reviews, all in one style.
 - **Developers:** find who uses a file, import cycles, very large files, and files that nothing seems to use.
 - **Platform teams:** one company style for every repository, and a CI check that needs no AI.
+
+## Optional: more diagrams
+
+Besides the architecture and the flow, a blueprint (`.atlas-arch.json`) can describe four more diagrams, each under a key of its own:
+
+| Diagram | Key | Shows | Main parts | Figure |
+| --- | --- | --- | --- | --- |
+| Swimlane | `swimlane` | Who does which step, and where work changes hands | `lanes`, `steps`, `edges`, `orientation` | `swimlane.svg` |
+| Sequence | `sequence` | The messages between actors over time, with `alt`, `opt` and `loop` | `actors`, `messages`, `fragments` | `sequence.svg` |
+| Data Model | `data_model` | Entities, their fields and how they relate | `entities`, `relations` | `data-model.svg` |
+| DB Schema | `db_schema` | Tables, columns, indexes and foreign keys | `tables`, `foreign_keys` | `db-schema.svg` |
+
+For example, this adds a sequence:
+
+```json
+{
+  "sequence": {
+    "actors": [
+      {"id": "cli", "label": "CLI"},
+      {"id": "store", "label": "Order store", "focal": true}
+    ],
+    "messages": [
+      {"source": "cli", "target": "store", "label": "save order", "activate": true},
+      {"source": "store", "target": "cli", "label": "order id", "kind": "return"}
+    ],
+    "note": "Retries are left out."
+  }
+}
+```
+
+- Each diagram that is there gets a tab in `report.html`, after Flow, and a figure next to `architecture.svg`, also as PNG or JPEG. Without these keys, reports and exports stay as they are.
+- A step, an actor or an entity can name an `area` of the code, which a click in the report opens.
+- `atlas validate-arch` checks them. `atlas agent` adds one if the code calls for it, or if you ask for it with `--feedback "Add a sequence diagram of the checkout"`.
 
 ## Optional: a shared design catalog
 

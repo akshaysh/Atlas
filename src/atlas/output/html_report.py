@@ -1,8 +1,9 @@
 """Render a :class:`RepoGraph` as the HTML report.
 
-The report has six tabs, each of which answers one question of a reader. Their
-content comes from ``arch_view``, ``flow_view``, ``system_map`` and ``views``; this module
-only writes it down. The report is one file without third-party code or network access, and
+The report has six tabs, each of which answers one question of a reader, and one more for
+each optional diagram of the blueprint. Their content comes from ``arch_view``, ``flow_view``,
+the views of the optional diagrams, ``system_map`` and ``views``; this module only writes it
+down. The report is one file without third-party code or network access, and
 its colors and fonts come from a :class:`DesignProfile`.
 
 Every name, path and label comes from the analyzed repository and is therefore
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import html
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from atlas.analysis.models import RepoGraph
@@ -27,9 +28,20 @@ from atlas.analysis.views import (
     MainRouteView,
     build_atlas_views,
 )
-from atlas.blueprint.spec import ArchitectureDiagram, FlowchartDiagram
+from atlas.blueprint.spec import (
+    ArchitectureDiagram,
+    ArchNode,
+    DataModelEntity,
+    FlowchartDiagram,
+    FlowNode,
+    SequenceActor,
+    SwimlaneStep,
+    notes_from_blueprint,
+)
 from atlas.common.text import clean_text, counted, escape_text
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+from atlas.output.data_model_view import build_data_model_diagram, render_data_model_panel
+from atlas.output.db_schema_view import build_db_schema_diagram, render_db_schema_panel
 from atlas.output.design import (
     BUILTIN_PRESETS,
     DesignProfile,
@@ -43,8 +55,16 @@ from atlas.output.flow_view import (
     render_flowchart_panel,
 )
 from atlas.output.map_view import docstring_hints, render_map
-from atlas.output.notes import architecture_notes, flowchart_notes, notes_html
-from atlas.output.svg import paths_of
+from atlas.output.notes import (
+    DiagramNotes,
+    architecture_notes,
+    flowchart_notes,
+    notes_html,
+    origin_line,
+)
+from atlas.output.sequence_view import build_sequence_diagram, render_sequence_panel
+from atlas.output.svg import _BASE_CSS, paths_of
+from atlas.output.swimlane_view import build_swimlane_diagram, render_swimlane_panel
 from atlas.project.brief import AtlasBrief
 from atlas.project.content import Origin, pyproject_of, scoped_area
 
@@ -443,6 +463,14 @@ def with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView:
     )
 
 
+def _known_links[Item: (ArchNode, FlowNode, SwimlaneStep, SequenceActor, DataModelEntity)](
+    items: Iterable[Item], areas: Iterable[str]
+) -> tuple[Item, ...]:
+    """``items`` without links to anything but ``areas``."""
+    known = set(areas)
+    return tuple(item if item.area in known else replace(item, area="") for item in items)
+
+
 def _linked[Diagram: (ArchitectureDiagram, FlowchartDiagram)](
     diagram: Diagram, areas: Iterable[str]
 ) -> Diagram:
@@ -453,12 +481,63 @@ def _linked[Diagram: (ArchitectureDiagram, FlowchartDiagram)](
             replace(detail, diagram=_linked(detail.diagram, known)) for detail in diagram.details
         )
         diagram = replace(diagram, details=details)
-    return replace(
-        diagram,
-        nodes=tuple(
-            node if node.area in known else replace(node, area="") for node in diagram.nodes
-        ),
-    )
+    return replace(diagram, nodes=_known_links(diagram.nodes, known))
+
+
+@dataclass(frozen=True)
+class OptionalPanel:
+    """A rendered diagram that a blueprint may have besides the architecture and the flow."""
+
+    key: str  # of its tab, and the name of its figure
+    heading: str
+    panel: str  # HTML, with the legend and the note
+    notes: DiagramNotes  # without the legend
+
+
+def optional_panels(
+    arch_spec: dict | None, origin: Origin, *, areas: Iterable[str] = (), in_report: bool = False
+) -> list[OptionalPanel]:
+    """The swimlane, sequence, data model and database schema, as far as ``arch_spec`` has them.
+
+    Only ``areas`` are linked. ``in_report`` adds what the script of the report needs. Raises
+    ``ValueError`` if one of them is invalid.
+    """
+    if arch_spec is None:
+        return []
+    known = set(areas)
+    found = []  # key, heading, panel and note
+    if swimlane := build_swimlane_diagram(arch_spec):
+        swimlane = replace(swimlane, steps=_known_links(swimlane.steps, known))
+        panel = render_swimlane_panel(swimlane, in_report=in_report)
+        found.append(("swimlane", "Swimlane", panel, swimlane.note))
+    if sequence := build_sequence_diagram(arch_spec):
+        sequence = replace(sequence, actors=_known_links(sequence.actors, known))
+        panel = render_sequence_panel(sequence, in_report=in_report)
+        found.append(("sequence", "Sequence", panel, sequence.note))
+    if data_model := build_data_model_diagram(arch_spec):
+        data_model = replace(data_model, entities=_known_links(data_model.entities, known))
+        panel = render_data_model_panel(data_model, in_report=in_report)
+        found.append(("data-model", "Data Model", panel, data_model.note))
+    if db_schema := build_db_schema_diagram(arch_spec):
+        panel = render_db_schema_panel(db_schema, in_report=in_report)
+        found.append(("db-schema", "DB Schema", panel, db_schema.note))
+    if not found:
+        return []
+    # Of a diagram, the line only needs the source, which is the blueprint for all of these.
+    written = FlowchartDiagram((), (), source="blueprint")
+    told = origin_line(written, notes_from_blueprint(arch_spec), origin)
+    return [
+        OptionalPanel(key, heading, panel, DiagramNotes((), note, (), told))
+        for key, heading, panel, note in found
+    ]
+
+
+def _optional_tab(optional: OptionalPanel) -> tuple[str, str, str]:
+    # The page has the shared rules already. Again, they would replace those of the panels
+    # before this one, which are as specific.
+    panel = optional.panel.replace(_BASE_CSS, "", 1)
+    content = f"{_stage(optional.key, panel)}\n{notes_html(optional.notes)}"
+    return optional.key, optional.heading, content
 
 
 def _neighbours(areas: tuple[tuple[str, int], ...], empty: str) -> str:
@@ -757,7 +836,8 @@ def render_html(
     the health, and a maintainer gets every name. If its scope is an area and there is a
     tab for areas, the viewer opens there. ``views`` are what the tabs say; the default is
     worked out from the rest. ``arch_spec`` is a blueprint, see ``load_arch_spec``; without
-    one, the diagrams follow from the graph. Raises ``ValueError`` if it is invalid.
+    one, the diagrams follow from the graph. Each optional diagram in it has a tab after the
+    flow. Raises ``ValueError`` if it is invalid.
     ``origin`` tells what was checked and the commit; without it, the report claims neither.
     """
     if profile is None:
@@ -792,6 +872,7 @@ def render_html(
             "Flow",
             _flow_panel(_linked(flow, links), arch_spec, origin, views.main_route, brief.audience),
         ),
+        *map(_optional_tab, optional_panels(arch_spec, origin, areas=links, in_report=True)),
     ]
     health = (
         "health",

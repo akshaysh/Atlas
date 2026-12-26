@@ -42,7 +42,7 @@ from atlas.cartographer.tools import AtlasToolset, _redacted, redact_secrets
 from atlas.common.checks import json_copy
 from atlas.common.files import resolve_local, write_json
 from atlas.output.design import DesignProfile
-from atlas.output.export import TARGET_SIZES, export_figures, older_charts
+from atlas.output.export import OPTIONAL_FIGURES, TARGET_SIZES, export_figures, older_charts
 from atlas.output.layout_check import check_layout
 from atlas.output.reports import atlas_profile, render_reports
 from atlas.project.brief import AtlasBrief, load_brief
@@ -58,7 +58,8 @@ from atlas.project.session import (
 # Not ARCH_FILENAME, so that publishing into a repository does not replace its own blueprint.
 BLUEPRINT_ARTIFACT = "atlas-arch.json"
 _REPORTS = ("graph.json", "report.md", "report.html", BLUEPRINT_ARTIFACT)
-# As many as there can be: the blueprint, which is not written yet, decides on the details.
+# As many as there can be: the blueprint, which is not written yet, decides on the details
+# and on the optional diagrams: swimlane, sequence, data-model and db-schema.
 _FIGURES = tuple(
     f"{name}.{extension}"
     for extension in ("svg", "png")
@@ -66,6 +67,7 @@ _FIGURES = tuple(
         "architecture",
         "flowchart",
         *(f"flowchart-{number}" for number in range(2, 2 + _MAX_DETAILS)),
+        *OPTIONAL_FIGURES,
     )
 )
 _UNREADABLE = ("small-text", "many-crossings")  # what the author of the blueprint can mend
