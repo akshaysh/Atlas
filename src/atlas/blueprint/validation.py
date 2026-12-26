@@ -21,6 +21,7 @@ from atlas.blueprint.spec import (
     ARCH_NODE_KINDS,
     DIAGRAM_KEYS,
     LABEL_LIMITS,
+    UNDRAWN_DIAGRAM_KEYS,
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
@@ -31,14 +32,18 @@ from atlas.blueprint.spec import (
     FlowNode,
     FlowPath,
     SequenceDiagram,
+    StateMachineDiagram,
     architecture_from_blueprint,
     can_be_bypassed,
     data_model_from_blueprint,
     db_schema_from_blueprint,
     flow_from_blueprint,
+    layers_from_blueprint,
     notes_from_blueprint,
     paths_from_blueprint,
     sequence_from_blueprint,
+    service_blueprint_from_blueprint,
+    state_machine_from_blueprint,
     swimlane_from_blueprint,
 )
 from atlas.common.checks import as_object
@@ -173,7 +178,8 @@ def _issues(
         yield _error("invalid-blueprint", str(error))
         return
     has_content = any(checked.get(key) for key in ("nodes", "edges", "zones", "flow"))
-    if not has_content and not any(key in checked for key in DIAGRAM_KEYS):
+    optional = (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS)
+    if not has_content and not any(key in checked for key in optional):
         yield _error("missing-blueprint", f"{ARCH_FILENAME} has neither nodes nor a flow")
         return
 
@@ -253,7 +259,13 @@ def _issues(
 def _with_new_names(spec: dict, renames: dict[str, str]) -> dict:
     """``spec`` with other names for the areas that it links to, in all of its diagrams."""
     spec = renamed_links(spec, renames) or spec
-    for key, items in (("swimlane", "steps"), ("sequence", "actors"), ("data_model", "entities")):
+    for key, items in (
+        ("swimlane", "steps"),
+        ("sequence", "actors"),
+        ("data_model", "entities"),
+        ("state_machine", "states"),
+        ("layers", "layers"),
+    ):
         section = spec.get(key)
         if renames and isinstance(section, dict) and isinstance(section.get(items), list):
             # renamed_links renames the areas of a list of nodes.
@@ -710,6 +722,9 @@ _MAX_SHOWN_FRAGMENTS = 2
 _MAX_TABLES = 5
 _MAX_COLUMNS = 8
 _MAX_FOREIGN_KEYS = 6
+_MAX_STATE_TRANSITIONS = 2  # for each state
+_MAX_STAGES = 6
+_MAX_LAYERS = 7
 
 
 def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidationIssue]:
@@ -749,6 +764,40 @@ def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidatio
             yield _error("schema", str(error))
         else:
             yield from _db_budget_issues(database)
+    if "state_machine" in spec:
+        try:
+            machine = state_machine_from_blueprint(spec["state_machine"])
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _area_issues(
+                "state", ((state.id, state.area) for state in machine.states), system_map
+            )
+            yield from _state_budget_issues(machine)
+    if "service_blueprint" in spec:
+        try:
+            service = service_blueprint_from_blueprint(spec["service_blueprint"])
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _over_budget(
+                "too-many-stages",
+                "stages of the service blueprint",
+                len(service.stages),
+                _MAX_STAGES,
+            )
+    if "layers" in spec:
+        try:
+            stack = layers_from_blueprint(spec["layers"])
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _area_issues(
+                "layer", ((layer.id, layer.area) for layer in stack.layers), system_map
+            )
+            yield from _over_budget(
+                "too-many-layers", "layers of the stack", len(stack.layers), _MAX_LAYERS
+            )
 
 
 def _over_budget(rule: str, what: str, count: int, most: int) -> Iterator[ArchValidationIssue]:
@@ -794,6 +843,22 @@ def _db_budget_issues(diagram: DbSchemaDiagram) -> Iterator[ArchValidationIssue]
         len(diagram.foreign_keys),
         _MAX_FOREIGN_KEYS,
     )
+
+
+def _state_budget_issues(diagram: StateMachineDiagram) -> Iterator[ArchValidationIssue]:
+    yield from _over_budget(
+        "too-many-transitions",
+        "transitions of the state machine",
+        len(diagram.transitions),
+        _MAX_STATE_TRANSITIONS * len(diagram.states),
+    )
+    for transition in diagram.transitions:
+        if not (transition.event or transition.guard or transition.action):
+            yield _warning(
+                "unlabeled-transition",
+                f"transition {transition.source!r} -> {transition.target!r} of the state machine "
+                "has no event, guard or action; say what triggers it",
+            )
 
 
 # -- what is left out ------------------------------------------------------

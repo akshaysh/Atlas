@@ -2,10 +2,10 @@
 
 A blueprint has an architecture and a flow, whose busy steps may have charts of their own,
 the paths that lead through both, and notes on what these leave out. It may also have a
-swimlane, a sequence, a data model and a database schema, each optional. This module
-says what each may contain, reads the file and turns it into the diagrams that ``arch_view``
-and ``flow_view`` draw. It comes from the analyzed repository and is therefore untrusted, so
-every item is checked.
+swimlane, a sequence, a data model, a database schema, a state machine, a service blueprint
+and a stack of layers, each optional. This module says what each may contain, reads the file
+and turns it into the diagrams that ``arch_view`` and ``flow_view`` draw. It comes from the
+analyzed repository and is therefore untrusted, so every item is checked.
 """
 
 from __future__ import annotations
@@ -67,8 +67,18 @@ SEQUENCE_FRAGMENT_OPERATORS = ("alt", "opt", "loop")
 ER_FIELD_ROLES = ("attribute", "pk", "fk")
 DB_CONSTRAINTS = ("PK", "FK", "UQ", "NN")
 DB_ON_DELETE = ("", "CASCADE", "RESTRICT", "SET NULL", "NO ACTION")
-# The keys of the optional diagrams in a blueprint.
+STATE_KINDS = ("normal", "focal", "initial", "terminal")
+STATE_DIRECTIONS = ("lr", "td")
+SERVICE_BLUEPRINT_LAYERS = ("evidence", "customer", "frontstage", "backstage", "support")
+SERVICE_BLUEPRINT_REQUIRED_LAYERS = ("customer", "frontstage", "backstage")
+LAYER_DIRECTIONS = ("", "up", "down")
+# The keys of the optional diagrams in a blueprint: those that are drawn, which ``export``
+# offers as figures, and those that are only read and checked.
 DIAGRAM_KEYS = ("swimlane", "sequence", "data_model", "db_schema")
+UNDRAWN_DIAGRAM_KEYS = ("state_machine", "service_blueprint", "layers")
+
+_MAX_CELLS = _MAX_NODES * len(SERVICE_BLUEPRINT_LAYERS)
+_MIN_LAYERS = 2
 
 
 @dataclass(frozen=True)
@@ -329,6 +339,79 @@ class DbSchemaDiagram:
     source: str = "blueprint"
 
 
+@dataclass(frozen=True)
+class StateNode:
+    id: str
+    label: str
+    subtitle: str = ""
+    kind: str = "normal"  # one of STATE_KINDS
+    area: str = ""  # the area of the map that a click opens
+
+
+@dataclass(frozen=True)
+class StateTransition:
+    source: str  # id of a StateNode, which may also be the target
+    target: str
+    event: str = ""
+    guard: str = ""
+    action: str = ""
+    focal: bool = False
+
+
+@dataclass(frozen=True)
+class StateMachineDiagram:
+    states: tuple[StateNode, ...]
+    transitions: tuple[StateTransition, ...]
+    initial: str = ""  # id of a StateNode, or "" if not stated
+    terminals: tuple[str, ...] = ()  # ids of StateNodes
+    direction: str = "lr"  # one of STATE_DIRECTIONS
+    global_note: str = ""  # on transitions that leave every state
+    note: str = ""
+    source: str = "blueprint"
+
+
+@dataclass(frozen=True)
+class ServiceBlueprintStage:
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
+class ServiceBlueprintCell:
+    stage: str  # id of a ServiceBlueprintStage
+    layer: str  # one of SERVICE_BLUEPRINT_LAYERS
+    name: str
+    detail: str = ""
+    focal: bool = False
+
+
+@dataclass(frozen=True)
+class ServiceBlueprintDiagram:
+    stages: tuple[ServiceBlueprintStage, ...]
+    cells: tuple[ServiceBlueprintCell, ...]  # at most one for each stage and layer
+    note: str = ""
+    source: str = "blueprint"
+
+
+@dataclass(frozen=True)
+class LayerBand:
+    id: str
+    tag: str
+    name: str
+    sublabel: str = ""
+    focal: bool = False
+    area: str = ""  # the area of the map that a click opens
+
+
+@dataclass(frozen=True)
+class LayerStackDiagram:
+    layers: tuple[LayerBand, ...]  # from top to bottom
+    direction: str = ""  # one of LAYER_DIRECTIONS
+    direction_label: str = ""
+    note: str = ""
+    source: str = "blueprint"
+
+
 _NO_BYPASS = re.compile(r"none\s*(?:\.|:(.*))?", re.IGNORECASE | re.DOTALL)
 
 
@@ -375,6 +458,9 @@ def load_arch_spec(repo_root: Path) -> dict | None:
         ("sequence", sequence_from_blueprint),
         ("data_model", data_model_from_blueprint),
         ("db_schema", db_schema_from_blueprint),
+        ("state_machine", state_machine_from_blueprint),
+        ("service_blueprint", service_blueprint_from_blueprint),
+        ("layers", layers_from_blueprint),
     ):
         if key in spec:
             parse(spec[key])
@@ -687,6 +773,97 @@ def arch_schema() -> dict:
         },
         ["tables"],
     )
+    state_machine = section(
+        "Optional: the states of one thing and what moves it from one to another.",
+        {
+            "states": items(
+                {
+                    "id": required_text("Unique among the states."),
+                    "label": required_text(),
+                    "subtitle": text(),
+                    "kind": kind(STATE_KINDS, "normal"),
+                    "area": text(area),
+                },
+                ["id", "label"],
+                _MAX_NODES,
+                1,
+            ),
+            "transitions": items(
+                {
+                    "source": required_text("The id of a state."),
+                    "target": required_text("The id of a state, which may be the source."),
+                    "event": text("What triggers it. Give an event, a guard or an action."),
+                    "guard": text("The condition under which it happens."),
+                    "action": text("What is done on the way."),
+                    "focal": flag(),
+                },
+                ["source", "target"],
+                _MAX_EDGES,
+            ),
+            "initial": text("The id of the state that it starts in."),
+            "terminals": {
+                "type": "array",
+                "maxItems": _MAX_NODES,
+                "uniqueItems": True,
+                "items": required_text("The id of a state that it ends in."),
+            },
+            "direction": kind(STATE_DIRECTIONS, "lr"),
+            "global_note": text("Transitions that leave every state, such as a cancellation."),
+        },
+        ["states"],
+    )
+    service_blueprint = section(
+        "Optional: what a customer does at each stage of a service, and what is behind it.",
+        {
+            "stages": items(
+                {"id": required_text("Unique among the stages."), "label": required_text()},
+                ["id", "label"],
+                _MAX_NODES,
+                1,
+            ),
+            "cells": {
+                **items(
+                    {
+                        "stage": required_text("The id of a stage."),
+                        "layer": {"type": "string", "enum": list(SERVICE_BLUEPRINT_LAYERS)},
+                        "name": required_text(),
+                        "detail": text(),
+                        "focal": flag("At most one cell may be focal."),
+                    },
+                    ["stage", "layer", "name"],
+                    _MAX_CELLS,
+                    len(SERVICE_BLUEPRINT_REQUIRED_LAYERS),
+                ),
+                "description": "At most one for each stage and layer. Each stage needs one in "
+                f"each of the layers {', '.join(SERVICE_BLUEPRINT_REQUIRED_LAYERS)}.",
+            },
+        },
+        ["stages", "cells"],
+    )
+    layers = section(
+        "Optional: layers that build on each other, from top to bottom.",
+        {
+            "layers": items(
+                {
+                    "id": required_text("Unique among the layers."),
+                    "tag": required_text("A short mark, such as L1."),
+                    "name": required_text(),
+                    "sublabel": text(),
+                    "focal": flag("At most one layer may be focal."),
+                    "area": text(area),
+                },
+                ["id", "tag", "name"],
+                _MAX_NODES,
+                _MIN_LAYERS,
+            ),
+            "direction": {
+                **kind(LAYER_DIRECTIONS, ""),
+                "description": "Where an arrow beside the layers points. Empty for no arrow.",
+            },
+            "direction_label": text("What the arrow means."),
+        },
+        ["layers"],
+    )
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": ARCH_FILENAME,
@@ -826,6 +1003,9 @@ def arch_schema() -> dict:
             "sequence": sequence,
             "data_model": data_model,
             "db_schema": db_schema,
+            "state_machine": state_machine,
+            "service_blueprint": service_blueprint,
+            "layers": layers,
         },
         # Edges and zones mean nothing without nodes.
         "dependentRequired": {"edges": ["nodes"], "zones": ["nodes"]},
@@ -1306,4 +1486,129 @@ def db_schema_from_blueprint(spec: dict) -> DbSchemaDiagram:
         )
     return DbSchemaDiagram(
         tuple(tables.values()), tuple(foreign_keys), _optional(data, "note", where)
+    )
+
+
+def _check_one_focal(flags: Iterable[bool], what: str, where: str) -> None:
+    count = sum(flags)
+    if count > 1:
+        raise ValueError(f"{where} has {count} focal {what}; at most 1 can be")
+
+
+def state_machine_from_blueprint(section: dict) -> StateMachineDiagram:
+    """The state machine in ``section``, the section ``state_machine`` of a blueprint."""
+    allowed = (
+        "states",
+        "transitions",
+        "initial",
+        "terminals",
+        "direction",
+        "global_note",
+        "note",
+    )
+    data, where = _section(section, "state_machine", allowed)
+    states: dict[str, StateNode] = {}
+    keys = tuple(StateNode.__dataclass_fields__)
+    for item, label in _items(data, "states", where, keys, _MAX_NODES):
+        state_id = _new_id(item, label, states)
+        states[state_id] = StateNode(
+            state_id,
+            _required(item, "label", label),
+            _optional(item, "subtitle", label),
+            _choice(item, "kind", label, "normal", STATE_KINDS),
+            _optional(item, "area", label),
+        )
+    if not states:
+        raise ValueError(f"states of {where} must not be empty")
+    keys = tuple(StateTransition.__dataclass_fields__)
+    transitions = tuple(
+        StateTransition(
+            _ref(item, "source", label, states, "state"),
+            _ref(item, "target", label, states, "state"),
+            _optional(item, "event", label),
+            _optional(item, "guard", label),
+            _optional(item, "action", label),
+            _flag(item, "focal", label),
+        )
+        for item, label in _items(data, "transitions", where, keys, _MAX_EDGES)
+    )
+    initial = _optional(data, "initial", where)
+    if initial and initial not in states:
+        raise ValueError(f"initial of {where} is an unknown state: {initial!r}")
+    terminals = _strings(data, "terminals", where, _MAX_NODES)
+    for terminal in terminals:
+        if terminal not in states:
+            raise ValueError(f"terminals of {where} has an unknown state: {terminal!r}")
+    if len(set(terminals)) != len(terminals):
+        raise ValueError(f"terminals of {where} repeats a state")
+    return StateMachineDiagram(
+        tuple(states.values()),
+        transitions,
+        initial,
+        terminals,
+        _choice(data, "direction", where, "lr", STATE_DIRECTIONS),
+        _optional(data, "global_note", where),
+        _optional(data, "note", where),
+    )
+
+
+def service_blueprint_from_blueprint(section: dict) -> ServiceBlueprintDiagram:
+    """The service blueprint in ``section``, the section ``service_blueprint`` of a blueprint."""
+    data, where = _section(section, "service_blueprint", ("stages", "cells", "note"))
+    stages: dict[str, ServiceBlueprintStage] = {}
+    for item, label in _items(data, "stages", where, ("id", "label"), _MAX_NODES):
+        stage_id = _new_id(item, label, stages)
+        stages[stage_id] = ServiceBlueprintStage(stage_id, _required(item, "label", label))
+    if not stages:
+        raise ValueError(f"stages of {where} must not be empty")
+    cells: dict[tuple[str, str], ServiceBlueprintCell] = {}
+    keys = tuple(ServiceBlueprintCell.__dataclass_fields__)
+    for item, label in _items(data, "cells", where, keys, _MAX_CELLS):
+        stage = _ref(item, "stage", label, stages, "stage")
+        layer = _ref(item, "layer", label, SERVICE_BLUEPRINT_LAYERS, "layer")
+        if (stage, layer) in cells:
+            raise ValueError(f"{label} repeats the layer {layer!r} of the stage {stage!r}")
+        cells[stage, layer] = ServiceBlueprintCell(
+            stage,
+            layer,
+            _required(item, "name", label),
+            _optional(item, "detail", label),
+            _flag(item, "focal", label),
+        )
+    for stage in stages:
+        missing = [name for name in SERVICE_BLUEPRINT_REQUIRED_LAYERS if (stage, name) not in cells]
+        if missing:
+            raise ValueError(
+                f"stage {stage!r} of {where} has no cell in the required layers: "
+                f"{', '.join(missing)}"
+            )
+    _check_one_focal((cell.focal for cell in cells.values()), "cells", where)
+    return ServiceBlueprintDiagram(
+        tuple(stages.values()), tuple(cells.values()), _optional(data, "note", where)
+    )
+
+
+def layers_from_blueprint(section: dict) -> LayerStackDiagram:
+    """The layer stack in ``section``, the section ``layers`` of a blueprint."""
+    data, where = _section(section, "layers", ("layers", "direction", "direction_label", "note"))
+    layers: dict[str, LayerBand] = {}
+    keys = tuple(LayerBand.__dataclass_fields__)
+    for item, label in _items(data, "layers", where, keys, _MAX_NODES):
+        layer_id = _new_id(item, label, layers)
+        layers[layer_id] = LayerBand(
+            layer_id,
+            _required(item, "tag", label),
+            _required(item, "name", label),
+            _optional(item, "sublabel", label),
+            _flag(item, "focal", label),
+            _optional(item, "area", label),
+        )
+    if len(layers) < _MIN_LAYERS:
+        raise ValueError(f"{where} needs at least {_MIN_LAYERS} layers, not {len(layers)}")
+    _check_one_focal((layer.focal for layer in layers.values()), "layers", where)
+    return LayerStackDiagram(
+        tuple(layers.values()),
+        _choice(data, "direction", where, "", LAYER_DIRECTIONS),
+        _optional(data, "direction_label", where),
+        _optional(data, "note", where),
     )
