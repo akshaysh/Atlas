@@ -716,7 +716,7 @@ def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidatio
     """Issues of the optional diagrams, each checked on its own."""
     if "swimlane" in spec:
         try:
-            swimlane = swimlane_from_blueprint(spec)
+            swimlane = swimlane_from_blueprint(spec["swimlane"])
         except ValueError as error:
             yield _error("schema", str(error))
         else:
@@ -725,7 +725,7 @@ def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidatio
             )
     if "sequence" in spec:
         try:
-            sequence = sequence_from_blueprint(spec)
+            sequence = sequence_from_blueprint(spec["sequence"])
         except ValueError as error:
             yield _error("schema", str(error))
         else:
@@ -735,7 +735,7 @@ def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidatio
             yield from _sequence_budget_issues(sequence)
     if "data_model" in spec:
         try:
-            model = data_model_from_blueprint(spec)
+            model = data_model_from_blueprint(spec["data_model"])
         except ValueError as error:
             yield _error("schema", str(error))
         else:
@@ -744,7 +744,7 @@ def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidatio
             )
     if "db_schema" in spec:
         try:
-            database = db_schema_from_blueprint(spec)
+            database = db_schema_from_blueprint(spec["db_schema"])
         except ValueError as error:
             yield _error("schema", str(error))
         else:

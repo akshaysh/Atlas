@@ -377,7 +377,7 @@ def load_arch_spec(repo_root: Path) -> dict | None:
         ("db_schema", db_schema_from_blueprint),
     ):
         if key in spec:
-            parse(spec)
+            parse(spec[key])
     return spec
 
 
@@ -1072,10 +1072,10 @@ def _flag(item: dict, key: str, label: str) -> bool:
 # -- Optional diagrams -----------------------------------------------------
 
 
-def _section(spec: dict, key: str, allowed: Sequence[str]) -> tuple[dict, str]:
-    """The object at ``key`` of a blueprint, and a description of it for messages."""
+def _section(spec: object, key: str, allowed: Sequence[str]) -> tuple[dict, str]:
+    """``spec``, which a blueprint has at ``key``, and a description of it for messages."""
     where = f"{key} in {ARCH_FILENAME}"
-    return as_object(spec.get(key), where, allowed), where
+    return as_object(spec, where, allowed), where
 
 
 def _required(item: dict, key: str, where: str) -> str:
@@ -1104,7 +1104,7 @@ def _strings(item: dict, key: str, where: str, at_most: int) -> tuple[str, ...]:
 
 
 def swimlane_from_blueprint(spec: dict) -> SwimlaneDiagram:
-    """The swimlane under the key ``swimlane`` of a blueprint."""
+    """The swimlane in ``spec``, the section ``swimlane`` of a blueprint."""
     data, where = _section(spec, "swimlane", ("lanes", "steps", "edges", "orientation", "note"))
     lanes: dict[str, SwimlaneLane] = {}
     for item, label in _items(data, "lanes", where, ("id", "label"), _MAX_NODES):
@@ -1163,7 +1163,7 @@ def _messages(data: dict, where: str, actors: Collection[str]) -> tuple[Sequence
 
 
 def sequence_from_blueprint(spec: dict) -> SequenceDiagram:
-    """The sequence under the key ``sequence`` of a blueprint."""
+    """The sequence in ``spec``, the section ``sequence`` of a blueprint."""
     data, where = _section(spec, "sequence", ("actors", "messages", "fragments", "note"))
     actors: dict[str, SequenceActor] = {}
     keys = tuple(SequenceActor.__dataclass_fields__)
@@ -1205,7 +1205,7 @@ def sequence_from_blueprint(spec: dict) -> SequenceDiagram:
 
 
 def data_model_from_blueprint(spec: dict) -> DataModelDiagram:
-    """The entity-relationship model under the key ``data_model`` of a blueprint."""
+    """The entity-relationship model in ``spec``, the section ``data_model`` of a blueprint."""
     data, where = _section(spec, "data_model", ("entities", "relations", "note"))
     entities: dict[str, DataModelEntity] = {}
     keys = tuple(DataModelEntity.__dataclass_fields__)
@@ -1272,7 +1272,7 @@ def _columns(table: dict, where: str) -> tuple[DbColumn, ...]:
 
 
 def db_schema_from_blueprint(spec: dict) -> DbSchemaDiagram:
-    """The database schema under the key ``db_schema`` of a blueprint."""
+    """The database schema in ``spec``, the section ``db_schema`` of a blueprint."""
     data, where = _section(spec, "db_schema", ("tables", "foreign_keys", "note"))
     tables: dict[str, DbTable] = {}
     keys = tuple(DbTable.__dataclass_fields__)

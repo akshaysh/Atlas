@@ -111,22 +111,22 @@ def changed(key, path, value):
 
 class TestParsers(RepoCase):
     def test_valid(self):
-        for parse in PARSERS.values():
-            diagram = parse(DIAGRAMS)
+        for key, parse in PARSERS.items():
+            diagram = parse(DIAGRAMS[key])
             self.assertEqual((diagram.source, diagram.note), ("blueprint", ""))
             with self.assertRaises(dataclasses.FrozenInstanceError):
                 diagram.note = "x"
-        swimlane = swimlane_from_blueprint(DIAGRAMS)
+        swimlane = swimlane_from_blueprint(DIAGRAMS["swimlane"])
         self.assertEqual(swimlane.orientation, "horizontal")
         self.assertEqual(swimlane.edges, (SwimlaneEdge("one", "two", "", "handoff"),))
-        sequence = sequence_from_blueprint(DIAGRAMS)
+        sequence = sequence_from_blueprint(DIAGRAMS["sequence"])
         message = SequenceMessage("a", "b", "ask")
         region = SequenceFragmentRegion("found", (message,))
         self.assertEqual(sequence.messages, (message,))
         self.assertEqual(sequence.fragments, (SequenceFragment("alt", (region,), 1),))
-        [relation] = data_model_from_blueprint(DIAGRAMS).relations
+        [relation] = data_model_from_blueprint(DIAGRAMS["data_model"]).relations
         self.assertEqual(relation, DataModelRelation("order", "order", "1", "N", "follows"))
-        database = db_schema_from_blueprint(DIAGRAMS)
+        database = db_schema_from_blueprint(DIAGRAMS["db_schema"])
         self.assertEqual(database.tables[0].columns, (DbColumn("id", "uuid", ("PK", "NN")),))
         self.assertEqual(database.foreign_keys[0].on_delete, "SET NULL")
 
@@ -189,24 +189,29 @@ class TestParsers(RepoCase):
             with self.subTest(key, path=path, value=value):
                 spec = changed(key, path, value)
                 with self.assertRaisesRegex(ValueError, message):
-                    PARSERS[key](spec)
+                    PARSERS[key](spec[key])
                 self.write(ARCH_FILENAME, spec)
                 with self.assertRaisesRegex(ValueError, message):
                     load_arch_spec(self.repo)
 
     def test_section_is_an_object(self):
         for key, parse in PARSERS.items():
-            for spec in ({}, {key: []}, {key: {}}):
-                with self.subTest(key, spec=spec), self.assertRaises(ValueError):
-                    parse(spec)
+            for section in (None, [], {}):
+                with self.subTest(key, section=section), self.assertRaises(ValueError):
+                    parse(section)
+                self.write(ARCH_FILENAME, {key: section})
+                with self.subTest(key, loaded=section), self.assertRaises(ValueError):
+                    load_arch_spec(self.repo)
+            with self.subTest(key), self.assertRaisesRegex(ValueError, "unknown keys"):
+                parse({key: DIAGRAMS[key]})  # the blueprint instead of its section
 
     def test_messages_may_all_be_in_fragments(self):
         spec = changed("sequence", ["messages"], [])
         spec["sequence"]["fragments"][0]["after_message"] = 0
-        self.assertEqual(sequence_from_blueprint(spec).messages, ())
+        self.assertEqual(sequence_from_blueprint(spec["sequence"]).messages, ())
         del spec["sequence"]["fragments"]
         with self.assertRaisesRegex(ValueError, "no messages"):
-            sequence_from_blueprint(spec)
+            sequence_from_blueprint(spec["sequence"])
 
 
 class TestSchemaAndExports(RepoCase):
@@ -301,9 +306,9 @@ class TestValidation(RepoCase):
 
     def test_renamed_areas(self):
         spec = _with_new_names(DIAGRAMS, {"core": "Engine", "db": "Storage"})
-        self.assertEqual(swimlane_from_blueprint(spec).steps[0].area, "Engine")
-        self.assertEqual(sequence_from_blueprint(spec).actors[0].area, "Engine")
-        self.assertEqual(data_model_from_blueprint(spec).entities[0].area, "Storage")
+        self.assertEqual(swimlane_from_blueprint(spec["swimlane"]).steps[0].area, "Engine")
+        self.assertEqual(sequence_from_blueprint(spec["sequence"]).actors[0].area, "Engine")
+        self.assertEqual(data_model_from_blueprint(spec["data_model"]).entities[0].area, "Storage")
         self.assertEqual(DIAGRAMS["swimlane"]["steps"][0]["area"], "core")
 
     def sequence(self, actors, messages, headlines, fragments):
