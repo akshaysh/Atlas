@@ -1,7 +1,8 @@
 """Blueprints: the diagrams that a repository describes in ``.atlas-arch.json``.
 
 A blueprint has an architecture and a flow, whose busy steps may have charts of their own,
-the paths that lead through both, and notes on what these leave out. This module
+the paths that lead through both, and notes on what these leave out. It may also have a
+swimlane, a sequence, a data model and a database schema, each optional. This module
 says what each may contain, reads the file and turns it into the diagrams that ``arch_view``
 and ``flow_view`` draw. It comes from the analyzed repository and is therefore untrusted, so
 every item is checked.
@@ -30,6 +31,12 @@ _MAX_DETAILS = 4
 # Unlike the lengths below, these are refused.
 _MAX_PATH_NAME = 28
 _MAX_DETAIL_TITLE = 40
+# Of the optional diagrams, which also use _MAX_NODES and _MAX_EDGES.
+_MAX_FRAGMENTS = 10
+_MAX_FIELDS = 80  # of an entity, or columns of a table
+_MAX_INDEXES = 20
+_MAX_HIDDEN_COLUMNS = 10_000
+_MAX_CARDINALITY = 12
 
 # How many characters are sure to be drawn whole, for usual text. A longer text is valid,
 # but may be shortened in the drawing.
@@ -53,6 +60,15 @@ FLOW_EDGE_KINDS = ("happy", "branch", "loop", "stop")
 FLOW_ACTORS = ("system", "person")
 OMISSION_KINDS = ("bypass", "failure", "step", "component", "rule")
 AUTHORS = ("agent", "person")
+SWIMLANE_ORIENTATIONS = ("horizontal", "vertical")
+SWIMLANE_EDGE_KINDS = ("normal", "handoff", "focal", "danger")
+SEQUENCE_MESSAGE_KINDS = ("sync", "return", "async", "headline")
+SEQUENCE_FRAGMENT_OPERATORS = ("alt", "opt", "loop")
+ER_FIELD_ROLES = ("attribute", "pk", "fk")
+DB_CONSTRAINTS = ("PK", "FK", "UQ", "NN")
+DB_ON_DELETE = ("", "CASCADE", "RESTRICT", "SET NULL", "NO ACTION")
+# The keys of the optional diagrams in a blueprint.
+DIAGRAM_KEYS = ("swimlane", "sequence", "data_model", "db_schema")
 
 
 @dataclass(frozen=True)
@@ -172,6 +188,147 @@ class BlueprintNotes:
     written_by: str  # one of AUTHORS, or "" if not stated
 
 
+@dataclass(frozen=True)
+class SwimlaneLane:
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
+class SwimlaneStep:
+    id: str
+    lane: str  # id of a SwimlaneLane
+    label: str
+    subtitle: str = ""
+    area: str = ""  # the area of the map that a click opens
+    focal: bool = False
+
+
+@dataclass(frozen=True)
+class SwimlaneEdge:
+    source: str  # id of a SwimlaneStep
+    target: str
+    label: str = ""
+    kind: str = "normal"  # one of SWIMLANE_EDGE_KINDS
+
+
+@dataclass(frozen=True)
+class SwimlaneDiagram:
+    lanes: tuple[SwimlaneLane, ...]
+    steps: tuple[SwimlaneStep, ...]
+    edges: tuple[SwimlaneEdge, ...]
+    orientation: str = "horizontal"  # one of SWIMLANE_ORIENTATIONS
+    note: str = ""
+    source: str = "blueprint"
+
+
+@dataclass(frozen=True)
+class SequenceActor:
+    id: str
+    label: str
+    subtitle: str = ""
+    area: str = ""  # the area of the map that a click opens
+    focal: bool = False
+
+
+@dataclass(frozen=True)
+class SequenceMessage:
+    source: str  # id of a SequenceActor, which may also be the target
+    target: str
+    label: str
+    kind: str = "sync"  # one of SEQUENCE_MESSAGE_KINDS
+    activate: bool = False
+
+
+@dataclass(frozen=True)
+class SequenceFragmentRegion:
+    guard: str
+    messages: tuple[SequenceMessage, ...]
+
+
+@dataclass(frozen=True)
+class SequenceFragment:
+    operator: str  # one of SEQUENCE_FRAGMENT_OPERATORS
+    regions: tuple[SequenceFragmentRegion, ...]
+    after_message: int = 0  # how many of the diagram's messages come before it
+
+
+@dataclass(frozen=True)
+class SequenceDiagram:
+    actors: tuple[SequenceActor, ...]
+    messages: tuple[SequenceMessage, ...]
+    fragments: tuple[SequenceFragment, ...] = ()
+    note: str = ""
+    source: str = "blueprint"
+
+
+@dataclass(frozen=True)
+class DataModelField:
+    name: str
+    role: str = "attribute"  # one of ER_FIELD_ROLES
+    type_hint: str = ""
+
+
+@dataclass(frozen=True)
+class DataModelEntity:
+    id: str
+    name: str
+    fields: tuple[DataModelField, ...]
+    focal: bool = False
+    area: str = ""  # the area of the map that a click opens
+
+
+@dataclass(frozen=True)
+class DataModelRelation:
+    source: str  # id of a DataModelEntity, which may also be the target
+    target: str
+    source_cardinality: str = "1"
+    target_cardinality: str = "N"
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class DataModelDiagram:
+    entities: tuple[DataModelEntity, ...]
+    relations: tuple[DataModelRelation, ...]
+    note: str = ""
+    source: str = "blueprint"
+
+
+@dataclass(frozen=True)
+class DbColumn:
+    name: str
+    sql_type: str
+    constraints: tuple[str, ...] = ()  # of DB_CONSTRAINTS
+
+
+@dataclass(frozen=True)
+class DbTable:
+    id: str
+    name: str
+    columns: tuple[DbColumn, ...]
+    schema: str = ""
+    indexes: tuple[str, ...] = ()
+    hidden_columns: int = 0  # how many the table has besides those listed
+
+
+@dataclass(frozen=True)
+class DbForeignKey:
+    source_table: str  # id of a DbTable
+    source_column: str  # name of one of its columns
+    target_table: str
+    target_column: str
+    on_delete: str = ""  # one of DB_ON_DELETE
+
+
+@dataclass(frozen=True)
+class DbSchemaDiagram:
+    tables: tuple[DbTable, ...]
+    foreign_keys: tuple[DbForeignKey, ...]
+    note: str = ""
+    source: str = "blueprint"
+
+
 _NO_BYPASS = re.compile(r"none\s*(?:\.|:(.*))?", re.IGNORECASE | re.DOTALL)
 
 
@@ -213,6 +370,14 @@ def load_arch_spec(repo_root: Path) -> dict | None:
             flow_from_blueprint(flow)
     paths_from_blueprint(spec)
     notes_from_blueprint(spec)
+    for key, parse in (
+        ("swimlane", swimlane_from_blueprint),
+        ("sequence", sequence_from_blueprint),
+        ("data_model", data_model_from_blueprint),
+        ("db_schema", db_schema_from_blueprint),
+    ):
+        if key in spec:
+            parse(spec)
     return spec
 
 
@@ -315,6 +480,212 @@ def arch_schema() -> dict:
     bypass = (
         "can be skipped, starting with what does it, such as the setting and its default. If "
         "nothing does: the word none, or none: and the reason, such as none: this is no approval."
+    )
+
+    def required_text(description: str = "") -> dict:
+        return text(description, required=True)
+
+    def flag(description: str = "") -> dict:
+        schema = {"type": "boolean", "default": False}
+        return {**schema, "description": description} if description else schema
+
+    def section(description: str, properties: dict, required: list[str]) -> dict:
+        return {
+            "type": "object",
+            "description": description,
+            "properties": {**properties, "note": text("Shown below the diagram.")},
+            "required": required,
+            "additionalProperties": False,
+        }
+
+    def messages(at_least: int = 0) -> dict:
+        return items(
+            {
+                "source": required_text("The id of an actor."),
+                "target": required_text("The id of an actor, which may be the source."),
+                "label": required_text(),
+                "kind": kind(SEQUENCE_MESSAGE_KINDS, "sync"),
+                "activate": flag(),
+            },
+            ["source", "target", "label"],
+            _MAX_EDGES,
+            at_least,
+        )
+
+    swimlane = section(
+        "Optional: steps in the lanes of those who do them.",
+        {
+            "orientation": kind(SWIMLANE_ORIENTATIONS, "horizontal"),
+            "lanes": items(
+                {"id": required_text("Unique among the lanes."), "label": required_text()},
+                ["id", "label"],
+                _MAX_NODES,
+                1,
+            ),
+            "steps": items(
+                {
+                    "id": required_text("Unique among the steps."),
+                    "lane": required_text("The id of a lane."),
+                    "label": required_text(),
+                    "subtitle": text(),
+                    "area": text(area),
+                    "focal": flag(),
+                },
+                ["id", "lane", "label"],
+                _MAX_NODES,
+                1,
+            ),
+            "edges": items(
+                {
+                    "source": required_text("The id of a step."),
+                    "target": required_text("The id of another step."),
+                    "label": text(),
+                    "kind": kind(SWIMLANE_EDGE_KINDS, "normal"),
+                },
+                ["source", "target"],
+                _MAX_EDGES,
+            ),
+        },
+        ["lanes", "steps"],
+    )
+    sequence = section(
+        "Optional: the messages between actors over time. It needs a message, here or in a "
+        "fragment.",
+        {
+            "actors": items(
+                {
+                    "id": required_text("Unique among the actors."),
+                    "label": required_text(),
+                    "subtitle": text(),
+                    "area": text(area),
+                    "focal": flag(),
+                },
+                ["id", "label"],
+                _MAX_NODES,
+                1,
+            ),
+            "messages": messages(),
+            "fragments": items(
+                {
+                    "operator": {"type": "string", "enum": list(SEQUENCE_FRAGMENT_OPERATORS)},
+                    "regions": {
+                        **items(
+                            {"guard": required_text(), "messages": messages(1)},
+                            ["guard", "messages"],
+                            2,
+                            1,
+                        ),
+                        "description": "One or two for alt, one for opt and loop.",
+                    },
+                    "after_message": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": _MAX_EDGES,
+                        "default": 0,
+                        "description": "How many of the messages come before the fragment.",
+                    },
+                },
+                ["operator", "regions"],
+                _MAX_FRAGMENTS,
+            ),
+        },
+        ["actors"],
+    )
+    data_model = section(
+        "Optional: an entity-relationship model of the data.",
+        {
+            "entities": items(
+                {
+                    "id": required_text("Unique among the entities."),
+                    "name": required_text(),
+                    "fields": items(
+                        {
+                            "name": required_text("Unique among the fields of the entity."),
+                            "role": kind(ER_FIELD_ROLES, "attribute"),
+                            "type_hint": text(),
+                        },
+                        ["name"],
+                        _MAX_FIELDS,
+                    ),
+                    "focal": flag(),
+                    "area": text(area),
+                },
+                ["id", "name"],
+                _MAX_NODES,
+                1,
+            ),
+            "relations": items(
+                {
+                    "source": required_text("The id of an entity."),
+                    "target": required_text("The id of an entity."),
+                    "source_cardinality": {
+                        **text(required=True, at_most=_MAX_CARDINALITY),
+                        "default": "1",
+                    },
+                    "target_cardinality": {
+                        **text(required=True, at_most=_MAX_CARDINALITY),
+                        "default": "N",
+                    },
+                    "label": text(),
+                },
+                ["source", "target"],
+                _MAX_EDGES,
+            ),
+        },
+        ["entities"],
+    )
+    db_schema = section(
+        "Optional: the physical tables of a database.",
+        {
+            "tables": items(
+                {
+                    "id": required_text("Unique among the tables."),
+                    "name": required_text(),
+                    "columns": items(
+                        {
+                            "name": required_text("Unique among the columns of the table."),
+                            "sql_type": required_text(),
+                            "constraints": {
+                                "type": "array",
+                                "uniqueItems": True,
+                                "items": {"type": "string", "enum": list(DB_CONSTRAINTS)},
+                            },
+                        },
+                        ["name", "sql_type"],
+                        _MAX_FIELDS,
+                        1,
+                    ),
+                    "schema": text(),
+                    "indexes": {
+                        "type": "array",
+                        "maxItems": _MAX_INDEXES,
+                        "items": required_text(),
+                    },
+                    "hidden_columns": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": _MAX_HIDDEN_COLUMNS,
+                        "default": 0,
+                        "description": "How many columns the table has besides those listed.",
+                    },
+                },
+                ["id", "name", "columns"],
+                _MAX_NODES,
+                1,
+            ),
+            "foreign_keys": items(
+                {
+                    "source_table": required_text("The id of a table."),
+                    "source_column": required_text("The name of one of its columns."),
+                    "target_table": required_text("The id of a table."),
+                    "target_column": required_text("The name of one of its columns."),
+                    "on_delete": {"type": "string", "enum": list(DB_ON_DELETE), "default": ""},
+                },
+                ["source_table", "source_column", "target_table", "target_column"],
+                _MAX_EDGES,
+            ),
+        },
+        ["tables"],
     )
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -451,6 +822,10 @@ def arch_schema() -> dict:
                 "enum": list(AUTHORS),
                 "description": "Who wrote this blueprint. Leave it out if unknown.",
             },
+            "swimlane": swimlane,
+            "sequence": sequence,
+            "data_model": data_model,
+            "db_schema": db_schema,
         },
         # Edges and zones mean nothing without nodes.
         "dependentRequired": {"edges": ["nodes"], "zones": ["nodes"]},
@@ -692,3 +1067,243 @@ def _flag(item: dict, key: str, label: str) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"{key} of {label} must be true or false: {value!r}")
     return value
+
+
+# -- Optional diagrams -----------------------------------------------------
+
+
+def _section(spec: dict, key: str, allowed: Sequence[str]) -> tuple[dict, str]:
+    """The object at ``key`` of a blueprint, and a description of it for messages."""
+    where = f"{key} in {ARCH_FILENAME}"
+    return as_object(spec.get(key), where, allowed), where
+
+
+def _required(item: dict, key: str, where: str) -> str:
+    return as_text(item.get(key), f"{key} of {where}", SENTENCE_CHARS)
+
+
+def _ref(item: dict, key: str, where: str, known: Collection[str], what: str) -> str:
+    value = item.get(key)
+    if not isinstance(value, str) or value not in known:
+        raise ValueError(f"{key} of {where} is an unknown {what}: {value!r}")
+    return value
+
+
+def _count(item: dict, key: str, where: str, at_most: int) -> int:
+    value = item.get(key, 0)
+    if type(value) is not int or not 0 <= value <= at_most:
+        raise ValueError(f"{key} of {where} must be a whole number from 0 to {at_most}: {value!r}")
+    return value
+
+
+def _strings(item: dict, key: str, where: str, at_most: int) -> tuple[str, ...]:
+    values = as_list(item.get(key, []), f"{key} of {where}")
+    if len(values) > at_most:
+        raise ValueError(f"{where} has more than {at_most} {key}")
+    return tuple(as_text(value, f"an item of {key} of {where}", SENTENCE_CHARS) for value in values)
+
+
+def swimlane_from_blueprint(spec: dict) -> SwimlaneDiagram:
+    """The swimlane under the key ``swimlane`` of a blueprint."""
+    data, where = _section(spec, "swimlane", ("lanes", "steps", "edges", "orientation", "note"))
+    lanes: dict[str, SwimlaneLane] = {}
+    for item, label in _items(data, "lanes", where, ("id", "label"), _MAX_NODES):
+        lane_id = _new_id(item, label, lanes)
+        lanes[lane_id] = SwimlaneLane(lane_id, _required(item, "label", label))
+    steps: dict[str, SwimlaneStep] = {}
+    keys = tuple(SwimlaneStep.__dataclass_fields__)
+    for item, label in _items(data, "steps", where, keys, _MAX_NODES):
+        step_id = _new_id(item, label, steps)
+        steps[step_id] = SwimlaneStep(
+            step_id,
+            _ref(item, "lane", label, lanes, "lane"),
+            _required(item, "label", label),
+            _optional(item, "subtitle", label),
+            _optional(item, "area", label),
+            _flag(item, "focal", label),
+        )
+    if not lanes or not steps:
+        raise ValueError(f"lanes and steps of {where} must not be empty")
+    edges = []
+    keys = tuple(SwimlaneEdge.__dataclass_fields__)
+    for item, label in _items(data, "edges", where, keys, _MAX_EDGES):
+        source = _ref(item, "source", label, steps, "step")
+        target = _ref(item, "target", label, steps, "step")
+        if source == target:
+            raise ValueError(f"{label} connects {source!r} to itself")
+        edges.append(
+            SwimlaneEdge(
+                source,
+                target,
+                _optional(item, "label", label),
+                _choice(item, "kind", label, "normal", SWIMLANE_EDGE_KINDS),
+            )
+        )
+    return SwimlaneDiagram(
+        tuple(lanes.values()),
+        tuple(steps.values()),
+        tuple(edges),
+        _choice(data, "orientation", where, "horizontal", SWIMLANE_ORIENTATIONS),
+        _optional(data, "note", where),
+    )
+
+
+def _messages(data: dict, where: str, actors: Collection[str]) -> tuple[SequenceMessage, ...]:
+    keys = tuple(SequenceMessage.__dataclass_fields__)
+    return tuple(
+        SequenceMessage(
+            _ref(item, "source", label, actors, "actor"),
+            _ref(item, "target", label, actors, "actor"),
+            _required(item, "label", label),
+            _choice(item, "kind", label, "sync", SEQUENCE_MESSAGE_KINDS),
+            _flag(item, "activate", label),
+        )
+        for item, label in _items(data, "messages", where, keys, _MAX_EDGES)
+    )
+
+
+def sequence_from_blueprint(spec: dict) -> SequenceDiagram:
+    """The sequence under the key ``sequence`` of a blueprint."""
+    data, where = _section(spec, "sequence", ("actors", "messages", "fragments", "note"))
+    actors: dict[str, SequenceActor] = {}
+    keys = tuple(SequenceActor.__dataclass_fields__)
+    for item, label in _items(data, "actors", where, keys, _MAX_NODES):
+        actor_id = _new_id(item, label, actors)
+        actors[actor_id] = SequenceActor(
+            actor_id,
+            _required(item, "label", label),
+            _optional(item, "subtitle", label),
+            _optional(item, "area", label),
+            _flag(item, "focal", label),
+        )
+    if not actors:
+        raise ValueError(f"actors of {where} must not be empty")
+    messages = _messages(data, where, actors)
+
+    fragments = []
+    keys = tuple(SequenceFragment.__dataclass_fields__)
+    for item, label in _items(data, "fragments", where, keys, _MAX_FRAGMENTS):
+        if "operator" not in item:
+            raise ValueError(f"{label} has no operator")
+        operator = _choice(item, "operator", label, "", SEQUENCE_FRAGMENT_OPERATORS)
+        regions = []
+        for region, name in _items(item, "regions", label, ("guard", "messages"), 2):
+            inner = _messages(region, name, actors)
+            if not inner:
+                raise ValueError(f"messages of {name} must not be empty")
+            regions.append(SequenceFragmentRegion(_required(region, "guard", name), inner))
+        if not regions or (operator != "alt" and len(regions) != 1):
+            wanted = "1 or 2 regions" if operator == "alt" else "exactly 1 region"
+            raise ValueError(f"{label} needs {wanted} for {operator!r}, not {len(regions)}")
+        after = _count(item, "after_message", label, len(messages))
+        fragments.append(SequenceFragment(operator, tuple(regions), after))
+    if not messages and not fragments:
+        raise ValueError(f"{where} has no messages")
+    return SequenceDiagram(
+        tuple(actors.values()), messages, tuple(fragments), _optional(data, "note", where)
+    )
+
+
+def data_model_from_blueprint(spec: dict) -> DataModelDiagram:
+    """The entity-relationship model under the key ``data_model`` of a blueprint."""
+    data, where = _section(spec, "data_model", ("entities", "relations", "note"))
+    entities: dict[str, DataModelEntity] = {}
+    keys = tuple(DataModelEntity.__dataclass_fields__)
+    for item, label in _items(data, "entities", where, keys, _MAX_NODES):
+        entity_id = _new_id(item, label, entities)
+        fields: dict[str, DataModelField] = {}
+        field_keys = tuple(DataModelField.__dataclass_fields__)
+        for field, name in _items(item, "fields", label, field_keys, _MAX_FIELDS):
+            field_name = _required(field, "name", name)
+            if field_name in fields:
+                raise ValueError(f"{name} repeats the name {field_name!r}")
+            fields[field_name] = DataModelField(
+                field_name,
+                _choice(field, "role", name, "attribute", ER_FIELD_ROLES),
+                _optional(field, "type_hint", name),
+            )
+        entities[entity_id] = DataModelEntity(
+            entity_id,
+            _required(item, "name", label),
+            tuple(fields.values()),
+            _flag(item, "focal", label),
+            _optional(item, "area", label),
+        )
+    if not entities:
+        raise ValueError(f"entities of {where} must not be empty")
+
+    def cardinality(item: dict, key: str, label: str, default: str) -> str:
+        return as_text(item.get(key, default), f"{key} of {label}", _MAX_CARDINALITY)
+
+    keys = tuple(DataModelRelation.__dataclass_fields__)
+    relations = tuple(
+        DataModelRelation(
+            _ref(item, "source", label, entities, "entity"),
+            _ref(item, "target", label, entities, "entity"),
+            cardinality(item, "source_cardinality", label, "1"),
+            cardinality(item, "target_cardinality", label, "N"),
+            _optional(item, "label", label),
+        )
+        for item, label in _items(data, "relations", where, keys, _MAX_EDGES)
+    )
+    return DataModelDiagram(tuple(entities.values()), relations, _optional(data, "note", where))
+
+
+def _columns(table: dict, where: str) -> tuple[DbColumn, ...]:
+    columns: dict[str, DbColumn] = {}
+    keys = tuple(DbColumn.__dataclass_fields__)
+    for item, label in _items(table, "columns", where, keys, _MAX_FIELDS):
+        name = _required(item, "name", label)
+        if name in columns:
+            raise ValueError(f"{label} repeats the name {name!r}")
+        constraints = _strings(item, "constraints", label, len(DB_CONSTRAINTS))
+        for constraint in constraints:
+            if constraint not in DB_CONSTRAINTS:
+                raise ValueError(
+                    f"constraint of {label} is unknown: {constraint!r}; "
+                    f"valid: {', '.join(DB_CONSTRAINTS)}"
+                )
+        if len(set(constraints)) != len(constraints):
+            raise ValueError(f"{label} repeats a constraint")
+        columns[name] = DbColumn(name, _required(item, "sql_type", label), constraints)
+    if not columns:
+        raise ValueError(f"columns of {where} must not be empty")
+    return tuple(columns.values())
+
+
+def db_schema_from_blueprint(spec: dict) -> DbSchemaDiagram:
+    """The database schema under the key ``db_schema`` of a blueprint."""
+    data, where = _section(spec, "db_schema", ("tables", "foreign_keys", "note"))
+    tables: dict[str, DbTable] = {}
+    keys = tuple(DbTable.__dataclass_fields__)
+    for item, label in _items(data, "tables", where, keys, _MAX_NODES):
+        table_id = _new_id(item, label, tables)
+        tables[table_id] = DbTable(
+            table_id,
+            _required(item, "name", label),
+            _columns(item, label),
+            _optional(item, "schema", label),
+            _strings(item, "indexes", label, _MAX_INDEXES),
+            _count(item, "hidden_columns", label, _MAX_HIDDEN_COLUMNS),
+        )
+    if not tables:
+        raise ValueError(f"tables of {where} must not be empty")
+
+    columns = {key: {column.name for column in table.columns} for key, table in tables.items()}
+    foreign_keys = []
+    keys = tuple(DbForeignKey.__dataclass_fields__)
+    for item, label in _items(data, "foreign_keys", where, keys, _MAX_EDGES):
+        source = _ref(item, "source_table", label, tables, "table")
+        target = _ref(item, "target_table", label, tables, "table")
+        foreign_keys.append(
+            DbForeignKey(
+                source,
+                _ref(item, "source_column", label, columns[source], "column"),
+                target,
+                _ref(item, "target_column", label, columns[target], "column"),
+                _choice(item, "on_delete", label, "", DB_ON_DELETE),
+            )
+        )
+    return DbSchemaDiagram(
+        tuple(tables.values()), tuple(foreign_keys), _optional(data, "note", where)
+    )

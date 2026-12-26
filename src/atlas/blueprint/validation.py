@@ -19,20 +19,27 @@ from atlas.blueprint.spec import (
     ARCH_EDGE_KINDS,
     ARCH_FILENAME,
     ARCH_NODE_KINDS,
+    DIAGRAM_KEYS,
     LABEL_LIMITS,
     ArchEdge,
     ArchitectureDiagram,
     ArchNode,
     BlueprintNotes,
+    DbSchemaDiagram,
     FlowchartDiagram,
     FlowEdge,
     FlowNode,
     FlowPath,
+    SequenceDiagram,
     architecture_from_blueprint,
     can_be_bypassed,
+    data_model_from_blueprint,
+    db_schema_from_blueprint,
     flow_from_blueprint,
     notes_from_blueprint,
     paths_from_blueprint,
+    sequence_from_blueprint,
+    swimlane_from_blueprint,
 )
 from atlas.common.checks import as_object
 from atlas.common.files import check_repo_location, is_reparse_point, read_repo_json
@@ -165,7 +172,8 @@ def _issues(
     except ValueError as error:
         yield _error("invalid-blueprint", str(error))
         return
-    if not any(checked.get(key) for key in ("nodes", "edges", "zones", "flow")):
+    has_content = any(checked.get(key) for key in ("nodes", "edges", "zones", "flow"))
+    if not has_content and not any(key in checked for key in DIAGRAM_KEYS):
         yield _error("missing-blueprint", f"{ARCH_FILENAME} has neither nodes nor a flow")
         return
 
@@ -193,6 +201,7 @@ def _issues(
     if flow is not None:
         yield from _flow_issues(flow, system_map)
         yield from _detail_issues(flow)
+    yield from _diagram_issues(checked, system_map)
     try:
         paths = paths_from_blueprint(checked)
     except ValueError as error:
@@ -242,8 +251,14 @@ def _issues(
 
 
 def _with_new_names(spec: dict, renames: dict[str, str]) -> dict:
-    """``spec`` with other names for the areas that it links to, also in the detail charts."""
+    """``spec`` with other names for the areas that it links to, in all of its diagrams."""
     spec = renamed_links(spec, renames) or spec
+    for key, items in (("swimlane", "steps"), ("sequence", "actors"), ("data_model", "entities")):
+        section = spec.get(key)
+        if renames and isinstance(section, dict) and isinstance(section.get(items), list):
+            # renamed_links renames the areas of a list of nodes.
+            renamed = renamed_links({"nodes": section[items]}, renames) or {}
+            spec = {**spec, key: {**section, items: renamed["nodes"]}}
     flow = spec.get("flow")
     if not renames or not isinstance(flow, dict) or not isinstance(flow.get("details"), list):
         return spec
@@ -684,6 +699,101 @@ def _chart_issues(
             "move a busy path into a detail chart in 'details' that a node opens with 'opens', "
             "but never drop a failure, an approval, a bypass or a write for it",
         )
+
+
+# -- optional diagrams -----------------------------------------------------
+
+_MAX_ACTORS = 5
+_MAX_MESSAGES = 12
+_MAX_HEADLINES = 2
+_MAX_SHOWN_FRAGMENTS = 2
+_MAX_TABLES = 5
+_MAX_COLUMNS = 8
+_MAX_FOREIGN_KEYS = 6
+
+
+def _diagram_issues(spec: dict, system_map: SystemMap) -> Iterator[ArchValidationIssue]:
+    """Issues of the optional diagrams, each checked on its own."""
+    if "swimlane" in spec:
+        try:
+            swimlane = swimlane_from_blueprint(spec)
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _area_issues(
+                "swimlane step", ((step.id, step.area) for step in swimlane.steps), system_map
+            )
+    if "sequence" in spec:
+        try:
+            sequence = sequence_from_blueprint(spec)
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _area_issues(
+                "sequence actor", ((actor.id, actor.area) for actor in sequence.actors), system_map
+            )
+            yield from _sequence_budget_issues(sequence)
+    if "data_model" in spec:
+        try:
+            model = data_model_from_blueprint(spec)
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _area_issues(
+                "entity", ((entity.id, entity.area) for entity in model.entities), system_map
+            )
+    if "db_schema" in spec:
+        try:
+            database = db_schema_from_blueprint(spec)
+        except ValueError as error:
+            yield _error("schema", str(error))
+        else:
+            yield from _db_budget_issues(database)
+
+
+def _over_budget(rule: str, what: str, count: int, most: int) -> Iterator[ArchValidationIssue]:
+    if count > most:
+        yield _warning(rule, f"{what}: {count} (recommended <= {most}); split or simplify it")
+
+
+def _sequence_budget_issues(diagram: SequenceDiagram) -> Iterator[ArchValidationIssue]:
+    messages = [
+        *diagram.messages,
+        *(m for f in diagram.fragments for region in f.regions for m in region.messages),
+    ]
+    headlines = sum(message.kind == "headline" for message in messages)
+    yield from _over_budget(
+        "too-many-actors", "actors of the sequence", len(diagram.actors), _MAX_ACTORS
+    )
+    yield from _over_budget(
+        "too-many-messages", "messages of the sequence", len(messages), _MAX_MESSAGES
+    )
+    yield from _over_budget(
+        "too-many-headlines", "headline messages of the sequence", headlines, _MAX_HEADLINES
+    )
+    yield from _over_budget(
+        "too-many-fragments",
+        "fragments of the sequence",
+        len(diagram.fragments),
+        _MAX_SHOWN_FRAGMENTS,
+    )
+
+
+def _db_budget_issues(diagram: DbSchemaDiagram) -> Iterator[ArchValidationIssue]:
+    yield from _over_budget(
+        "too-many-tables", "tables of the database schema", len(diagram.tables), _MAX_TABLES
+    )
+    for table in diagram.tables:
+        # Hidden columns are not drawn, so they do not count.
+        yield from _over_budget(
+            "too-many-columns", f"columns of table {table.id!r}", len(table.columns), _MAX_COLUMNS
+        )
+    yield from _over_budget(
+        "too-many-foreign-keys",
+        "foreign keys of the database schema",
+        len(diagram.foreign_keys),
+        _MAX_FOREIGN_KEYS,
+    )
 
 
 # -- what is left out ------------------------------------------------------

@@ -7,6 +7,27 @@ and not only whether it can be drawn. Nothing here prints, asks or exits.
 
 from __future__ import annotations
 
+from atlas.blueprint.spec import DataModelDiagram as DataModelDiagram
+from atlas.blueprint.spec import DataModelEntity as DataModelEntity
+from atlas.blueprint.spec import DataModelField as DataModelField
+from atlas.blueprint.spec import DataModelRelation as DataModelRelation
+from atlas.blueprint.spec import DbColumn as DbColumn
+from atlas.blueprint.spec import DbForeignKey as DbForeignKey
+from atlas.blueprint.spec import DbSchemaDiagram as DbSchemaDiagram
+from atlas.blueprint.spec import DbTable as DbTable
+from atlas.blueprint.spec import SequenceActor as SequenceActor
+from atlas.blueprint.spec import SequenceDiagram as SequenceDiagram
+from atlas.blueprint.spec import SequenceFragment as SequenceFragment
+from atlas.blueprint.spec import SequenceFragmentRegion as SequenceFragmentRegion
+from atlas.blueprint.spec import SequenceMessage as SequenceMessage
+from atlas.blueprint.spec import SwimlaneDiagram as SwimlaneDiagram
+from atlas.blueprint.spec import SwimlaneEdge as SwimlaneEdge
+from atlas.blueprint.spec import SwimlaneLane as SwimlaneLane
+from atlas.blueprint.spec import SwimlaneStep as SwimlaneStep
+from atlas.blueprint.spec import data_model_from_blueprint as data_model_from_blueprint
+from atlas.blueprint.spec import db_schema_from_blueprint as db_schema_from_blueprint
+from atlas.blueprint.spec import sequence_from_blueprint as sequence_from_blueprint
+from atlas.blueprint.spec import swimlane_from_blueprint as swimlane_from_blueprint
 from atlas.blueprint.validation import (
     ArchValidationIssue,
     ArchValidationResult,
