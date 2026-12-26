@@ -8,6 +8,12 @@ Nothing is implemented here, and nothing here prints, asks or exits.
 from __future__ import annotations
 
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
+
+# Not in ``__all__``, as below.
+from atlas.output.data_model_view import build_data_model_diagram as build_data_model_diagram
+from atlas.output.data_model_view import render_data_model_panel as render_data_model_panel
+from atlas.output.db_schema_view import build_db_schema_diagram as build_db_schema_diagram
+from atlas.output.db_schema_view import render_db_schema_panel as render_db_schema_panel
 from atlas.output.design import (
     BUILTIN_PRESETS,
     DEFAULT_PRESET,
