@@ -30,12 +30,24 @@ from atlas.output.export import find_headless_browser as find_headless_browser
 from atlas.output.export import resolve_svg_standalone as resolve_svg_standalone
 from atlas.output.flow_view import build_flowchart, render_flowchart_panel
 from atlas.output.html_report import render_html
+
+# Not in ``__all__``, as below.
+from atlas.output.layers_view import build_layer_stack_diagram as build_layer_stack_diagram
+from atlas.output.layers_view import render_layer_stack_panel as render_layer_stack_panel
 from atlas.output.markdown import render_markdown
 from atlas.output.reports import build_atlas
 
 # Not in ``__all__`` either.
 from atlas.output.sequence_view import build_sequence_diagram as build_sequence_diagram
 from atlas.output.sequence_view import render_sequence_panel as render_sequence_panel
+from atlas.output.service_blueprint_view import (
+    build_service_blueprint_diagram as build_service_blueprint_diagram,
+)
+from atlas.output.service_blueprint_view import (
+    render_service_blueprint_panel as render_service_blueprint_panel,
+)
+from atlas.output.state_view import build_state_machine_diagram as build_state_machine_diagram
+from atlas.output.state_view import render_state_machine_panel as render_state_machine_panel
 from atlas.output.swimlane_view import build_swimlane_diagram as build_swimlane_diagram
 from atlas.output.swimlane_view import render_swimlane_panel as render_swimlane_panel
 
