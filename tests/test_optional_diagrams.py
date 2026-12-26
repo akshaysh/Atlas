@@ -5,7 +5,7 @@ import re
 from unittest import mock
 from xml.etree import ElementTree
 
-from atlas.blueprint.spec import DIAGRAM_KEYS
+from atlas.blueprint.spec import DIAGRAM_KEYS, UNDRAWN_DIAGRAM_KEYS
 from atlas.cartographer import AgentConfig, LocalDirPublisher, run_atlas_agent
 from atlas.cartographer.backend import blueprint_prompt
 from atlas.cartographer.runner import _FIGURES
@@ -21,8 +21,10 @@ from tests.helpers import ROOT
 from tests.test_cartographer_runner import SPEC, ScriptedBackend
 from tests.test_data_model_db_schema_views import MODEL, SCHEMA
 from tests.test_export import BROWSER, PNG_NAMES, SVG_NAMES, FakeBrowser, RepoCase
+from tests.test_state_service_layer_views import SERVICE, STACK, STATE
 from tests.test_swimlane_sequence_views import EVIL, SEQUENCE, SWIMLANE
 
+KEYS = (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS)
 # The area of one item is "core", which the repository has, and that of another is unknown.
 OPTIONAL = {
     "swimlane": {
@@ -39,15 +41,40 @@ OPTIONAL = {
         "entities": [{**MODEL["entities"][0], "area": "core"}, *MODEL["entities"][1:]],
     },
     "db_schema": SCHEMA,
+    "state_machine": {  # of which the first state has the area "core" already
+        **STATE,
+        "states": [
+            STATE["states"][0],
+            {**STATE["states"][1], "area": "nowhere"},
+            *STATE["states"][2:],
+        ],
+    },
+    "service_blueprint": SERVICE,
+    "layers": {
+        **STACK,
+        "layers": [
+            {**STACK["layers"][0], "area": "core"},
+            STACK["layers"][1],
+            {**STACK["layers"][2], "area": "nowhere"},
+        ],
+    },
 }
 TABS = {
     "swimlane": "Swimlane",
     "sequence": "Sequence",
     "data-model": "Data Model",
     "db-schema": "DB Schema",
+    "state-machine": "State Machine",
+    "service-blueprint": "Service Blueprint",
+    "layers": "Layers",
 }
 NAMES = tuple(TABS)
-LINKED = ("swimlane", "sequence", "data-model")
+LINKED = ("swimlane", "sequence", "data-model", "state-machine", "layers")
+# What a figure says about its parts. Nothing else in it is for the script of the report.
+MARKS = {
+    "service-blueprint": {"data-stage", "data-layer", "data-name", "data-role", "data-focal"},
+    "layers": {"data-direction"},
+}
 
 
 def panels_of(page):
@@ -77,8 +104,8 @@ class ReportTests(OptionalCase):
         page = self.report({**SPEC, **OPTIONAL})
         tabs = re.findall(r'role="tab" id="tab-([a-z-]+)"[^>]*>([^<]*)<', page)
         self.assertEqual(tabs[:2], [("arch", "Architecture"), ("route", "Flow")])
-        self.assertEqual(tabs[2:6], list(TABS.items()))
-        self.assertEqual([key for key, _ in tabs[6:]], ["map", "areas", "health", "index"])
+        self.assertEqual(tabs[2:9], list(TABS.items()))
+        self.assertEqual([key for key, _ in tabs[9:]], ["map", "areas", "health", "index"])
         panels = panels_of(page)
         for name in NAMES:
             with self.subTest(name):
@@ -100,7 +127,7 @@ class ReportTests(OptionalCase):
     def test_only_what_is_there(self):
         before = self.report(SPEC)
         self.assertFalse(set(NAMES) & set(panels_of(before)))
-        for key in DIAGRAM_KEYS:
+        for key in KEYS:
             name = key.replace("_", "-")
             page = self.report({**SPEC, key: OPTIONAL[key]})
             with self.subTest(key):
@@ -115,7 +142,8 @@ class ReportTests(OptionalCase):
         panels = panels_of(self.report(spec))
         for name in LINKED:
             self.assertEqual(re.findall(r'data-area="([^"]*)"', panels[name]), ["core"])
-        self.assertNotIn("data-area", panels["db-schema"])
+        for name in set(NAMES) - set(LINKED):
+            self.assertNotIn("data-area", panels[name])
         panels = panels_of(self.report(spec, audience="executive"))
         for name in NAMES:
             self.assertNotIn("data-area", panels[name])
@@ -129,7 +157,7 @@ class ReportTests(OptionalCase):
         )
 
     def test_invalid(self):
-        for key in DIAGRAM_KEYS:
+        for key in KEYS:
             content = self.content(None)
             with self.subTest(key), self.assertRaisesRegex(ValueError, key):
                 render_html(content.graph, arch_spec={key: {}})
@@ -163,7 +191,9 @@ class FigureTests(OptionalCase):
                     self.assertTrue(check_layout(svg).valid)
                     for text in ("Legend", "left out.", "Author not stated"):
                         self.assertIn(text, svg)
-                    self.assertNotIn("data-", svg)
+                    self.assertEqual(
+                        set(re.findall(r"\bdata-[a-z]+(?==)", svg)), MARKS.get(name, set())
+                    )
 
     def test_legend(self):
         files = self.export(OPTIONAL)
@@ -172,6 +202,9 @@ class FigureTests(OptionalCase):
             ("sequence", "Focal actor"),
             ("data-model", "Relationship"),
             ("db-schema", "Primary key"),
+            ("state-machine", "Focal transition"),
+            ("service-blueprint", "Visibility line"),
+            ("layers", "Focal layer"),
         ):
             self.assertIn(f">{text}</text>", files[f"{name}.svg"].decode("utf-8"))
 
@@ -179,7 +212,7 @@ class FigureTests(OptionalCase):
         before = self.export(SPEC)
         self.assertEqual(set(before), SVG_NAMES)
         self.assertEqual(set(self.export(None)), SVG_NAMES)
-        for key in DIAGRAM_KEYS:
+        for key in KEYS:
             files = self.export({**SPEC, key: OPTIONAL[key]})
             name = f"{key.replace('_', '-')}.svg"
             self.assertEqual(files, {**before, name: files[name]})
@@ -197,10 +230,16 @@ class FigureTests(OptionalCase):
 
     def test_older_figures_are_named(self):
         self.out.mkdir()
-        for name in ("sequence.svg", "db-schema.png", "swimlane.svg", "sequence-notes.svg"):
+        for name in (
+            "sequence.svg",
+            "db-schema.png",
+            "layers.svg",
+            "swimlane.svg",
+            "sequence-notes.svg",
+        ):
             (self.out / name).write_bytes(b"x")
         notice = older_charts(self.out, ["flowchart.svg", "swimlane.svg"])
-        self.assertTrue(notice.endswith(": db-schema.png, sequence.svg"), notice)
+        self.assertTrue(notice.endswith(": db-schema.png, layers.svg, sequence.svg"), notice)
 
 
 class AgentTests(OptionalCase):
@@ -227,7 +266,7 @@ class AgentTests(OptionalCase):
 
     def test_prompt(self):
         prompt = blueprint_prompt({}, AtlasBrief(), 5, None, None, None)
-        for key in DIAGRAM_KEYS:
+        for key in KEYS:
             self.assertIn(f'- "{key}": ', prompt)
         self.assertIn('Include one if "user_feedback" asks for it', prompt)
 
@@ -235,7 +274,7 @@ class AgentTests(OptionalCase):
 class ReadmeTests(OptionalCase):
     def test_readme(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for key, (name, heading) in zip(DIAGRAM_KEYS, TABS.items(), strict=True):
+        for key, (name, heading) in zip(KEYS, TABS.items(), strict=True):
             self.assertRegex(readme, rf"\| {heading} \| `{key}` \|.*`{name}\.svg` \|")
         [example] = re.findall(r"```json\n(.*?)```", readme, re.DOTALL)
         self.assertIn(

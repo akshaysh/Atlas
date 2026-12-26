@@ -29,7 +29,7 @@ from pathlib import Path
 from atlas.analysis.models import RepoGraph
 from atlas.analysis.system_map import SystemMap
 from atlas.analysis.views import AtlasViews, build_atlas_views
-from atlas.blueprint.spec import DIAGRAM_KEYS
+from atlas.blueprint.spec import DIAGRAM_KEYS, UNDRAWN_DIAGRAM_KEYS
 from atlas.common.checks import check_positive
 from atlas.common.text import escape_text
 from atlas.output.arch_view import build_architecture_diagram, render_architecture_panel
@@ -447,8 +447,9 @@ def rasterize_svg_bytes(
 
 # -- Figures ---------------------------------------------------------------
 
-# Of the diagrams that only some blueprints have.
-OPTIONAL_FIGURES = tuple(key.replace("_", "-") for key in DIAGRAM_KEYS)
+# Of the diagrams that only some blueprints have. Those that ``spec`` still calls undrawn are
+# drawn by now.
+OPTIONAL_FIGURES = tuple(key.replace("_", "-") for key in (*DIAGRAM_KEYS, *UNDRAWN_DIAGRAM_KEYS))
 _OPTIONAL_FILE = re.compile(rf"(?:flowchart-[2-9]|{'|'.join(OPTIONAL_FIGURES)})\.(?:svg|png|jpg)")
 _SWATCH = re.compile(  # see ``Swatch.to_html``
     r'<span><svg class="([^"]*)" width="(\d+)" height="(\d+)" aria-hidden="true">(.*?)</svg>'
@@ -483,7 +484,8 @@ def export_static_artifacts(
 
     Each detail chart of the flow is a figure too: ``flowchart-2.svg``, ``flowchart-3.svg`` and
     so on, in the order of the blueprint. So are the optional diagrams that ``arch_spec`` has:
-    ``swimlane.svg``, ``sequence.svg``, ``data-model.svg`` and ``db-schema.svg``.
+    ``swimlane.svg``, ``sequence.svg``, ``data-model.svg``, ``db-schema.svg``,
+    ``state-machine.svg``, ``service-blueprint.svg`` and ``layers.svg``.
 
     ``formats`` may have "svg", which is always included, "png" and "jpeg". The figures have
     the size for the target of ``brief``, and the images ``scale`` times as many pixels, 1 or 2.

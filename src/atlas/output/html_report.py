@@ -34,7 +34,9 @@ from atlas.blueprint.spec import (
     DataModelEntity,
     FlowchartDiagram,
     FlowNode,
+    LayerBand,
     SequenceActor,
+    StateNode,
     SwimlaneStep,
     notes_from_blueprint,
 )
@@ -54,6 +56,7 @@ from atlas.output.flow_view import (
     numbered_details,
     render_flowchart_panel,
 )
+from atlas.output.layers_view import build_layer_stack_diagram, render_layer_stack_panel
 from atlas.output.map_view import docstring_hints, render_map
 from atlas.output.notes import (
     DiagramNotes,
@@ -63,6 +66,11 @@ from atlas.output.notes import (
     origin_line,
 )
 from atlas.output.sequence_view import build_sequence_diagram, render_sequence_panel
+from atlas.output.service_blueprint_view import (
+    build_service_blueprint_diagram,
+    render_service_blueprint_panel,
+)
+from atlas.output.state_view import build_state_machine_diagram, render_state_machine_panel
 from atlas.output.svg import _BASE_CSS, paths_of
 from atlas.output.swimlane_view import build_swimlane_diagram, render_swimlane_panel
 from atlas.project.brief import AtlasBrief
@@ -463,7 +471,9 @@ def with_hints(route: MainRouteView, hints: Mapping[str, str]) -> MainRouteView:
     )
 
 
-def _known_links[Item: (ArchNode, FlowNode, SwimlaneStep, SequenceActor, DataModelEntity)](
+def _known_links[
+    Item: (ArchNode, FlowNode, SwimlaneStep, SequenceActor, DataModelEntity, StateNode, LayerBand)
+](
     items: Iterable[Item], areas: Iterable[str]
 ) -> tuple[Item, ...]:
     """``items`` without links to anything but ``areas``."""
@@ -497,7 +507,7 @@ class OptionalPanel:
 def optional_panels(
     arch_spec: dict | None, origin: Origin, *, areas: Iterable[str] = (), in_report: bool = False
 ) -> list[OptionalPanel]:
-    """The swimlane, sequence, data model and database schema, as far as ``arch_spec`` has them.
+    """The diagrams besides the architecture and the flow, as far as ``arch_spec`` has them.
 
     Only ``areas`` are linked. ``in_report`` adds what the script of the report needs. Raises
     ``ValueError`` if one of them is invalid.
@@ -521,6 +531,17 @@ def optional_panels(
     if db_schema := build_db_schema_diagram(arch_spec):
         panel = render_db_schema_panel(db_schema, in_report=in_report)
         found.append(("db-schema", "DB Schema", panel, db_schema.note))
+    if machine := build_state_machine_diagram(arch_spec):
+        machine = replace(machine, states=_known_links(machine.states, known))
+        panel = render_state_machine_panel(machine, in_report=in_report)
+        found.append(("state-machine", "State Machine", panel, machine.note))
+    if service := build_service_blueprint_diagram(arch_spec):
+        panel = render_service_blueprint_panel(service, in_report=in_report)
+        found.append(("service-blueprint", "Service Blueprint", panel, service.note))
+    if stack := build_layer_stack_diagram(arch_spec):
+        stack = replace(stack, layers=_known_links(stack.layers, known))
+        panel = render_layer_stack_panel(stack, in_report=in_report)
+        found.append(("layers", "Layers", panel, stack.note))
     if not found:
         return []
     # Of a diagram, the line only needs the source, which is the blueprint for all of these.

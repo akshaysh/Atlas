@@ -59,7 +59,8 @@ from atlas.project.session import (
 BLUEPRINT_ARTIFACT = "atlas-arch.json"
 _REPORTS = ("graph.json", "report.md", "report.html", BLUEPRINT_ARTIFACT)
 # As many as there can be: the blueprint, which is not written yet, decides on the details
-# and on the optional diagrams: swimlane, sequence, data-model and db-schema.
+# and on the optional diagrams: swimlane, sequence, data-model, db-schema, state-machine,
+# service-blueprint and layers.
 _FIGURES = tuple(
     f"{name}.{extension}"
     for extension in ("svg", "png")

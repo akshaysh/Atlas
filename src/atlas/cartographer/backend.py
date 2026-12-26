@@ -105,6 +105,12 @@ matters, such as a request, a handshake or a retry.
 as in dataclasses or ORM models.
 - "db_schema": the physical tables with columns and foreign keys, only from migrations, SQL or ORM \
 tables in the code. Never guess a column, a type or a key.
+- "state_machine": the life of one thing, such as an order or a job, if the code gives it 3 or \
+more named states and rules for the moves between them. Give each transition its event or guard.
+- "service_blueprint": what a customer does at each stage of a service, and what staff and systems \
+do in front of and behind them. Only for a product with such stages, not for a library or a tool.
+- "layers": parts that build strictly on each other, if the imports keep to that order. Not for \
+subsystems side by side, which the architecture shows.
 Keep each to what matters most, at most about 10 boxes, and say in its "note" what it leaves out.
 
 Rules:
@@ -151,7 +157,8 @@ make up a reason, a bypass or a "can_fail" to pass a check: read the code first.
 small-text, many-crossings and crowded-flow, move a path into a detail chart, and for small-text \
 in architecture.svg use fewer columns or shorter edge labels, and for many-crossings there put \
 boxes that exchange the most in neighbouring columns. In swimlane.svg, sequence.svg, \
-data-model.svg or db-schema.svg, show fewer items and name the rest in the "note" of that diagram; \
+data-model.svg, db-schema.svg, state-machine.svg, service-blueprint.svg or layers.svg, show fewer \
+items and name the rest in the "note" of that diagram; \
 an answer that drops failures or bypasses instead is not used. \
 What is listed as "advice" is no reason for a refusal.
 """

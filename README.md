@@ -37,7 +37,7 @@ Imports alone say which parts exist, not what they do. So there are two levels o
 
 ![Atlas's own architecture, with callers, agent, checks, rendering and outputs](examples/atlas/architecture.png)
 
-Both show this repository. A blueprint can also have any of [four more diagrams](#optional-more-diagrams). Atlas checks a blueprint against the code before you publish it, and again in CI.
+Both show this repository. A blueprint can also have any of [seven more diagrams](#optional-more-diagrams). Atlas checks a blueprint against the code before you publish it, and again in CI.
 
 To have Claude Code or Codex write the blueprint, using the subscription you are signed in to:
 
@@ -55,7 +55,7 @@ atlas agent path/to/your-repo --out ./atlas-out --backend claude-cli
 
 ## Optional: more diagrams
 
-Besides the architecture and the flow, a blueprint (`.atlas-arch.json`) can describe four more diagrams, each under a key of its own:
+Besides the architecture and the flow, a blueprint (`.atlas-arch.json`) can describe seven more diagrams, each under a key of its own:
 
 | Diagram | Key | Shows | Main parts | Figure |
 | --- | --- | --- | --- | --- |
@@ -63,6 +63,9 @@ Besides the architecture and the flow, a blueprint (`.atlas-arch.json`) can desc
 | Sequence | `sequence` | The messages between actors over time, with `alt`, `opt` and `loop` | `actors`, `messages`, `fragments` | `sequence.svg` |
 | Data Model | `data_model` | Entities, their fields and how they relate | `entities`, `relations` | `data-model.svg` |
 | DB Schema | `db_schema` | Tables, columns, indexes and foreign keys | `tables`, `foreign_keys` | `db-schema.svg` |
+| State Machine | `state_machine` | The states of one thing, and what moves it between them | `states`, `transitions`, `initial`, `terminals` | `state-machine.svg` |
+| Service Blueprint | `service_blueprint` | What a customer does at each stage, and what happens behind it | `stages`, `cells` | `service-blueprint.svg` |
+| Layers | `layers` | Parts that build on each other, from top to bottom | `layers`, `direction` | `layers.svg` |
 
 For example, this adds a sequence:
 
@@ -83,7 +86,7 @@ For example, this adds a sequence:
 ```
 
 - Each diagram that is there gets a tab in `report.html`, after Flow, and a figure next to `architecture.svg`, also as PNG or JPEG. Without these keys, reports and exports stay as they are.
-- A step, an actor or an entity can name an `area` of the code, which a click in the report opens.
+- A step, an actor, an entity, a state or a layer can name an `area` of the code, which a click in the report opens.
 - `atlas validate-arch` checks them. `atlas agent` adds one if the code calls for it, or if you ask for it with `--feedback "Add a sequence diagram of the checkout"`.
 
 ## Optional: a shared design catalog
